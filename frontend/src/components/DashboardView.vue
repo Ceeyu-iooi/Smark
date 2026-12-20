@@ -4,7 +4,7 @@ import AppIcon from "./AppIcon.vue";
 import LingxiChart from "./charts/LingxiChart.vue";
 import AnimatedNumber from "./AnimatedNumber.vue";
 import { dashboardModel } from "../dashboardModel.js";
-import { documentStatus } from "../annotationPresentation.js";
+import { indexDocumentStatus } from "../annotationPresentation.js";
 
 const props = defineProps({
   documents: Array,
@@ -16,6 +16,7 @@ const model = computed(() =>
   dashboardModel(props.documents, props.jobs, props.statistics),
 );
 const recent = computed(() => model.value.recent);
+const statuses = computed(() => indexDocumentStatus(recent.value, props.jobs));
 const running = computed(() => model.value.running);
 const failed = computed(() => model.value.failed);
 const rows = computed(() => model.value.rows);
@@ -143,7 +144,7 @@ function date(value) {
                     class="status-dot"
                     :class="{ saved: document.currentSnapshotId }"
                   ></span
-                  >{{ documentStatus(document, jobs) }}
+                  >{{ statuses.get(document.id) }}
                 </td>
                 <td>
                   <button

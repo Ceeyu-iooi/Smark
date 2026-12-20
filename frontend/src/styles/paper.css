@@ -22,6 +22,23 @@
   color: var(--text);
 }
 .sidebar .new-text:hover { border-color: var(--accent); background: var(--accent-soft); }
+.workspace-app .sidebar .new-text { justify-content:center; font-weight:600; color:var(--accent); background:var(--accent-soft); border-color:transparent; }
+.workspace-app .sidebar .sidebar-search { min-height:36px; border-radius:var(--radius-input); background:var(--bg-subtle); box-shadow:inset 0 0 0 1px var(--line); }
+.workspace-app .sidebar .sidebar-search:focus-within { box-shadow:0 0 0 2px var(--accent-line); }
+.sidebar-section-title { display:flex; justify-content:space-between; align-items:center; }
+.sidebar-section-title span { font-variant-numeric:tabular-nums; color:var(--text-3); }
+.sidebar .task-row { border-radius:var(--radius-input); }
+.sidebar .task-open { grid-template-columns:20px minmax(0,1fr); align-items:center; gap:2px 8px; padding:8px 10px; color:var(--text); }
+.sidebar .task-open .app-icon { color:var(--text-3); grid-row:span 2; }
+.sidebar .task-open > span { font-size:14px; font-weight:500; }
+.sidebar .task-open small { display:flex; align-items:center; gap:6px; font-size:11px; }
+.sidebar .task-open small::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--status-color,var(--text-3)); }
+.task-open [data-status="已保存"] { --status-color:#15966c; }
+.task-open [data-status="标注中"] { --status-color:var(--accent); }
+.task-open [data-status="候选待保存"] { --status-color:#dc8919; }
+.queue-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; justify-content:space-between; margin:16px 0; }
+.workspace-app .queue-controls .job-tabs.nav { margin:0; }
+.queue-pages { display:flex; align-items:center; justify-content:flex-end; gap:12px; font-size:13px; color:var(--text-2); }
 .sidebar .nav-meta { color: var(--text-2); }
 .sidebar .task-row:is(:focus-within, :has(:popover-open)) { background: var(--accent-soft); }
 .sidebar .task-row:has(:popover-open) .menu-anchor { opacity: 1; }

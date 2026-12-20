@@ -8,8 +8,14 @@ const DeveloperCenter=defineAsyncComponent(()=>import("./DeveloperCenter.vue"));
 import logo from "../assets/semanote.svg";
 const ready = ref(false), username = ref(""), password = ref(""), error = ref(""), busy = ref(false);
 const developerPage = location.pathname.startsWith('/developer');
+let initialWorkspace;
 async function check() {
-  try { sessionUser.value = await request("/auth/me"); }
+  try {
+    const user = await request("/auth/me");
+    // Fetch workspace data in parallel with the signed-in app bundle.
+    if (!developerPage) initialWorkspace = request("/workspace").then(data => ({ data }), error => ({ error }));
+    sessionUser.value = user;
+  }
   catch (failure) { if (failure.status !== 401) error.value = failure.message; }
   finally { ready.value = true; }
 }
@@ -36,7 +42,7 @@ onMounted(check);
 </script>
 <template>
   <Suspense v-if="sessionUser">
-    <component :is="developerPage ? DeveloperCenter : App"/>
+    <component :is="developerPage ? DeveloperCenter : App" v-bind="developerPage ? {} : { initialWorkspace }"/>
     <template #fallback><Skeleton :layout="developerPage ? 'list' : 'dashboard'"/></template>
   </Suspense>
   <main v-else class="session-page aurora">

@@ -30,6 +30,13 @@ public class WorkspaceController {
     private final java.util.concurrent.atomic.AtomicBoolean importing = new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.ConcurrentMap<String, Map<String, Integer>> imports = new java.util.concurrent.ConcurrentHashMap<>();
     @GetMapping("/health") public Map<String, Object> health() { workspace.checkDatabase(); return Map.of("status", "ready", "contractVersion", "1.0.0", "runtime", "spring"); }
+    /** One authenticated read for the initial dashboard. Does not include model settings or full texts. */
+    @GetMapping("/workspace")
+    public Map<String, Object> dashboard() {
+        return Map.of("documents", workspace.recentDocuments(), "jobs", jobs.list(""),
+                "statistics", workspace.statistics(), "meta", meta());
+    }
+
     @GetMapping("/meta") public Map<String, Object> meta() {
         return Map.of("tasks", WorkspaceService.TASKS,
                 "entityLabels", List.of("PERSON", "LOCATION", "ORGANIZATION", "TIME", "MONEY"),

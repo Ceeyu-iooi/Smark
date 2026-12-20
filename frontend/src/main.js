@@ -26,8 +26,15 @@ import "./styles/studio.css";
 import "./styles/team.css";
 
 try {
+  // Settings are mounted on demand, so system changes belong to the application shell.
+  const colorScheme = matchMedia("(prefers-color-scheme: dark)");
+  colorScheme.addEventListener("change", event => {
+    if (localStorage.getItem("semanote.themeMode") !== "system") return;
+    document.documentElement.dataset.theme = event.matches ? "dark" : "light";
+    localStorage.setItem("semanote.theme", document.documentElement.dataset.theme);
+  });
   const followsSystem = localStorage.getItem('semanote.themeMode') === 'system';
-  document.documentElement.dataset.theme = (followsSystem ? matchMedia('(prefers-color-scheme: dark)').matches : localStorage.getItem("semanote.theme") === "dark") ? "dark" : "light";
+  document.documentElement.dataset.theme = (followsSystem ? colorScheme.matches : localStorage.getItem("semanote.theme") === "dark") ? "dark" : "light";
   const preferences = JSON.parse(
     localStorage.getItem("semanote.preferences") || "{}",
   );

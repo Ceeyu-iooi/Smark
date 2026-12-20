@@ -16,6 +16,11 @@ public class CollaborationController {
     private final boolean secure;
     public CollaborationController(CollaborationService collaboration,@Value("${semanote.secure-cookie:true}") boolean secure) {this.collaboration=collaboration;this.secure=secure;}
     @GetMapping("/auth/me") public Object me() {return collaboration.profile();}
+    @PostMapping("/auth/notices/{edition}")
+    public Object acknowledge(@PathVariable String edition, @RequestBody JsonNode body) {
+        collaboration.acknowledgeNotice(edition, body.path("userId").asText());
+        return java.util.Map.of("seen",true);
+    }
     @PostMapping("/auth/avatar") public Object avatar(@RequestBody JsonNode body) { return collaboration.changeAvatar(body); }
     @PostMapping("/auth/login") public Object login(@RequestBody JsonNode body) {
         if(!collaboration.enabled) throw new ApiFailure(409,"localMode","当前使用本机工作区。");

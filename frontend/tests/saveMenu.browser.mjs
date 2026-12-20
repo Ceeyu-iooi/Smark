@@ -77,7 +77,7 @@ async function routeRequest(route) {
   }
   if (path.includes("/exports/")) return route.continue();
   const data = {
-    "/auth/me": { id: "demo", username: "demo", role: "member", authEnabled: true },
+    "/auth/me": { seenEditions: ["workspace-01"], id: "demo", username: "demo", role: "member", authEnabled: true },
     "/meta": {}, "/jobs": [], "/models": { providers: [] },
     "/statistics": { documentCount: 1, savedCount: doc.snapshot ? 1 : 0, itemCounts: {}, entityLabels: {} },
     "/documents": { rows: [doc], total: 1, page: 1, size: 16 },
@@ -85,6 +85,7 @@ async function routeRequest(route) {
     "/documents/sample/revisions": { revisions: [revision], snapshots: [snapshot] },
     "/documents/sample/snapshots/first": snapshot,
   };
+  data["/workspace"] = { documents:[doc], jobs:[], statistics:data["/statistics"], meta:{} };
   return data[path] ? route.fulfill({ json: data[path] }) : route.abort();
 }
 

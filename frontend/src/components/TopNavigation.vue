@@ -8,7 +8,7 @@ import ModelPicker from "./ModelPicker.vue";
 import ActionMenu from "./ActionMenu.vue";
 import AppIcon from "./AppIcon.vue";
 import { sessionUser } from "../session.js";
-import { documentStatus } from "../annotationPresentation.js";
+import { indexDocumentStatus } from "../annotationPresentation.js";
 import { avatars } from "../avatars.js";
 import logo from "../assets/semanote.svg";
 const props = defineProps({
@@ -25,7 +25,7 @@ const provider = defineModel("provider");
 const emit = defineEmits([
   "create", "configure",
   "navigate",
-  "settings",
+  "settings", "updates",
   "exit",
   "open",
   "archive",
@@ -134,7 +134,7 @@ const tabs=computed(()=>{
     ...(sessionUser.value?.role==="admin" && sessionUser.value.authEnabled ? [["users","用户管理","settings"]] : [])];
   return [entries[0],entries[3],entries[2],entries[1]];
 });
-const recent = computed(() =>
+const matchingRows = computed(() =>
   [...props.documents, ...extra.value]
     .filter(
       (row) =>
@@ -149,6 +149,10 @@ const recent = computed(() =>
     )
     .slice(0, 16),
 );
+const recent = computed(() => {
+  const statuses = indexDocumentStatus(matchingRows.value, props.jobs);
+  return matchingRows.value.map(row => ({ ...row, status: statuses.get(row.id), actions: rowActions(row) }));
+});
 function navigate(id) {
   peek.value = false;
   emit("navigate", id);
@@ -204,13 +208,13 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
         }}</small>
       </button>
     </nav>
-    <button class="new-text" @click="expanded = false; emit('create')"><AppIcon name="plus" :size="16"/>导入数据集</button>
+    <button class="new-text" @click="expanded = false; emit('create')"><AppIcon name="import" :size="18"/>导入数据集</button>
     <div class="task-list-tools">
       <label class="sidebar-search"
         ><AppIcon name="search" :size="16" /><input
           v-model="query"
           type="search"
-          placeholder="搜索最近文本…"
+          placeholder="搜索最近文本"
           aria-label="搜索最近文本" /></label
       ><button
         class="icon-button"
@@ -221,7 +225,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
       </button>
     </div>
     <div class="task-list" aria-label="最近进行的文本标注">
-      <p class="sidebar-section-title">最近文本</p>
+      <p class="sidebar-section-title">{{ query ? "搜索结果" : "最近文本" }}<span>{{ recent.length }}</span></p>
       <div
         v-for="item in recent"
         :key="item.id"
@@ -235,13 +239,9 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
             expanded = false;
           "
         >
-          <span>{{ item.title }}</span><small
-            ><span
-              class="task-state-dot"
-              :class="item.currentSnapshotId ? 'saved' : 'pending'"
-            ></span
-            >{{ documentStatus(item, jobs) }}</small
-          >
+          <AppIcon name="file" :size="18"/>
+          <span :title="item.title">{{ item.title }}</span>
+          <small :data-status="item.status">{{ item.status }}</small>
         </button>
         <AppIcon
           v-if="pinned.includes(item.id)"
@@ -249,7 +249,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
           name="pin"
           :size="14"
         />
-        <ActionMenu :label="'操作 ' + item.title" :actions="rowActions(item)" />
+        <ActionMenu :label="'操作 ' + item.title" :actions="item.actions" />
       </div>
       <p v-if="!recent.length" class="task-list-empty">
         {{ query ? "没有匹配的文本" : "打开文本后，在这里继续标注" }}
@@ -266,6 +266,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
       </button>
       <div v-attached-menu:top popover="auto" id="member-actions" ref="memberMenu">
         <button @click="$refs.memberMenu.hidePopover();settings()"><AppIcon name="settings"/>设置</button>
+        <button @click="$refs.memberMenu.hidePopover();expanded=false;emit('updates')"><AppIcon name="bell"/>更新公告</button>
         <a href="/developer"><AppIcon name="code"/>开发者中心</a>
         <button @click="$refs.memberMenu.hidePopover();emit('exit')"><AppIcon name="logout"/>{{sessionUser?.authEnabled?'退出登录':'退出工作区'}}</button>
       </div>

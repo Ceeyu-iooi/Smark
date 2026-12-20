@@ -48,6 +48,7 @@ Java 21 和 Spring Boot 3.5 提供 REST，通过 JDBC 复用 MySQL 8.4 表，并
 
 | 方法及路径 | 语义 |
 |---|---|
+| GET /workspace | 工作台首屏，返回最近 16 份未归档文本的列表行 documents、任务摘要 jobs、统计 statistics 和元数据 meta。原有单项接口保留。 |
 | GET /health、/meta | 本地健康与标签/限制/供应商说明，不返回凭据 |
 | GET/POST /documents | 无参数兼容旧列表，网页按页获取摘要。创建文本 |
 | GET/PUT /documents/{id} | 当前详情；以 rowVersion 保存新修订/标题 |
@@ -89,7 +90,7 @@ POST /documents/archive-selection 接受 1 至 50000 个 {id,rowVersion} 的数�
 
 ## 成员资料和调用统计
 
-GET /auth/me 返回 avatar（0 到 7）。POST /auth/avatar 只接受当前用户的头像编号，其他编号返回 400。workspaceAvatar 和 versionAuthor 在启动时增量建表。修订和快照新增时记录会话用户名，旧记录作者留空。
+GET /auth/me 返回 avatar（0 到 7）和当前账号已读公告编号数组 seenEditions。POST /auth/notices/{edition} 传入 userId 核对页面身份，账号变化返回 409，未知期次返回 400。仅标记当前会话账号，重复请求幂等。POST /auth/avatar 只接受当前用户的头像编号，其他编号返回 400。workspaceAvatar 和 versionAuthor 在启动时增量建表。修订和快照新增时记录会话用户名，旧记录作者留空。
 
 GET /model-logs 支持 dataset（导入批次、manual 或 unknown）及 UTC ISO 时间范围 from（含）和 until（不含）。按筛选后的全部记录聚合 modelTokens 和 setTokens，明细排序后分页。日期选择采用北京时间。
 

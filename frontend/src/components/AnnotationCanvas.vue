@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { entityNames, taskNames, labelNames } from "../api.js";
-import PointerTip from "./PointerTip.vue";
+import AnnotationTip from "./AnnotationTip.vue";
 import { hitCharacter } from "../selectionRange.js";
 import { buildSegments } from "../annotationPresentation.js";
 const props = defineProps({
@@ -78,19 +78,7 @@ onUnmounted(() => {
   document.removeEventListener("pointercancel", cancelGesture);
   document.removeEventListener("selectionchange", selectionChanged);
 });
-function showTip(segment, event) {
-  if (props.selectable || !segment.matches.length) {
-    tip.value = null;
-    return;
-  }
-  const rectangle = event.currentTarget.getBoundingClientRect();
-  tip.value = {
-    ...segment,
-    text: segment.sourceText || segment.text,
-    x: event.clientX ?? rectangle.left,
-    y: event.clientY ?? rectangle.bottom,
-  };
-}
+
 </script>
 <template>
   <div
@@ -104,8 +92,8 @@ function showTip(segment, event) {
     }"
     @pointerdown="startGesture"
     @keyup="selectText"
-    @pointerleave="tip = null"
-    @wheel="tip = null"
+    @pointerleave="tip?.hide()"
+    @wheel="tip?.hide()"
   >
     <span
       v-for="(segment, index) in segments"
@@ -142,9 +130,9 @@ function showTip(segment, event) {
               .join('；')
           : undefined
       "
-      @pointermove="showTip(segment, $event)"
-      @focus="showTip(segment, $event)"
-      @blur="tip = null"
+      @pointermove="tip?.show(segment, $event)"
+      @focus="tip?.show(segment, $event)"
+      @blur="tip?.hide()"
       @click="
         !pointMode && segment.matches.length &&
         emit(
@@ -161,17 +149,5 @@ function showTip(segment, event) {
       >{{ segment.text }}</span
     >
   </div>
-  <PointerTip :anchor="selectable ? null : tip" variant="annotation" :min-height="tipHeight"
-    ><strong>{{ tip?.text }}</strong>
-    <div v-for="item in tip?.matches" :key="item.itemId" class="popover-row">
-      <span><i :class="`tip-dot tip-dot--${item.task}`" aria-hidden="true"></i>{{ taskNames[item.task] }}</span
-      ><b>{{
-        entityNames[item.label] ||
-        labelNames[item.label] ||
-        item.label ||
-        (item.rank ? `第 ${item.rank} 位` : "词项")
-      }}</b><small>{{ (item.spans || []).filter(span => span.start <= tip.start && span.end >= tip.end).map(span => `${span.start}–${span.end}`).join('、') }}</small>
-    </div>
-    </PointerTip
-  >
+  <AnnotationTip v-if="!selectable" ref="tip" :key="revealKey" :tip-height="tipHeight"/>
 </template>

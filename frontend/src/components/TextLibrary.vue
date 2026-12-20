@@ -7,7 +7,7 @@ import SnapshotCover from "./SnapshotCover.vue";
 import AppIcon from "./AppIcon.vue";
 import LibrarySummary from "./LibrarySummary.vue";
 import DocumentHistory from "./DocumentHistory.vue";
-import { documentStatus } from "../annotationPresentation.js";
+import { indexDocumentStatus } from "../annotationPresentation.js";
 const props = defineProps({ jobs: { type: Array, default: () => [] }, documents: Array, pendingCount: Number, busy: Boolean, archivedBatch: Number, removedRow: Object });
 const emit = defineEmits([
   "select", "open", "purged", "notice",
@@ -30,6 +30,7 @@ const query = ref(""),
   failure = ref(""),
   reload = ref(0),
   snapshot = ref(null);
+const statuses = computed(() => indexDocumentStatus(shown.value, props.jobs));
 const pages = computed(() => Math.max(1, Math.ceil(total.value / 24)));
 const selected = computed(() => shown.value.find(row => row.id === selectedId.value));
 const checked = computed(() => shown.value.filter(row => selection.value.has(row.id)).length);
@@ -72,7 +73,7 @@ watch([scope, page, () => props.documents, reload], ([criteria, number], old, cl
     } finally {
       if (!controller.signal.aborted) fetching.value = false;
     }
-  }, old.length && criteria !== old[0] ? 240 : 0);
+  }, old.length && new URLSearchParams(criteria).get("query") !== new URLSearchParams(old[0]).get("query") ? 240 : 0);
   cleanup(() => { clearTimeout(timer); controller.abort(); });
 }, { immediate: true });
 function toggle(row, on) {
@@ -248,8 +249,8 @@ async function commit() {
                   }}</span
                   ><span class="library-row-meta"
                     ><span>{{ date(item.updatedAt) }}</span
-                    ><span class="library-state" :data-state="documentStatus(item,jobs)">{{
-                      documentStatus(item, jobs)
+                    ><span class="library-state" :data-state="statuses.get(item.id)">{{
+                      statuses.get(item.id)
                     }}</span></span
                   ></span
                 >
@@ -299,7 +300,7 @@ async function commit() {
                     ? "回收站"
                     : selected.currentSnapshotId
                       ? "已保存快照"
-                      : documentStatus(selected, jobs)
+                      : statuses.get(selected.id)
                 }}</span>
                 <div class="library-work-actions">
                   <button
