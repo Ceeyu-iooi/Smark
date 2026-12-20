@@ -9,15 +9,16 @@ onUnmounted(() => window.removeEventListener("smark:materialchange", sync));
 </script>
 
 <template>
-  <fieldset class="material-chooser">
-    <legend>界面风格 <small>实验性</small></legend>
-    <div class="material-options">
-      <label v-for="item in materialChoices" :key="item.value" class="material-option">
-        <input type="radio" name="smark-material" :checked="current === item.value"
-          :value="item.value" @change="setMaterial(item.value)" />
-        <span class="material-swatch" :data-swatch="item.value" aria-hidden="true"><i></i><b></b></span>
-        <span class="material-caption">{{ item.label }}</span>
+  <div class="settings-row material-chooser">
+    <span>界面风格 <small>实验性</small></span>
+    <div class="appearance-modes" role="group" aria-label="界面风格">
+      <label v-for="item in materialChoices" :key="item.value" class="appearance-mode">
+        <input type="radio" name="material" :value="item.value" :checked="current === item.value" @change="setMaterial(item.value)"/>
+        <span class="mode-preview material-swatch" :data-swatch="item.value" aria-hidden="true">
+          <i></i><span><b></b><b></b><b></b></span><span><b></b><b></b><b></b></span>
+        </span>
+        <span class="mode-name">{{ item.label }}</span>
       </label>
     </div>
-  </fieldset>
+  </div>
 </template>

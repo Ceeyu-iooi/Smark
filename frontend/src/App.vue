@@ -2,6 +2,8 @@
 import {version} from "../package.json";
 import {
   computed,
+  shallowRef,
+  defineAsyncComponent,
   nextTick,
   onMounted,
   onUnmounted,
@@ -14,9 +16,9 @@ import AnnotationCanvas from "./components/AnnotationCanvas.vue";
 import { rawFromLayers, captureEdit, restoreEdit, parseWords, selectedItem, sourceDraftChanged } from "./manualDraft.js";
 import AppIcon from "./components/AppIcon.vue";
 import Hint from "./components/Hint.vue";
-import StatisticsView from "./components/StatisticsView.vue";
+const StatisticsView = defineAsyncComponent(() => import("./components/StatisticsView.vue"));
 import DocumentInsights from "./components/DocumentInsights.vue";
-import ModelLogs from "./components/ModelLogs.vue";
+const ModelLogs = defineAsyncComponent(() => import("./components/ModelLogs.vue"));
 import ModelProviders from "./components/ModelProviders.vue";
 import ExtraLayerEditor from "./components/ExtraLayerEditor.vue";
 import TextLibrary from "./components/TextLibrary.vue";
@@ -26,17 +28,19 @@ import HoverCard from "./components/HoverCard.vue";
 import AvatarPicker from "./components/AvatarPicker.vue";
 import DocumentHistory from "./components/DocumentHistory.vue";
 import ModelPicker from "./components/ModelPicker.vue";
+import UpdatesDialog from "./components/UpdatesDialog.vue";
 import ToastStack from "./components/ToastStack.vue";
-import TextInsights from "./components/TextInsights.vue";
+const TextInsights = defineAsyncComponent(() => import("./components/TextInsights.vue"));
 import TopNavigation from "./components/TopNavigation.vue";
 import ExtractionRail from "./components/ExtractionRail.vue";
+import TaskBatch from "./components/TaskBatch.vue";
 import LayerStatus from "./components/LayerStatus.vue";
 import { activeJob, groupJobs } from "./jobGroups.js";
 import DatasetDialog from "./components/DatasetDialog.vue";
 import SaveMenu from "./components/SaveMenu.vue";
 import { alreadySaved, draftSignature, saveAction } from "./workbenchActions.js";
 import DashboardView from "./components/DashboardView.vue";
-import CollaborationView from "./components/CollaborationView.vue";
+const CollaborationView = defineAsyncComponent(() => import("./components/CollaborationView.vue"));
 import { sessionUser } from "./session.js";
 import {
   request,
@@ -63,9 +67,10 @@ import {
   visualBreaks as paragraphBreaks,
 } from "./annotationPresentation.js";
 
+const props = defineProps({ initialWorkspace: Promise });
 const page = ref("dashboard"),
   documents = ref([]),
-  jobs = ref([]),
+  jobs = shallowRef([]),
   statistics = ref(null),
   meta = ref(null);
 const canAnnotate = computed(
@@ -76,7 +81,7 @@ const loading = ref(true),
   loadError = ref(""),
   notice = ref(""),
   actionError = ref("");
-const current = ref(null);
+const current = shallowRef(null);
 watch(
   () => [page.value, current.value?.id],
   async () => {
@@ -86,7 +91,7 @@ watch(
       ?.scrollTo({ top: 0, behavior: "instant" });
   },
 );
-const candidate = ref(null),
+const candidate = shallowRef(null),
   historicalSnapshot = ref(null);
 const availableJob = computed(() => current.value && chooseCandidate(current.value, jobs.value));
 // Keep only a navigation pointer in this tab. All content is re-authorized and
@@ -275,11 +280,20 @@ function sortJobs(field) {
   jobOrder.value = field;
 }
 const batches=computed(()=>groupJobs(jobs.value));
+const jobPage = ref(1);
+const jobPageSize = 25;
+watch([jobTab, jobOrder, jobDirection], () => { jobPage.value = 1; });
+const jobCollator = new Intl.Collator("zh-CN", { numeric: true });
 const visibleJobs = computed(() =>
   batches.value.filter(
     (job) => (!activeJob(job)) === (jobTab.value === "completed"),
-  ).sort((a,b) => jobDirection.value * String(a[jobOrder.value]).localeCompare(String(b[jobOrder.value]),"zh-CN",{numeric:true})),
+  ).sort((a,b) => jobDirection.value * jobCollator.compare(a[jobOrder.value], b[jobOrder.value])),
 );
+const jobPages = computed(() => Math.max(1, Math.ceil(visibleJobs.value.length / jobPageSize)));
+watch(() => page.value === "jobs" ? jobPages.value : null, count => {
+  if (count) jobPage.value = Math.min(count, jobPage.value);
+});
+const pageJobs = computed(() => visibleJobs.value.slice((jobPage.value - 1) * jobPageSize, jobPage.value * jobPageSize));
 const displayText = computed(
   () =>
     historicalSnapshot.value?.revision.textBody ??
@@ -346,17 +360,15 @@ function shortId(value) {
   return value?.slice(0, 8);
 }
 const beginJobRead = createJobListPublisher(rows => { jobs.value = rows; });
-async function refresh() {
+async function refresh(initial) {
   const sequence = ++refreshSequence;
   const publishJobs = beginJobRead();
   refreshBusy.value = true;
   try {
-    const [rows, nextJobs, stats, info] = await Promise.all([
-      request("/documents?page=1&size=16").then(data => data.rows),
-      request("/jobs"),
-      request("/statistics"),
-      request("/meta"),
-    ]);
+    const started = initial && initial === props.initialWorkspace ? await initial : null;
+    if (started?.error) throw started.error;
+    const { documents: rows, jobs: nextJobs, statistics: stats, meta: info } =
+      started?.data ?? await request("/workspace");
     if (sequence !== refreshSequence) return;
     publishJobs(nextJobs);
     documents.value = rows;
@@ -441,6 +453,10 @@ async function openDocument(id, recover = true, preferredJob = null,destination=
   actionError.value = "";
   notice.value = "";
   try {
+    // Start a likely candidate read early. Recheck the document revision before displaying it.
+    const row = recover && (preview.value?.id === id ? preview.value : documents.value.find(item => item.id === id));
+    const hint = row && !row.currentSnapshotId && !preferredJob && chooseCandidate(row, jobs.value);
+    const pending = hint && request("/jobs/" + hint.id).then(detail => ({ detail }), error => ({ error }));
     const document = await request(`/documents/${id}`);
     if (sequence !== documentSequence || session !== editSession) return false;
     if(expected && (expected.currentSnapshotId!==document.currentSnapshotId ||
@@ -455,7 +471,9 @@ async function openDocument(id, recover = true, preferredJob = null,destination=
     const job = (target && chooseCandidate(document, [target], preferredJob)) || latest;
     if (job && (!document.snapshot || job.id === preferredJob)) {
       try {
-        const detail = await request(`/jobs/${job.id}`);
+        const prefetched = hint?.id === job.id ? await pending : null;
+        if (prefetched?.error) throw prefetched.error;
+        const detail = prefetched?.detail ?? await request("/jobs/" + job.id);
         if (detail.id === job.id && chooseCandidate(document, [detail], preferredJob)) restored = detail;
       } catch (error) {
         if (sequence === documentSequence) actionError.value = "候选加载失败，仍可从任务记录打开。" + message(error);
@@ -465,6 +483,7 @@ async function openDocument(id, recover = true, preferredJob = null,destination=
     displayDocument(document, restored, destination);
     return true;
   } catch (error) {
+    if (sequence !== documentSequence || session !== editSession) return false;
     actionError.value = message(error);
     return false;
   }
@@ -1317,7 +1336,7 @@ function returnCurrent() {
 let pollingJobs = false;
 let pollCount = 0;
 async function pollJobs() {
-  if (pollingJobs || document.hidden) return;
+  if (pollingJobs || refreshBusy.value || document.hidden) return;
   pollingJobs = true;
   try {
     if (!runningJobs.value.length && !processing.value) return;
@@ -1355,7 +1374,8 @@ function beforeUnload(event) {
 onMounted(async () => {
   const restore = window.history.state?.workspace;
   const sequence = documentSequence;
-  await Promise.all([refresh(), loadModelPreferences()]);
+  loadModelPreferences();
+  await refresh(props.initialWorkspace);
   if (restore?.id && restore.viewer === viewer && sequence === documentSequence &&
       page.value === "dashboard" && /^[a-f0-9-]{36}$/i.test(restore.id))
     await openDocument(restore.id, true, restore.jobId);
@@ -1368,6 +1388,14 @@ onUnmounted(() => {
 });
 
 watch(provider, () => { remoteConsent.value = false; autoRepair.value = false; });
+const updates = ref(null);
+function exploreUpdate(destination) {
+  if (destination === "appearance") {
+    settingsTab.value = "appearance";
+    openSettings();
+  } else navigate(destination);
+}
+const settingsOpen = ref(false);
 const sourceEditing = ref(false),
   settingsDialog = ref(null),
   settingsTab = ref("general"),
@@ -1405,12 +1433,8 @@ function readPreferences() {
 const preferences = reactive(readPreferences());
 watch(jobs, (next, previous) => {
   if (!preferences.taskNotifications || !previous?.length) return;
-  const finished = next.filter(
-    (job) =>
-      previous.some(
-        (old) => old.id === job.id && ["queued", "running"].includes(old.state),
-      ) && !["queued", "running"].includes(job.state),
-  );
+  const activeIds = new Set(previous.filter(activeJob).map(job => job.id));
+  const finished = next.filter(job => activeIds.has(job.id) && !activeJob(job));
   if (finished.length)
     notice.value = finished.length + " 个标注任务已结束，请查看队列中的结果";
 });
@@ -1656,8 +1680,11 @@ function cancelSourceEditing() {
   editorSession++;
 }
 async function loadModelPreferences() {
+  const initialProvider = provider.value;
   try {
-    modelPreferences.value = await request("/models");
+    const available = await request("/models");
+    if (modelPreferences.value.providers.length || provider.value !== initialProvider) return;
+    modelPreferences.value = available;
     provider.value = modelPreferences.value.provider;
   } catch {}
 }
@@ -1666,6 +1693,7 @@ async function openSettings() {
   const sequence = ++settingsSequence;
   settingsError.value = "";
   settingsSearch.value = "";
+  settingsOpen.value = true;
   settingsDialog.value.showModal();
   settingsLoading.value = true;
   try {
@@ -1774,6 +1802,7 @@ function discardChanges() {
     :class="{ 'compact-mode': preferences.compact }"
   >
     <ToastStack :notice="notice" @received="notice = ''" />
+    <UpdatesDialog ref="updates" :ready="!loading && !loadError" @explore="exploreUpdate"/>
     <TopNavigation
       v-model:provider="provider"
       :providers="modelPreferences.providers"
@@ -1791,6 +1820,7 @@ function discardChanges() {
       :has-document="page==='library' ? Boolean(preview) : Boolean(current)" :current-job="candidate" :progress="importProgress" :importing="importBusy"
       @navigate="navigate"
       @settings="openSettings"
+      @updates="updates.show()"
       :submission="submission" :recent-imports="recentImports" @exit="sessionUser?.authEnabled ? switchAccount() : openExit()"
     />
     <div class="app-layout">
@@ -2432,7 +2462,8 @@ function discardChanges() {
                 </button>
               </div>
               <template v-else
-                ><nav
+                ><div class="queue-controls">
+                <nav
                   class="job-tabs nav nav-pills"
                   :class="{ completed: jobTab === 'completed' }"
                   aria-label="任务分类"
@@ -2457,7 +2488,13 @@ function discardChanges() {
                     }}</small>
                   </button>
                 </nav>
-                <section class="surface task-list compact-table-wrap">
+                <nav v-if="jobPages > 1" class="queue-pages" aria-label="任务分页">
+                  <button class="btn" :disabled="jobPage === 1" @click="jobPage--">上一页</button>
+                  <span>{{ jobPage }} / {{ jobPages }}</span>
+                  <button class="btn" :disabled="jobPage === jobPages" @click="jobPage++">下一页</button>
+                </nav>
+                </div>
+                <section class="surface task-list compact-table-wrap" :key="jobPage">
                   <p v-if="!visibleJobs.length" class="muted p-4 mb-0">
                     此分类暂无任务。
                   </p>
@@ -2471,15 +2508,9 @@ function discardChanges() {
                       </tr>
                     </thead>
                     <tbody>
-                      <tr v-for="job in visibleJobs" :key="job.id">
+                      <tr v-for="job in pageJobs" :key="job.id">
                         <td>
-                          <details v-if="job.items.length>1" class="task-batch">
-                            <summary><AppIcon name="jobs"/> {{job.title}} · {{job.done}}/{{job.items.length}}</summary>
-                            <div v-for="item in job.items" :key="item.id">
-                              <i class="sheet-icon"/><button class="table-title" @click="openCandidate(item.id)">{{item.title}}</button>
-                              <LayerStatus :job="item"/>
-                            </div>
-                          </details>
+                          <TaskBatch v-if="job.items.length > 1" :job="job" @open="openCandidate"/>
                           <button v-else class="table-title" @click="openCandidate(job.id)"><i class="sheet-icon"/>{{job.title}}</button>
                         </td>
                         <td>{{ timestamp(job.createdAt) }}</td><td>{{ job.provider }}</td>
@@ -2686,6 +2717,7 @@ function discardChanges() {
     </dialog>
     <dialog
       ref="settingsDialog"
+      @close="settingsOpen = false"
       class="workspace-dialog settings-dialog"
       @cancel.prevent="closeSettings"
     >
@@ -2728,7 +2760,7 @@ function discardChanges() {
               无匹配设置
             </p>
           </nav>
-          <div class="settings-content" :key="settingsTab">
+          <div v-if="settingsOpen" class="settings-content" :key="settingsTab">
 
             <div v-if="settingsTab === 'general'" class="settings-fields">
               <div class="settings-row">
