@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { annotationRetryPlan, sameHistoryView, chooseCandidate, documentStatus, executionSummary } from "../src/annotationPresentation.js";
+import { annotationRetryPlan, sameHistoryView, chooseCandidate, indexDocumentStatus, documentStatus, executionSummary } from "../src/annotationPresentation.js";
 import { createJobListPublisher } from "../src/api.js";
 import { rawFromLayers, sourceDraftChanged } from "../src/manualDraft.js";
 
@@ -168,4 +168,13 @@ test("UIE candidates have a distinct count rather than being counted twice",()=>
   assert.match(summary,/HanLP 本地分析 · 提供 3 条候选/);
   assert.match(summary,/UIE 候选 2 条/);
   assert.doesNotMatch(summary,/5 条/);
+});
+
+test("list status preserves document, revision, newest job and saved snapshot precedence", () => {
+  const rows = [doc, { ...doc, id: "b" }, { ...doc, id: "c", currentSnapshotId: "saved" }, { ...doc, id: "d" }];
+  const jobs = [{ ...job, revisionId: "old" }, { ...job, state: "running" }, job,
+    { ...job, documentId: "b" }, { ...job, documentId: "c" }, { ...job, documentId: "other" }];
+  const statuses = indexDocumentStatus(rows, jobs);
+  assert.deepEqual([...statuses.values()], ["标注中", "候选待保存", "已保存", "待标注"]);
+  assert.deepEqual([...statuses.values()], rows.map(row => documentStatus(row, jobs)));
 });

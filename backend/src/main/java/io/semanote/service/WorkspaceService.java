@@ -118,6 +118,13 @@ public class WorkspaceService {
     }
 
 
+    /** The dashboard already has a count in statistics. Only fetch recent rows here. */
+    public List<Map<String, Object>> recentDocuments() {
+        var filters = new DocumentQueries.Filters(false, "all", "", "%");
+        return mapRows(repository.jdbc().queryForList(DocumentQueries.pageSql(filters, scope()),
+                DocumentQueries.pageParameters(filters, 1, 16)), false);
+    }
+
     private long countDocuments(DocumentQueries.Filters filters) {
         Long total = repository.jdbc().queryForObject(DocumentQueries.countSql(filters, scope()), Long.class,
                 DocumentQueries.countParameters(filters));

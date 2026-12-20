@@ -111,6 +111,13 @@ export function chooseCandidate(doc, jobs, preferredId = null) {
   return null;
 }
 
+/** Preserve newest-first ordering while limiting each lookup to this document's own jobs. */
+export function indexDocumentStatus(rows, jobs) {
+  const byDocument = new Map(rows.map(row => [row.id, []]));
+  for (const job of jobs) byDocument.get(job.documentId)?.push(job);
+  return new Map(rows.map(row => [row.id, documentStatus(row, byDocument.get(row.id))]));
+}
+
 export function documentStatus(doc, jobs) {
   if (doc.currentSnapshotId) return "已保存";
   const job = chooseCandidate(doc, jobs);

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onUnmounted } from "vue";
+import { ref } from "vue";
 import AppIcon from "./AppIcon.vue";
 defineProps({ previews: Boolean });
 const system = matchMedia("(prefers-color-scheme: dark)");
@@ -21,11 +21,11 @@ function applySystem() {
     localStorage.setItem("semanote.themeMode", "system");
   }
 }
-system.addEventListener("change", applySystem);
-onUnmounted(() => system.removeEventListener("change", applySystem));
+
 function choose(next, event) {
   mode.value = next ? "dark" : "light";
   localStorage.setItem("semanote.themeMode", mode.value);
+  dark.value = document.documentElement.dataset.theme === "dark";
   if (next === dark.value) {
     localStorage.setItem('semanote.theme',next ? 'dark' : 'light');
     return;

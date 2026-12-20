@@ -49,9 +49,23 @@ public class CollaborationService {
     }
     public Object profile() {
         var user = new java.util.LinkedHashMap<>(current());
-        user.put("avatar",avatar(user.get("id").toString()));
+        String id = user.get("id").toString();
+        // Bootstrap and account creation already provision avatars. Reading a session should not write.
+        var avatars = repository.jdbc().queryForList("SELECT avatar FROM workspaceAvatar WHERE userId=?", Integer.class, id);
+        user.put("avatar", avatars.isEmpty() ? avatar(id) : avatars.getFirst());
+        user.put("seenEditions", repository.jdbc().queryForList(
+                "SELECT edition FROM workspaceNotice WHERE userId=?", String.class, id));
         return user;
     }
+    public void acknowledgeNotice(String edition, String expectedUserId) {
+        String id = current().get("id").toString();
+        if (!id.equals(expectedUserId)) throw new ApiFailure(409,"sessionChanged","账号已切换，请刷新工作台。");
+        // Only published bulletin identifiers can be recorded, never arbitrary browser input.
+        if (!"workspace-01".equals(edition)) throw new ApiFailure(400,"invalidEdition","请刷新后查看更新公告。");
+        repository.jdbc().update("INSERT IGNORE INTO workspaceNotice(userId,edition) VALUES (?,?)",
+                id, edition);
+    }
+
     public Object changeAvatar(JsonNode body) {
         var value = body.path("avatar");
         if (!value.isIntegralNumber() || !value.canConvertToInt() || value.asInt()<0 || value.asInt()>7)
