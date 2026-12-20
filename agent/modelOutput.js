@@ -209,6 +209,25 @@ function echoedMention(input, hints, sentences) {
 
 function selectionRows(rows, hints, sentences) {
   const known = id => Number.isSafeInteger(id) && Boolean(hints[id]);
+  // Without a mention dictionary, a repeated leading sentence number is
+  // unambiguous only across multiple sentences. Never reinterpret a real
+  // candidate ID, including one that conflicts with the quoted text.
+  if (!hints.length && rows.length>1 &&
+      rows.every(r=>Array.isArray(r) && r.length===5 && Number.isSafeInteger(r[0]) &&
+        typeof r[1]==="string" && sentences[r[0]]?.itemText.includes(r[1]) &&
+        entityLabels.includes(r[2]) && Number.isSafeInteger(r[4]) && r[4]>=0) &&
+      new Set(rows.map(r=>r[0])).size>1) {
+    if (rows.every(r=>r[0]===r[3])) return rows.map(r=>r.slice(1));
+    // A constant pair of zeroes carries no distinguishing occurrence.
+    // Only accept it when each word is unique inside the leading sentence.
+    if (rows.every(([index,word,,a,b])=>a===0 && b===0 &&
+        positions(sentences[index].itemText,word).length===1))
+      return rows.map(([index,word,label])=>[word,label,index,0]);
+  }
+  // Some providers echo [id, sentenceIndex, occurrence]. Validate the
+  // entire echo, including both coordinates, before reducing it to an ID.
+  if (rows.length && rows.every(r=>Array.isArray(r) && r.length===3 && known(r[0]) &&
+      r[1]===hints[r[0]].row[2] && r[2]===hints[r[0]].row[3])) return rows.map(r=>r[0]);
   const literal = r => Array.isArray(r) && r.length === 4 && typeof r[0] === "string" &&
     entityLabels.includes(r[1]) && Number.isSafeInteger(r[2]) && sentences[r[2]] &&
     Number.isSafeInteger(r[3]) && r[3] >= 0 && positions(sentences[r[2]].itemText,r[0])[r[3]] !== undefined;
@@ -305,6 +324,9 @@ export function groundEntities(rows, text, sentences, hints = []) {
   const aliases = new Map([["PER", "PERSON"], ["LOC", "LOCATION"], ["ORG", "ORGANIZATION"], ["ORGANISATION", "ORGANIZATION"]]);
   const selections = selectionRows(rows, hints, sentences);
   const ordinals = literalOrdinals(selections, hints, sentences);
+  const namedPeople=new Set(selections.filter(row=>Array.isArray(row) && row.length===4 &&
+    row[1]==="PERSON" && typeof row[0]==="string" && /^[\p{Script=Han}]某(?:某|[甲乙丙丁]|\d{1,4})$/u.test(row[0]) &&
+    sentences[row[2]] && positions(sentences[row[2]].itemText,row[0])[row[3]]!==undefined).map(row=>row[0]));
   for (const input of selections) {
     let row;
     try {
@@ -325,7 +347,8 @@ export function groundEntities(rows, text, sentences, hints = []) {
     const itemText = tuple ? row[0] : row.itemText;
     const value = tuple ? row[1] : row.label;
     const name = typeof value === "string" ? value.trim().toUpperCase() : "";
-    const label = aliases.get(name) ?? name;
+    const label = name==="PROPN" && row===input && tuple && row.length===4 && namedPeople.has(itemText)
+      ? "PERSON" : aliases.get(name) ?? name;
     if (!entityLabels.includes(label)) {
       // Do not trust an unknown type, even on valid source. Record only that
       // its exact independently generated local anchor is already available.
@@ -411,15 +434,28 @@ export function groundEntities(rows, text, sentences, hints = []) {
     if (row !== input) scope.pinned = true;
     scope.group.push(mention);
   }
+  let chars;
   for (const { indexes, group, pinned } of byScope.values()) {
     // A lone 1 may refer to the second mention. Only a full permutation
     // of 1..N justifies converting from one-based indexes.
     const count = indexes.length;
     const oneBased = !pinned && group.length === count && new Set(group.map(m => m.occurrence)).size === count &&
       group.every(m => Number.isInteger(m.occurrence) && m.occurrence >= 1 && m.occurrence <= count);
-    for (const mention of group) {
+    // A complete, consistently typed list for one numbered pseudonym can
+    // contain a skipped or global index. Its full set of spans is unique.
+    // Never infer a subset or reinterpret pinned references.
+    const exhaustive = !pinned && count>1 && count===group.length &&
+      new Set(group.map(m=>m.occurrence)).size===count &&
+      group.every(m=>m.label==="PERSON" && /^[\p{Script=Han}]某(?:某|[甲乙丙丁]|\d{1,4})$/u.test(m.itemText) &&
+        Number.isSafeInteger(m.occurrence) && m.occurrence>=0) &&
+      indexes.every(j=>{
+        chars??=Array.from(text);
+        const end=globalStarts.get(group[0].itemText)[j]+Array.from(group[0].itemText).length;
+        return !/[某甲乙丙丁\d０-９]/u.test(chars[end]??"");
+      });
+    for (const [ordinal,mention] of group.entries()) {
       const n = mention.occurrence;
-      const index = count === 1 ? 0 : Number.isInteger(n) ? n - Number(oneBased) : -1;
+      const index = count === 1 ? 0 : exhaustive ? ordinal : Number.isInteger(n) ? n - Number(oneBased) : -1;
       if (!(indexes[index] >= 0)) {
         errors.push("invalidOccurrence");
         mention.occurrence = null;
@@ -463,6 +499,9 @@ export function normalizeEventRoles(roles) {
 export function normalizePos(word, tag) {
   const label = typeof tag === "string" ? tag.trim().toUpperCase() : "";
   if (/^\p{P}$/u.test(word)) return "PUNCT";
+  if ((label==="ORGANIZATION" && /(?:事务所|服务所|大学|公司|法院|银行|医院|研究院)$/u.test(word) ||
+       label==="LOCATION" && /(?:省|市|县|镇|区|乡|村)$/u.test(word)) && Array.from(word).length>=3)
+    return "PROPN";
   if (label === "TIME" && /^(?:凌晨|早晨|早上|上午|中午|下午|晚上|夜间|午夜|今天|昨日|昨天|明天|近日)$/u.test(word))
     return "NOUN";
   // Unambiguous alternatives only. Unknown and ambiguous tags still fail validation.

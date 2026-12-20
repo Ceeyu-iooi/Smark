@@ -139,7 +139,7 @@ public class JobService {
         if (body.has("autoRepair") && !body.path("autoRepair").isBoolean())
             throw new ApiFailure(400, "invalidAutoRepair", "自动补跑选项必须为布尔值。");
         ObjectNode copy = prior.deepCopy();
-        return copy.put("autoRepair", remote && "hybrid".equals(mode) && body.path("autoRepair").asBoolean(false));
+        return copy.put("autoRepair", remote && body.path("autoRepair").asBoolean(false));
     }
 
 

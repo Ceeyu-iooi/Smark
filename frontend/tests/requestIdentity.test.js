@@ -16,6 +16,9 @@ test("混合重试按当前勾选单独授权，切换补跑选项不得复用�
   assert.equal(sent[0].path,"/jobs/old/retry");
   assert.equal(sent[0].body.autoRepair,true);
   assert.equal(sent[1].body.autoRepair,undefined);
+  const modelSubmit=createAnnotationSubmitter(async(_,body)=>{sent.push({body});return {...args,id:body.requestId,request:body};},assert.fail,()=>"model-1");
+  await modelSubmit({...args,mode:"model",autoRepair:true});
+  assert.equal(sent[2].body.autoRepair,true);
   const rejected = createAnnotationSubmitter(async (_,body)=>({...args,id:body.requestId,request:{autoRepair:false}}),
     async()=>null,()=>"lost");
   await assert.rejects(rejected({...args,autoRepair:true}), {code:"unconfirmedSubmission"});

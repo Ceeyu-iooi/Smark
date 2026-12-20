@@ -4,6 +4,8 @@ import {annotate} from "./agent.js";
 import {validateResponse,positions} from "./contract.js";
 import {alignCorrections,recordSemantics} from "./recordAlignment.js";
 import {judgmentReconciler} from "./judgmentEvidence.js";
+import {groundEntities,normalizePos} from "./modelOutput.js";
+import {sourceSentences} from "./grounding.js";
 
 const config={id:"test",model:"offline",baseUrl:"https://example.invalid",apiKey:"offline",timeoutSeconds:10};
 const text="😀原告：张某1。被告：赵某2。本院查明，赵某2向张某1借款300元。原告向本院提出诉讼请求：请求判令被告还款。";
@@ -26,6 +28,41 @@ async function run(s,tasks,payload,options={}) {
   return output;
 }
 const items=(v,t)=>v.layers[t].result.items;
+
+test("model numbered entity echoes require multiple grounded sentences without candidate IDs",()=>{
+  const s="周某1到场。刘某2发言。";
+  const rows=[[0,"周某1","PERSON",0,0],[1,"刘某2","PERSON",1,0]];
+  const check=(r,h)=>groundEntities(r,s,sourceSentences(s),h);
+  assert.deepEqual(check(rows).raw.map(r=>r.itemText),["周某1","刘某2"]);
+  assert.equal(check([rows[0],[1,"刘某2","PERSON",0,0]]).raw.length,2);
+  assert.ok(check([rows[0],[1,"周某1","PERSON",0,0]]).error);
+  assert.ok(check(rows,[{row:["刘某2","PERSON",1,0]}]).error);
+  assert.equal(normalizePos("星桥律师事务所","ORGANIZATION"),"PROPN");
+  assert.equal(normalizePos("员工","ORGANIZATION"),"ORGANIZATION");
+});
+
+test("numbering gaps require an exhaustive set of repeated numbered names",()=>{
+  const s="陈某1和陈某1再次见到陈某1。";
+  const check=ns=>groundEntities(ns.map(n=>["陈某1","PERSON",0,n]),s,sourceSentences(s));
+  assert.deepEqual(check([0,2,3]).raw.map(r=>r.occurrence),[0,1,2]);
+  assert.equal(check([0,3]).error,"invalidOccurrence");
+});
+
+test("model-only suppresses unchanged edits and respects a fresh explicit retry budget",async()=>{
+  const s="甲方口头确认。";
+  const options={mode:"model",localNlp:null};
+  const errors=[{itemText:"口头",label:"TYPO",suggestion:"口 头",explanation:"测试",occurrence:0}];
+  const first=await run(s,["errors","ner"],{errors,ner:[["虚构","PERSON",0,0]]},options);
+  assert.equal(first.status,"partialFailure");
+  assert.equal(first.execution.ignoredNoOpEdits,1);
+  assert.equal(items(first,"errors").length,0);
+  let calls=0;
+  const next=await run(s,["errors","ner"],()=>++calls===1?{ner:[["虚构","PERSON",0,0]]}:{ner:[]},
+    {...options,previousResponse:first,retryAutoRepair:true});
+  assert.equal(next.execution.repairCalls,1);
+  assert.equal(next.status,"success");
+  assert.deepEqual(next.layers.errors,first.layers.errors);
+});
 const keys=(v,t)=>items(v,t).map(r=>[r.itemText,r.label,r.spans[0].start]);
 
 test("court aliases, residence boundaries and deictic role names use the same source checks",async()=>{
