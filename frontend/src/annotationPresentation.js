@@ -45,7 +45,9 @@ export function executionSummary(run) {
   }
   if (run.localNlp?.uie?.state==="ready") parts.push(`UIE 候选 ${run.localNlp.uie.offered} 条`);
   if (run.localNlp?.uie?.state==="unavailable") parts.push("UIE 暂不可用，已走常规标注");
-  if (run.localNlp?.uie?.state==="skippedSize") parts.push("文本超出 UIE 试用长度");
+  if (run.localNlp?.uie?.state==="skippedSize") parts.push("文本超出 UIE 处理长度");
+  if (run.restoredEntityLabels) parts.push(`本地核对实体类型 ${run.restoredEntityLabels} 处`);
+  if (run.restoredEntityBlocks) parts.push(`本地补齐实体 ${run.restoredEntityBlocks} 块`);
   if (run.cacheWriteFailures) parts.push(`缓存写入失败 ${run.cacheWriteFailures} 块`);
   return parts.join(" · ");
 }

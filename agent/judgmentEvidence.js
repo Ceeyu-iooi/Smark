@@ -244,13 +244,43 @@ function filingEvidence(text, parties) {
   return filings;
 }
 
+// Non-response is a procedural observation, never admission or payment.
+// Restrict the entire subject list to previously identified defendants.
+function unansweredDefenses(text, parties, {raw,ref}) {
+  const rows = [];
+  const defendants = new Set(parties.introductions.filter(r=>r.role.word==="被告").map(r=>r.actor.word));
+  for (const r of parties.introductions) if (r.role.word!=="被告") defendants.delete(r.actor.word);
+  if (!defendants.size) return rows;
+  const names = new Map(parties.people.filter(p=>defendants.has(p.word)).map(p=>[p.index,p]));
+  for (const m of text.matchAll(/(?:^|(?<=[。；;\r\n]))([^。；;！？!?\r\n]{1,80}?)(?:均)?(未(?:作出?|提交|提供)(?:书面)?答辩(?:意见|状)?(?:及证据)?)[。；;]?(?=$|(?<=[。；;])|[\r\n])/gu)) {
+    const prefix = text.slice(0,m.index);
+    if (prefix.lastIndexOf("“")>prefix.lastIndexOf("”") || prefix.lastIndexOf("「")>prefix.lastIndexOf("」") ||
+        prefix.split('"').length%2===0) continue;
+    const subjects = [];
+    let at=m.index;
+    const end=at+m[1].length;
+    while (at<end) {
+      if (text.startsWith("被告",at)) at+=2;
+      const person=names.get(at);
+      if (!person || subjects.some(p=>p.word===person.word)) break;
+      subjects.push(person);
+      at=endOf(person);
+      if (at===end || !/[、与和及]/u.test(text[at]) || at+1>=end) break;
+      at++;
+    }
+    if (at===end && subjects.length && endOf(subjects.at(-1))===end)
+      rows.push({...raw({word:m[0],index:m.index}),label:m[2],roles:{subject:subjects.map(ref)}});
+  }
+  return rows;
+}
+
 function domainRows(text, pieces, parties, index, local, filings) {
   const { raw, ref, units } = index;
   const ner = parties.names.map(name => ({ ...raw(name), label: name.label }));
   const relations = parties.introductions.map(({ actor, role, evidence }) => ({
     ...raw(evidence), label: "诉讼身份", subject: ref(actor), object: ref(role),
   }));
-  const events = [];
+  const events = local ? unansweredDefenses(text,parties,index) : [];
   for (const {subject,object,evidence} of filings) {
     const row = {...raw(evidence), label:"诉讼程序·提出诉讼请求"};
     relations.push({...row, subject:ref(subject), object:ref(object)});
@@ -419,6 +449,12 @@ export function judgmentReconciler(text, mode) {
   const acceptedRows = (task, items) => {
     const checks = converted[task] ??= convertAssertions(task, rows[task], text).items;
     return items.flatMap(item => {
+      if (mode==="hybrid" && task==="events" && /^未.*答辩/u.test(item.label)) {
+        const known=checks.find(r=>sameSpan(r,item) && r.label===item.label);
+        if (known) return Object.entries(item.roles).every(([role,values]) =>
+          role==="subject" && values.every(value=>known.roles.subject.some(ref=>sameParty(ref,value))))
+          ? [known] : [];
+      }
       // A model may cite an entire sentence spanning several identical
       // names. Accept a shorter proof only with precisely the same endpoints.
       const proof = checks.find(row => row.spans[0].start >= item.spans[0].start &&

@@ -113,7 +113,7 @@ public class JobService {
         String mode = annotationMode(prior);
         if (body.has("mode") && !mode.equals(annotationMode(body)))
             throw new ApiFailure(400, "retryModeMismatch", "重试必须沿用原标注方式。切换方式请创建新任务。");
-        if (usesRemote(mode, prior.path("tasks"), (JsonNode) previous.get("response"))) requireConsent(body);
+        ObjectNode retryRequest = retryRequest(prior, (JsonNode) previous.get("response"), body);
         if (collaboration != null) collaboration.requireWrite(previous.get("documentId").toString());
         if (!List.of("failed", "partialFailure", "interrupted").contains(previous.get("state"))) throw new ApiFailure(409, "notRetryable", "该任务无需重试，或仍在处理中。");
         Map<String, Object> document = workspace.document(previous.get("documentId").toString());
@@ -123,9 +123,23 @@ public class JobService {
         List<Map<String, Object>> existing = repository.jdbc().queryForList("SELECT previousJobId FROM annotationJob WHERE id=?", retryId);
         if (!existing.isEmpty()) {
             if (!previousId.equals(existing.getFirst().get("previousJobId"))) throw new ApiFailure(409, "requestIdConflict", "重试身份已经用于其他任务。");
-            return job(retryId);
+            var accepted = job(retryId);
+            if (((JsonNode) accepted.get("request")).path("autoRepair").asBoolean(false) != retryRequest.path("autoRepair").asBoolean())
+                throw new ApiFailure(409, "requestIdConflict", "同一重试身份不能更改补跑选项。");
+            return accepted;
         }
-        return enqueue(retryId, previous.get("documentId").toString(), previous.get("revisionId").toString(), previous.get("provider").toString(), previous.get("request"), previousId, (JsonNode) previous.get("response"));
+        return enqueue(retryId, previous.get("documentId").toString(), previous.get("revisionId").toString(), previous.get("provider").toString(), retryRequest, previousId, (JsonNode) previous.get("response"));
+    }
+
+    // A retry needs its own explicit budget. Never copy an earlier approval.
+    static ObjectNode retryRequest(JsonNode prior, JsonNode previousResponse, JsonNode body) {
+        String mode = annotationMode(prior);
+        boolean remote = usesRemote(mode, prior.path("tasks"), previousResponse);
+        if (remote) requireConsent(body);
+        if (body.has("autoRepair") && !body.path("autoRepair").isBoolean())
+            throw new ApiFailure(400, "invalidAutoRepair", "自动补跑选项必须为布尔值。");
+        ObjectNode copy = prior.deepCopy();
+        return copy.put("autoRepair", remote && "hybrid".equals(mode) && body.path("autoRepair").asBoolean(false));
     }
 
 
@@ -166,8 +180,8 @@ public class JobService {
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("action", "annotate"); envelope.put("remoteConsent", remote); envelope.put("streamProgress", true); envelope.put("request", request); envelope.put("provider", provider);
         envelope.put("providerConfig", providerConfig);
-        // Explicit retries do not inherit permission for another automatic request.
-        if (previousId == null && requestNode.path("autoRepair").asBoolean(false)) envelope.put("autoRepair", true);
+        if (remote && requestNode.path("autoRepair").asBoolean(false))
+            envelope.put(previousId == null ? "autoRepair" : "retryAutoRepair", true);
         if (previousResponse != null && !previousResponse.isNull()) envelope.put("previousResponse", previousResponse);
         scheduled.incrementAndGet();
         try {

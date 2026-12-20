@@ -7,6 +7,22 @@ import org.junit.jupiter.api.Test;
 class AnnotationModeTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
+    @Test void hybridRetryTakesOnlyTheCurrentSubmissionBudget() throws Exception {
+        var prior = mapper.createObjectNode().put("mode","hybrid").put("autoRepair",true);
+        prior.putArray("tasks").add("ner").add("paragraphs");
+        var body = mapper.createObjectNode().put("remoteConsent",true);
+        assertFalse(JobService.retryRequest(prior,null,body).path("autoRepair").asBoolean());
+        assertTrue(prior.path("autoRepair").asBoolean());
+        body.put("autoRepair",true);
+        assertTrue(JobService.retryRequest(prior,null,body).path("autoRepair").asBoolean());
+        var retained = mapper.readTree("{\"layers\":{\"ner\":{\"status\":\"success\"}}}");
+        assertFalse(JobService.retryRequest(prior,retained,body).path("autoRepair").asBoolean());
+        assertFalse(JobService.retryRequest(prior.deepCopy().put("mode","local"),null,body).path("autoRepair").asBoolean());
+        assertFalse(JobService.retryRequest(prior.deepCopy().put("mode","model"),null,body).path("autoRepair").asBoolean());
+        assertThrows(io.semanote.api.ApiFailure.class, () -> JobService.retryRequest(prior,null,body.deepCopy().put("remoteConsent",false)));
+        assertThrows(io.semanote.api.ApiFailure.class, () -> JobService.retryRequest(prior,null,body.deepCopy().put("autoRepair","true")));
+    }
+
     @Test void validateExplicitModesAndLegacyJobs() throws Exception {
         assertEquals("hybrid", JobService.annotationMode(mapper.readTree("{}")));
         for (String mode : new String[]{"local","hybrid","model"})

@@ -49,6 +49,7 @@ try {
       mode,
       previousResponse: envelope.previousResponse,
       autoRepair: envelope.autoRepair === true,
+      retryAutoRepair: envelope.retryAutoRepair === true && envelope.remoteConsent === true,
       localNlp: mode === "local" ? await enrichKeywordHints(envelope.request, enrichedNlp, envelope.previousResponse) : enrichedNlp,
       prepareKeywordFallback: mode === "hybrid" ? () =>
         enrichKeywordHints(envelope.request, enrichedNlp, envelope.previousResponse, {fallback: true}) : undefined,

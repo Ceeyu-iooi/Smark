@@ -54,7 +54,6 @@ import {
 import { createRequestId, createAnnotationSubmitter } from "./requestIdentity.js";
 import {
   annotationRetryPlan,
-  isExperimentalLocalLayer,
   isLocalNoEvidence,
   localNoEvidenceReason,
   selectableAnnotationLayers,
@@ -207,12 +206,20 @@ const editorConflict = ref(false),
   editorLatest = ref(null);
 const expandedTargets=ref(false);
 const modelTargets = ref([]),
-  remoteConsent = ref(false),
-  autoRepair = ref(false),
   provider = ref("deepseek"),
   annotationMode = ref("hybrid"),
   modelBusy = ref(false),
   retryTarget = ref(null);
+// A retry uses the original job's mode, even if the last new job was local.
+const dialogMode = computed(() => retryTarget.value
+  ? retryTarget.value.request?.mode ?? "hybrid" : annotationMode.value);
+const hybridOptions = reactive({ remoteConsent: true, autoRepair: true });
+const modelOptions = reactive({ remoteConsent: false, autoRepair: false });
+const dialogOptions = computed(() => dialogMode.value === "hybrid" ? hybridOptions : modelOptions);
+function resetModelOptions() {
+  modelOptions.remoteConsent = false;
+  modelOptions.autoRepair = false;
+}
 const automaticLayers = Object.fromEntries(Object.entries(taskNames).filter(([id])=>id!=="segmentation"));
 const selectedTasks = ref(Object.keys(automaticLayers));
 const enabledLayerKeys = computed(() => selectableAnnotationLayers(Object.keys(automaticLayers), annotationMode.value));
@@ -221,8 +228,7 @@ const localOnly=computed(()=>retryTarget.value
   : annotationMode.value === "local" || (selectedTasks.value.length===1 && selectedTasks.value[0]==="paragraphs"));
 function changeAnnotationMode(mode) {
   annotationMode.value = mode;
-  remoteConsent.value = false;
-  autoRepair.value = false;
+  resetModelOptions();
   modelError.value = "";
   if (mode === "local") selectedTasks.value = selectableAnnotationLayers(selectedTasks.value, mode);
 }
@@ -817,14 +823,15 @@ function showModel(targets, retryJob = null) {
   modelTargets.value = targets;
   expandedTargets.value=false;
   retryTarget.value = retryJob;
-  remoteConsent.value = false;
-  autoRepair.value = false;
+  resetModelOptions();
   modelError.value = "";
   modelDialog.value.showModal();
 }
 async function startModel() {
   if (modelBusy.value) return;
-  if (!localOnly.value && !remoteConsent.value) {
+  const mode = dialogMode.value;
+  const remoteConsent = !localOnly.value && dialogOptions.value.remoteConsent;
+  if (!localOnly.value && !remoteConsent) {
     modelError.value = "请先确认这些文本允许发送到所选模型。";
     return;
   }
@@ -832,8 +839,9 @@ async function startModel() {
     modelError.value = "请选择至少一项任务。";
     return;
   }
-  const tasks = [...new Set(selectedTasks.value.includes("pos") ? ["segmentation",...selectedTasks.value] : selectedTasks.value)], chosenProvider = annotationMode.value === "local" ? "local" : provider.value;
-  const repairRequested = !retryTarget.value && autoRepair.value && !localOnly.value;
+  const tasks = [...new Set(selectedTasks.value.includes("pos") ? ["segmentation",...selectedTasks.value] : selectedTasks.value)];
+  const chosenProvider = retryTarget.value?.provider ?? (mode === "local" ? "local" : provider.value);
+  const repairRequested = remoteConsent && dialogOptions.value.autoRepair && (!retryTarget.value || mode === "hybrid");
   modelBusy.value = true;
   modelDialog.value.close();
   submission.value={start:Date.now(),total:modelTargets.value.length,count:0};
@@ -847,7 +855,7 @@ async function startModel() {
         submittedIds.push(await submitAnnotation({
           documentId: document.id, revisionId: document.currentRevisionId,
           tasks, provider: chosenProvider, previousJobId: retryTarget.value?.id,
-          autoRepair: repairRequested, mode: annotationMode.value, remoteConsent: !localOnly.value && remoteConsent.value,
+          autoRepair: repairRequested, mode, remoteConsent,
         }));
       } catch (error) {
         if (error.code === "unconfirmedSubmission") unconfirmed = true;
@@ -1387,7 +1395,7 @@ onUnmounted(() => {
   window.removeEventListener("beforeunload", beforeUnload);
 });
 
-watch(provider, () => { remoteConsent.value = false; autoRepair.value = false; });
+watch(provider, resetModelOptions);
 const updates = ref(null);
 function exploreUpdate(destination) {
   if (destination === "appearance") {
@@ -1575,6 +1583,7 @@ const sourceEvidence = computed(() => {
   )?.spans?.[0];
 });
 function focusInsight({ task, itemId, locateSource = false, focusStart = null }) {
+  searchRange.value = null;
   if (["relations", "events"].includes(task) && !locateSource) {
     graphFocus.value = { task, itemId };
     activeLayer.value = task;
@@ -2225,7 +2234,9 @@ function discardChanges() {
                   :show-report="!candidate && !editing && Boolean(reportDocument.snapshot)"
                   @report="viewFrequencies"
                   v-if="!sourceEditing"
-                  :tasks="['ner','pos','sentiment','intent']"
+                  :tasks="Object.keys(automaticLayers)"
+                  :show-tokens="enabledLayers.includes('segmentation')"
+                  @toggle-tokens="toggleLayer('segmentation')"
                   :layers="insightLayers"
                   side="right"
                   @activate="activeLayer = $event"
@@ -2663,10 +2674,10 @@ function discardChanges() {
                   class="form-check-input"
                   :value="task"
                   :disabled="!enabledLayerKeys.includes(task)"
-                /><AppIcon :name="task" /><span>{{ name }}<small v-if="annotationMode === 'local' && isExperimentalLocalLayer(task)"> · 试用</small></span></label
+                /><AppIcon :name="task" /><span>{{ name }}</span></label
               >
             </div>
-            <p v-if="annotationMode === 'local'" class="caption">词性会同时返回分词。「试用」图层只提供待核对的候选；没有候选不代表原文没有对应内容。</p>
+            <p v-if="annotationMode === 'local'" class="caption">词性会同时返回分词。自动标注结果可在保存前核对和修改。</p>
           </fieldset>
           <fieldset v-if="!retryTarget && !localOnly" :disabled="modelBusy" class="annotation-dialog-field">
             <legend>模型供应商</legend>
@@ -2680,13 +2691,13 @@ function discardChanges() {
             <strong v-if="retryPlan?.destination">{{ retryPlan.destination }}</strong
             ><label class="checkbox-label caption"
               ><input
-                v-model="remoteConsent" :disabled="modelBusy"
+                v-model="dialogOptions.remoteConsent" :disabled="modelBusy"
                 type="checkbox"
                 class="form-check-input"
               />同意向所选模型发送文本</label
             >
-            <label v-if="!retryTarget && selectedTasks.some(task => task !== 'paragraphs')" class="checkbox-label caption">
-              <input v-model="autoRepair" :disabled="modelBusy" type="checkbox" class="form-check-input" />
+            <label v-if="!retryTarget || dialogMode === 'hybrid'" class="checkbox-label caption">
+              <input v-model="dialogOptions.autoRepair" :disabled="modelBusy || !dialogOptions.remoteConsent" type="checkbox" class="form-check-input" />
               校验失败时补跑一次，可能额外计费
             </label>
           </div>
