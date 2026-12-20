@@ -214,12 +214,8 @@ const modelTargets = ref([]),
 const dialogMode = computed(() => retryTarget.value
   ? retryTarget.value.request?.mode ?? "hybrid" : annotationMode.value);
 const hybridOptions = reactive({ remoteConsent: true, autoRepair: true });
-const modelOptions = reactive({ remoteConsent: false, autoRepair: false });
+const modelOptions = reactive({ remoteConsent: true, autoRepair: true });
 const dialogOptions = computed(() => dialogMode.value === "hybrid" ? hybridOptions : modelOptions);
-function resetModelOptions() {
-  modelOptions.remoteConsent = false;
-  modelOptions.autoRepair = false;
-}
 const automaticLayers = Object.fromEntries(Object.entries(taskNames).filter(([id])=>id!=="segmentation"));
 const selectedTasks = ref(Object.keys(automaticLayers));
 const enabledLayerKeys = computed(() => selectableAnnotationLayers(Object.keys(automaticLayers), annotationMode.value));
@@ -228,7 +224,6 @@ const localOnly=computed(()=>retryTarget.value
   : annotationMode.value === "local" || (selectedTasks.value.length===1 && selectedTasks.value[0]==="paragraphs"));
 function changeAnnotationMode(mode) {
   annotationMode.value = mode;
-  resetModelOptions();
   modelError.value = "";
   if (mode === "local") selectedTasks.value = selectableAnnotationLayers(selectedTasks.value, mode);
 }
@@ -823,7 +818,6 @@ function showModel(targets, retryJob = null) {
   modelTargets.value = targets;
   expandedTargets.value=false;
   retryTarget.value = retryJob;
-  resetModelOptions();
   modelError.value = "";
   modelDialog.value.showModal();
 }
@@ -841,7 +835,7 @@ async function startModel() {
   }
   const tasks = [...new Set(selectedTasks.value.includes("pos") ? ["segmentation",...selectedTasks.value] : selectedTasks.value)];
   const chosenProvider = retryTarget.value?.provider ?? (mode === "local" ? "local" : provider.value);
-  const repairRequested = remoteConsent && dialogOptions.value.autoRepair && (!retryTarget.value || mode === "hybrid");
+  const repairRequested = remoteConsent && dialogOptions.value.autoRepair;
   modelBusy.value = true;
   modelDialog.value.close();
   submission.value={start:Date.now(),total:modelTargets.value.length,count:0};
@@ -1395,7 +1389,6 @@ onUnmounted(() => {
   window.removeEventListener("beforeunload", beforeUnload);
 });
 
-watch(provider, resetModelOptions);
 const updates = ref(null);
 function exploreUpdate(destination) {
   if (destination === "appearance") {
@@ -2696,7 +2689,7 @@ function discardChanges() {
                 class="form-check-input"
               />同意向所选模型发送文本</label
             >
-            <label v-if="!retryTarget || dialogMode === 'hybrid'" class="checkbox-label caption">
+            <label class="checkbox-label caption">
               <input v-model="dialogOptions.autoRepair" :disabled="modelBusy || !dialogOptions.remoteConsent" type="checkbox" class="form-check-input" />
               校验失败时补跑一次，可能额外计费
             </label>

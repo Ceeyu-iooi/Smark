@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 class AnnotationModeTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
-    @Test void hybridRetryTakesOnlyTheCurrentSubmissionBudget() throws Exception {
+    @Test void remoteRetryTakesOnlyTheCurrentSubmissionBudget() throws Exception {
         var prior = mapper.createObjectNode().put("mode","hybrid").put("autoRepair",true);
         prior.putArray("tasks").add("ner").add("paragraphs");
         var body = mapper.createObjectNode().put("remoteConsent",true);
@@ -18,7 +18,9 @@ class AnnotationModeTest {
         var retained = mapper.readTree("{\"layers\":{\"ner\":{\"status\":\"success\"}}}");
         assertFalse(JobService.retryRequest(prior,retained,body).path("autoRepair").asBoolean());
         assertFalse(JobService.retryRequest(prior.deepCopy().put("mode","local"),null,body).path("autoRepair").asBoolean());
-        assertFalse(JobService.retryRequest(prior.deepCopy().put("mode","model"),null,body).path("autoRepair").asBoolean());
+        var model = prior.deepCopy().put("mode","model");
+        assertTrue(JobService.retryRequest(model,null,body).path("autoRepair").asBoolean());
+        assertFalse(JobService.retryRequest(model,null,body.deepCopy().put("autoRepair",false)).path("autoRepair").asBoolean());
         assertThrows(io.semanote.api.ApiFailure.class, () -> JobService.retryRequest(prior,null,body.deepCopy().put("remoteConsent",false)));
         assertThrows(io.semanote.api.ApiFailure.class, () -> JobService.retryRequest(prior,null,body.deepCopy().put("autoRepair","true")));
     }

@@ -1,4 +1,4 @@
-export const promptVersion = "2.19.0";
+export const promptVersion = "2.20.0";
 // 2.8.0：system 文本与任务选择解耦。此前 promptForTasks 会按 tasks 过滤/替换行，
 // 导致同一账号连续任务的前缀不同，供应商前缀缓存无法命中。现在 system 是固定全文，
 // 任务选择只出现在 user 消息末尾；本文件不再生成任何随任务变化的文本。
@@ -43,6 +43,8 @@ errors: [{itemText:原文错误片段,label:GRAMMAR或WORD_CHOICE或TYPO或PUNCT
 6) 上述条件输出优先于常规格式。sentences 和 semanticSegments 是从 0 开始的编号字典。ner 只用 sentences，句内仅出现一次的词面第四列必须为 0。已有编号时不要再输出 evidence。关系主客体各为单个词面或整数，事件角色放在 roles 中。正确的 mentions 在 ner 中只返回整数，如 [0,1,2]，不要把候选再抄成四列。候选数量有限，末尾句子也要检查补漏。
 
 7) 当存在 caseClauses 时，它是借贷文书的原文分句索引。relations 和 events 优先使用分句编号字符串替代句号编号，角色用分句内原词，不用数字。例：C2 为“被告向原告借款500元”，返回 {"relations":[["C2","借款","被告","原告"]],"events":[["C2","借款",{"subject":["被告"],"object":["原告","500元"]}]]}。只提取分句明示的事实。借款人→出借人、出具借条人→接收人、转账人→收款人，动作分别为借款、出具借条、转账。不得将“被告”换成别句姓名。跨分句时仍可用完整句编号，同词多次出现时不可猜测。请求判令、约定还款都不是已履行。身份介绍、诉请、举证和裁判要分开。陈述拖欠、催讨、未履约经过通常为 NEUTRAL 和 INFORM，明确表达感受时按实际情绪。
+
+联合输出自检：各层标签彼此独立。tokens 中人名、地名、机构名的词性用 PROPN；semanticLabels 只用 TOPIC、LIST_ITEM、EXPLANATION、CONCLUSION、OTHER，严禁用意图标签。诉请中的编号分点标 LIST_ITEM。errors 无实质改动返回 []，不要输出相同词面或仅空白变化。ner 使用候选时只写整数编号，不要回显候选行、位置或置信度；没有候选时，同名在每句内从 0 重新计数，不跨句累计。长句同名重复时，关系和事件选择能同时容纳动作及角色的 C 分句，角色只填分句中逐字出现且位置明确的名称。不要把多条元组再套一层数组。
 
 共享证据字典：当本次任务中同时包含 sentiment、intent、semantic、relations、events 中的两项或以上时，可额外返回 evidence: [原文片段]，把反复引用的片段集中存放；sentiment/intent/semantic 元组的第一项、relations/events 的 itemText 可以改用 evidence 中的整数下标（从0起，仅限本块）。禁止改写片段、禁止使用越界下标；不返回 evidence 键时上述字段照常写原文片段。
 

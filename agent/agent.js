@@ -50,7 +50,7 @@ function cacheVariants(config) {
   return urls.flatMap(baseUrl => modes.map(jsonMode => ({ ...config, baseUrl, jsonMode })));
 }
 
-export const adapterVersion = "2.14.0";
+export const adapterVersion = "2.15.0";
 const graphemeSegmenter = new Intl.Segmenter("zh", { granularity: "grapheme" });
 
 const chunkDelimiters = new Map(Object.entries({
@@ -279,7 +279,8 @@ function candidate(task, payload, sentences, semanticSegments, legacySemantic = 
     return entries;
   }
   if (["relations", "events"].includes(task))
-    return value.map((raw) => {
+    return value.map((input) => {
+      const raw = Array.isArray(input) && input.length===1 && Array.isArray(input[0]) ? input[0] : input;
       const item = expandEvidenceTuple(task, raw);
       if (!Object.hasOwn(item, "sentenceIndex")) return { ...item, itemText: evidence(item.itemText) };
       const { sentenceIndex: rawIndex, ...entry } = item;
@@ -703,7 +704,7 @@ export async function annotate(
     ]),
   );
   // One additional request per opted-in job, shared by all concurrent chunks.
-  const freshRetryBudget = mode === "hybrid" && retryAutoRepair === true && request.autoRepair === true;
+  const freshRetryBudget = (mode === "hybrid" || mode === "model") && retryAutoRepair === true && request.autoRepair === true;
   let repairBudget = freshRetryBudget || (autoRepair === true && !previousResponse) ? 1 : 0;
   const pending = effectiveTasks.filter(
       (task) => layers[task].status !== "success",
@@ -714,6 +715,7 @@ export async function annotate(
     ? judgmentReconciler(request.text, mode) : null;
   const caseRecord = mode === "hybrid" && isCaseRecord(request.text);
   const align = mode !== "model" && structuredRecord(request.text);
+  const separateClaims = mode==="model" && judgment && structuredRecord(request.text);
   let verifiedLocalNer;
   function localEntityItems(evidence) {
     let items = localItems("ner",request.text,evidence);
@@ -1118,12 +1120,15 @@ export async function annotate(
               if (assertionTasks.has(task)) {
                 raw = raw.flatMap(item => {
                   try {
-                    return [groundRelation(item, chunk.text, sentences, hints, matchCanonical,
-                      mode === "hybrid" && judgment, Boolean(clauses && judgment))];
+                    const grounded = groundRelation(item, chunk.text, sentences, hints, matchCanonical,
+                      judgment, Boolean(clauses && judgment));
+                    if (separateClaims) convertAutomatic(task,[grounded],chunk.text,chunkTokens);
+                    return [grounded];
                   } catch (error) {
                     // Independently proposed clause actors must occur in that
                     // clause. Never relocate a failed reference to another row.
-                    if (!judgment || typeof item.sentenceIndex !== "string" ||
+                    const independent = separateClaims && item.sentenceIndex!==undefined;
+                    if (!judgment || (!independent && typeof item.sentenceIndex !== "string") ||
                         !["invalidEvidenceReference","ambiguousRole"].includes(error.code)) throw error;
                     discarded++;
                     return [];
@@ -1135,6 +1140,17 @@ export async function annotate(
                 }
               }
               let { items, raw: validated, excluded=0, hypothetical=0, documentary=0 } = convertAutomatic(task, raw, chunk.text, chunkTokens);
+              if (task==="errors") {
+                // A successful scan can find no edits. Do not offer a
+                // no-op or spacing-only change as a spelling correction.
+                const before=items.length;
+                items=items.filter(row=>row.itemText!==row.suggestion &&
+                  (row.label==="PUNCTUATION" || row.itemText.replace(/\s+/gu,"")!==row.suggestion.replace(/\s+/gu,"")));
+                if (items.length!==before) {
+                  counters.ignoredNoOpEdits=(counters.ignoredNoOpEdits??0)+(before-items.length)*chunk.starts.length;
+                  validated=toRaw(task,items,chunk.text);
+                }
+              }
               counters.discardedNegatedAssertions += excluded;
               counters.discardedConditionalAssertions += hypothetical;
               counters.discardedDocumentAssertions += documentary;

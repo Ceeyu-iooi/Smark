@@ -48,6 +48,9 @@ export function executionSummary(run) {
   if (run.localNlp?.uie?.state==="skippedSize") parts.push("文本超出 UIE 处理长度");
   if (run.restoredEntityLabels) parts.push(`本地核对实体类型 ${run.restoredEntityLabels} 处`);
   if (run.restoredEntityBlocks) parts.push(`本地补齐实体 ${run.restoredEntityBlocks} 块`);
+  const skipped = Object.values(run.discardedClauseCandidates ?? {}).reduce((sum,n)=>sum+n,0);
+  if (skipped) parts.push(`已排除 ${skipped} 条无法定位的关系或事件候选`);
+  if (run.ignoredNoOpEdits) parts.push(`已过滤 ${run.ignoredNoOpEdits} 条无实质修改的建议`);
   if (run.cacheWriteFailures) parts.push(`缓存写入失败 ${run.cacheWriteFailures} 块`);
   return parts.join(" · ");
 }
