@@ -37,6 +37,7 @@ import { speechEvidence } from "./speechEvidence.js";
 import { objectiveCaseNarrative } from "./localSentiment.js";
 import { judgmentReconciler, transactionActors } from "./judgmentEvidence.js";
 import { localItems, localTasks } from "./localAnnotation.js";
+import { alignCorrections, recordEntities, recordKeywords, recordSemantics, structuredRecord } from "./recordAlignment.js";
 import { hasLocalSixLayer, localSixItems } from "./localSixLayers.js";
 import { mentionGroups, expandRole, usesMentions } from "./hybrid.js";
 import { lockCache } from './cacheLock.js';
@@ -49,7 +50,7 @@ function cacheVariants(config) {
   return urls.flatMap(baseUrl => modes.map(jsonMode => ({ ...config, baseUrl, jsonMode })));
 }
 
-export const adapterVersion = "2.13.1";
+export const adapterVersion = "2.14.0";
 const graphemeSegmenter = new Intl.Segmenter("zh", { granularity: "grapheme" });
 
 const chunkDelimiters = new Map(Object.entries({
@@ -674,6 +675,7 @@ export async function annotate(
     mode = "hybrid",
     useCache = true,
     autoRepair = false,
+    retryAutoRepair = false,
     concurrency = Number(process.env.SEMANOTE_CHUNK_CONCURRENCY || 2),
   } = {},
 ) {
@@ -701,7 +703,8 @@ export async function annotate(
     ]),
   );
   // One additional request per opted-in job, shared by all concurrent chunks.
-  let repairBudget = autoRepair === true && !previousResponse ? 1 : 0;
+  const freshRetryBudget = mode === "hybrid" && retryAutoRepair === true && request.autoRepair === true;
+  let repairBudget = freshRetryBudget || (autoRepair === true && !previousResponse) ? 1 : 0;
   const pending = effectiveTasks.filter(
       (task) => layers[task].status !== "success",
     ),
@@ -710,6 +713,55 @@ export async function annotate(
   const judgment = pending.some(task => task === "ner" || assertionTasks.has(task))
     ? judgmentReconciler(request.text, mode) : null;
   const caseRecord = mode === "hybrid" && isCaseRecord(request.text);
+  const align = mode !== "model" && structuredRecord(request.text);
+  let verifiedLocalNer;
+  function localEntityItems(evidence) {
+    let items = localItems("ner",request.text,evidence);
+    if (align) items = reconcileEntities(request.text,items,[],[]);
+    if (judgment) items = judgment("ner",items);
+    return align ? recordEntities(request.text,items) : items;
+  }
+  // Use the same document-level filtering as the local path. An untrusted
+  // hint alone is not enough to rescue an unsupported model label.
+  function recordProof() {
+    if (mode !== "hybrid" || previousResponse?.entityReview ||
+        localNlp?.engine !== "hanlp-portable-1.8.6") return [];
+    if (!verifiedLocalNer) {
+      try {
+        verifiedLocalNer = localEntityItems(localNlp);
+      } catch { verifiedLocalNer = []; }
+    }
+    return verifiedLocalNer;
+  }
+  function repairAnchoredLabels(entities, chunk) {
+    if (mode !== "hybrid" || !entities.raw.length || !entities.rejected ||
+        entities.rejected !== entities.issues.invalidLabel ||
+        entities.rejected !== entities.labelRejectsWithLocalAnchor.length) return null;
+    const proof = recordProof();
+    const institutions = align ? [] : organizationHints(request.text);
+    const accepted = convertItems("ner",entities.raw,chunk.text);
+    const additions = [];
+    for (const [start,end] of entities.labelRejectsWithLocalAnchor) {
+      let label;
+      for (const base of chunk.starts) {
+        const matches = proof.filter(r=>r.spans[0].start===base+start && r.spans[0].end===base+end);
+        if (matches.length!==1 || (label && label!==matches[0].label)) return null;
+        label = matches[0].label;
+        // Outside a court record, only independently delimited organization
+        // names with identical HanLP type and offsets qualify for repair.
+        if (!align && (label!=="ORGANIZATION" ||
+            !institutions.some(r=>r.start===base+start && r.end===base+end) ||
+            !localNlp.rows?.some(r=>r[0]===base+start && r[1]===base+end && r[2]===label))) return null;
+      }
+      const itemText = Array.from(chunk.text).slice(start,end).join("");
+      if (accepted.some(r=>r.spans[0].start<end && start<r.spans[0].end)) return null;
+      const occurrence = positions(chunk.text,itemText).indexOf(start);
+      if (occurrence<0) return null;
+      if (!additions.some(r=>r.itemText===itemText && r.occurrence===occurrence))
+        additions.push({itemText,label,occurrence});
+    }
+    return [...entities.raw,...additions];
+  }
   const parts = Object.fromEntries(remoteTasks.map((task) => [task, []])),
     failures = {};
   const counters = {
@@ -1024,11 +1076,16 @@ export async function annotate(
               continue;
             }
             try {
-              let raw;
+              let raw, locallyRepaired = false;
               if (task === "ner") {
                 const entities = groundEntities(reply.payload.ner, chunk.text, sentences, hints);
-                raw = entities.raw;
-                if (entities.error) {
+                const patched = entities.error && repairAnchoredLabels(entities,chunk);
+                raw = patched || entities.raw;
+                if (patched) {
+                  locallyRepaired = true;
+                  counters.restoredEntityLabels = (counters.restoredEntityLabels ?? 0) +
+                    (patched.length-entities.raw.length)*chunk.starts.length;
+                } else if (entities.error) {
                   // Preserve only verified rows for explicit manual review.
                   // A failed repair with no grounded rows cannot erase useful review
                   // evidence from the first attempt. Do not merge competing attempts.
@@ -1091,7 +1148,7 @@ export async function annotate(
                 if (intact !== items) { items = intact; validated = toRaw(task, items, chunk.text); }
               }
               valid[task] = items;
-              if (!discarded && (!useCache || cacheable(task, items))) stored[task] = validated;
+              if (!locallyRepaired && !discarded && (!useCache || cacheable(task, items))) stored[task] = validated;
               else delete stored[task];
             } catch (error) {
               failures[task] = error.code || "invalidAnnotation";
@@ -1167,7 +1224,7 @@ export async function annotate(
     return { valid, failures, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks };
   }
   const conflicts = new Set();
-  const scanFailures = new Set();
+  const scanFailures = new Set(), missingEntityRanges = [];
   const disputedRanges = { events: [], relations: [] };
   const localParts = [], entityIssues = {}, assertionIssues = {}, entityFailureCodes = new Set();
   let rejectedEntities = 0, anchoredLabelRejects = 0, entityReview;
@@ -1182,7 +1239,10 @@ export async function annotate(
             (code === "ambiguousRole" && !judgment)) conflicts.add(task);
         if (assertionTasks.has(task) && /^(?:negated|conditional|documentOnly)(?:Event|Relation)$/u.test(code))
           for (const start of result.starts) disputedRanges[task].push({start, end: start + result.length});
-        if (task === "ner") entityFailureCodes.add(code);
+        if (task === "ner") {
+          entityFailureCodes.add(code);
+          for (const start of result.starts) missingEntityRanges.push({start,end:start+result.length});
+        }
         if (task === "errors") scanFailures.add(code);
         const notes=result.assertionChecks?.[task];
         if(notes){
@@ -1237,8 +1297,7 @@ export async function annotate(
         return safe.length || (task === "errors" && allowCleanScan) ? safe : null;
       }
       if (!evidence || !localTasks.has(task)) return null;
-      let items = localItems(task, request.text, evidence, tokens);
-      if (task === "ner" && judgment) items = judgment(task, items);
+      const items = task === "ner" ? localEntityItems(evidence) : localItems(task, request.text, evidence, tokens);
       // An empty fallback is not evidence that a failed model layer was correct.
       return items.length ? items : null;
     } catch { return null; }
@@ -1254,12 +1313,28 @@ export async function annotate(
       anchors.has(JSON.stringify([start,end,item.label]))));
     return items?.length ? items : null;
   };
+  // Recover only missing blocks. Do not replace valid model rows or
+  // conceal a rejected span, ambiguous ID or unsupported label.
+  function recoverMissingBlocks() {
+    if (!align || rejectedEntities || !parts.ner?.some(p=>p.items.length) ||
+        !missingEntityRanges.length || !Array.isArray(localNlp?.rows)) return null;
+    const anchors=new Set(localNlp.rows.map(r=>JSON.stringify(r)));
+    const additions=[];
+    for (const {start,end} of missingEntityRanges) {
+      const rows=recordProof().filter(({spans:[s]})=>start<=s.start && s.end<=end);
+      if (!rows.some(({spans:[s],label})=>anchors.has(JSON.stringify([s.start,s.end,label])))) return null;
+      additions.push(...rows);
+    }
+    const full=mergeItems("ner",parts.ner,request.text).concat(additions);
+    const checked=reconcileEntities(request.text,full,[],[]);
+    return judgment ? judgment("ner",checked) : checked;
+  }
   const keywordEvidence = async () => {
     if (mode !== "hybrid" || !prepareKeywordFallback) return localNlp;
     try { return await prepareKeywordFallback() ?? localNlp; }
     catch { return localNlp; }
   };
-  let localPair = null;
+  let localPair = null, alignedPair = null;
   if (mode === "hybrid" && pending.includes("segmentation") && pending.includes("pos")) {
     let compatible = false;
     try {
@@ -1267,6 +1342,19 @@ export async function annotate(
         const modelTokens = mergeItems("segmentation",parts.segmentation,request.text);
         const modelPos = mergeItems("pos",parts.pos,request.text);
         compatible = modelTokens.length > 0 && sameTokenSpans(modelPos, modelTokens);
+        if (compatible && align) {
+          const tokens = localResult("segmentation");
+          const pos = tokens && localResult("pos",tokens);
+          if (pos) {
+            // Prefer stable word boundaries. Take an unknown word's tag
+            // from the model only for the same exact span, never by index.
+            const byStart = new Map(modelPos.map(row=>[row.spans[0].start,row]));
+            alignedPair = {segmentation:tokens, pos:pos.map(row=>{
+              const peer = byStart.get(row.spans[0].start);
+              return row.label==="X" && peer?.itemText===row.itemText ? {...row,label:peer.label} : row;
+            })};
+          }
+        }
       }
     } catch { /* The invalid pair can be recovered below. */ }
     if (!compatible) {
@@ -1279,6 +1367,15 @@ export async function annotate(
   for (const task of pending) {
     let items, fromLocal = false, recoveryReason;
     function commit(layerItems) {
+      if (align && task === "ner") {
+        const local = mode === "hybrid" && !fromLocal ? localResult("ner") : null;
+        layerItems = recordEntities(request.text,layerItems,local ?? []);
+      }
+      if (align && task === "keywords") {
+        const local = mode === "local" || fromLocal ? layerItems : localResult("keywords");
+        if (local?.length) layerItems = recordKeywords(request.text,local,
+          mode === "hybrid" && !fromLocal ? layerItems : []);
+      }
       if (task === "pos") {
         const tokens = layers.segmentation.result?.items;
         requireValue(sameTokenSpans(layerItems,tokens),"posDependencyMismatch");
@@ -1295,8 +1392,11 @@ export async function annotate(
       };
     }
     try {
-      if (localPair?.[task]) {
-        commit(localPair[task]);fromLocal=true;
+      if (alignedPair?.[task]) {
+        commit(alignedPair[task]);
+        (counters.alignedLayers ??= []).push(task);
+      } else if (localPair?.[task]) {
+        fromLocal=true;commit(localPair[task]);
       } else {
         requireValue(!failures[task], failures[task] || "invalidAnnotation");
         if (task === "paragraphs")
@@ -1304,7 +1404,7 @@ export async function annotate(
             task,
             paragraphs(
               request.text,
-              mergeItems("semantic", parts.semantic || [], request.text),
+              align ? [] : mergeItems("semantic", parts.semantic || [], request.text),
             ),
             request.text,
           );
@@ -1313,6 +1413,23 @@ export async function annotate(
         else if (mode === "local") items = localItems(task, request.text, localNlp, layers.segmentation.result?.items);
         else items = mergeItems(task, parts[task], request.text);
         if (counters.discardedClauseCandidates?.[task]) requireValue(items.length, "invalidEvidenceReference");
+        if (mode === "hybrid" && task === "errors" && items.length)
+          items = alignCorrections(localResult(task),items);
+        if (align && mode === "hybrid" && items.length) {
+          if (task === "semantic") {
+            const local = localResult(task);
+            if (local) {
+              items = recordSemantics(request.text,local,items);
+              (counters.alignedLayers ??= []).push(task);
+            }
+          } else if (task === "segmentation" && !pending.includes("pos")) {
+            const local = localResult(task);
+            if (local) {
+              items = local;
+              (counters.alignedLayers ??= []).push(task);
+            }
+          }
+        }
         // Keep the provider cache independent of local decisions. Recovery
         // happens once on the whole revision, never on a fragment with offsets
         // relative to a different chunk.
@@ -1349,6 +1466,8 @@ export async function annotate(
             return false;
           });
         }
+        if (task === "ner" && mode === "local")
+          items = reconcileEntities(request.text,items,[],[]);
         if (task === "ner" && mode === "hybrid") {
           const evidence = name => failures[name] ? [] :
             layers[name].result?.items ?? mergeItems(name, parts[name] || [], request.text);
@@ -1381,19 +1500,21 @@ export async function annotate(
       // An explicit conflicting verdict, negation or condition must stay
       // visible for review. Never relabel it as a positive transaction.
       const conflict = conflicts.has(task) || error.code === "unsupportedJudgmentAssertion";
-      const alternative = conflict ? null : missingNer ? anchoredLocalEntities() :
+      const restored = task === "ner" && !conflict && (missingNer || unavailable) && recoverMissingBlocks();
+      const alternative = conflict ? null : restored || (missingNer ? anchoredLocalEntities() :
         task === "ner" && (!(unavailable || allLabelsRejected) || parts.ner?.some(part => part.items.length > 0))
         ? null : localResult(task,layers.segmentation.result?.items,evidence,
           task === "errors" && localNlp?.engine === "hanlp-portable-1.8.6" &&
           scanFailures.size > 0 && [...scanFailures].every(code => isUnavailable(code) || code === "missingLayer") &&
-          !parts.errors?.some(p => p.items.length));
+          !parts.errors?.some(p => p.items.length)));
       const coversRejected = !allLabelsRejected || (() => {
         if (task !== "ner" || !alternative) return true;
         const emitted = new Set(alternative.flatMap(row=>row.spans.map(({start,end})=>`${start}:${end}`)));
         return [...rejectedLabelSpans].every(key=>emitted.has(key));
       })();
       if (alternative && coversRejected && (task!=="pos" || sameTokenSpans(alternative,layers.segmentation.result?.items))) {
-        commit(alternative);fromLocal=true;
+        if (restored) counters.restoredEntityBlocks = missingEntityRanges.length;
+        fromLocal=!restored;commit(alternative);
         recoveryReason = error.code || "invalidAnnotation";
       } else {
         layers[task].status = "failed";

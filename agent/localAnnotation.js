@@ -2,6 +2,7 @@ import { maskedPeople } from "./entityEvidence.js";
 import { convertItems, requireValue, positions, maxKeywordCount } from "./contract.js";
 import { buildMentions } from "./hybrid.js";
 import { sourceSentences } from "./grounding.js";
+import { recordTokens, structuredRecord } from "./recordAlignment.js";
 
 export const localTasks = new Set(["segmentation", "pos", "keywords", "ner", "paragraphs"]);
 function ud(tag, word) {
@@ -83,7 +84,8 @@ export function localItems(task, text, nlp, tokens = []) {
   }
   requireValue(Array.isArray(nlp.tokens) && nlp.tokens.length, "localNlpUnavailable");
   const rawWords = nlp.tokens.flatMap(([word,tag]) => (word.match(/[^\p{P}\s]+|\p{P}/gu) || []).map(itemText=>({itemText,label:ud(tag,itemText)})));
-  const words = ethnonyms.size ? protectLocalTokens(text,rawWords,ethnonyms) : rawWords;
+  const base = ethnonyms.size ? protectLocalTokens(text,rawWords,ethnonyms) : rawWords;
+  const words = structuredRecord(text) ? recordTokens(text,base) : base;
   if (task === "segmentation") return convertItems(task,words,text);
   const fresh = convertItems("segmentation",words,text);
   requireValue(fresh.length === tokens.length && fresh.every((w,i)=>w.itemText===tokens[i].itemText &&

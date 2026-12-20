@@ -285,7 +285,7 @@ export function cacheIdentity(config, text) {
       config.model,
       config.jsonMode,
       config.maxOutputTokens || 8192,
-      "grounding-2.14.6",
+      "grounding-2.15.0",
       hash(systemPrompt),
       hash(text),
     ]),

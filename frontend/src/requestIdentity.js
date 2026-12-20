@@ -18,7 +18,9 @@ export function createAnnotationSubmitter(send, read, issueId = createRequestId)
   return async function submit({ documentId, revisionId, tasks, provider, previousJobId, autoRepair = false, mode, remoteConsent = true }) {
     const path = previousJobId ? `/jobs/${previousJobId}/retry` : "/jobs";
     // JobService compares the exact task array, including order, for a duplicate ID.
-    const input = previousJobId ? {} : { documentId, revisionId, tasks, provider, ...(mode && {mode}), ...(autoRepair && { autoRepair: true }) };
+    const retryRepair = previousJobId && mode === "hybrid" && remoteConsent && autoRepair;
+    const input = previousJobId ? (retryRepair ? {autoRepair:true} : {}) :
+      { documentId, revisionId, tasks, provider, ...(mode && {mode}), ...(autoRepair && { autoRepair: true }) };
     const key = JSON.stringify([path, documentId, revisionId, input]);
     if (!attempts.has(key)) attempts.set(key, { id: issueId(), confirmed: false });
     const attempt = attempts.get(key);
@@ -26,7 +28,7 @@ export function createAnnotationSubmitter(send, read, issueId = createRequestId)
     if (attempt.confirmed) return attempt.id;
     const matches = job => job?.id === attempt.id && job.documentId === documentId &&
       job.revisionId === revisionId && (previousJobId
-        ? job.previousJobId === previousJobId
+        ? job.previousJobId === previousJobId && (job.request?.autoRepair === true) === Boolean(retryRepair)
         : !job.previousJobId && job.provider === provider &&
           (job.request?.mode ?? "hybrid") === (mode ?? "hybrid") &&
           JSON.stringify(job.request?.tasks) === JSON.stringify(tasks) &&

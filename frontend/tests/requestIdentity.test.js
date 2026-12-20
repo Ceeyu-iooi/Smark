@@ -3,6 +3,24 @@ import test from "node:test";
 import { webcrypto } from "node:crypto";
 import { createRequestId, createAnnotationSubmitter } from "../src/requestIdentity.js";
 
+test("混合重试按当前勾选单独授权，切换补跑选项不得复用旧回执", async () => {
+  const sent = [];
+  const args = {documentId:"doc",revisionId:"rev",previousJobId:"old",mode:"hybrid",remoteConsent:true};
+  const submit = createAnnotationSubmitter(async (path,body)=>{
+    sent.push({path,body});
+    return {...args,id:body.requestId,request:{autoRepair:body.autoRepair===true}};
+  },async()=>null,()=>String(sent.length+1));
+  assert.equal(await submit({...args,autoRepair:true}),"1");
+  assert.equal(await submit({...args,autoRepair:true}),"1");
+  assert.equal(await submit({...args,autoRepair:false}),"2");
+  assert.equal(sent[0].path,"/jobs/old/retry");
+  assert.equal(sent[0].body.autoRepair,true);
+  assert.equal(sent[1].body.autoRepair,undefined);
+  const rejected = createAnnotationSubmitter(async (_,body)=>({...args,id:body.requestId,request:{autoRepair:false}}),
+    async()=>null,()=>"lost");
+  await assert.rejects(rejected({...args,autoRepair:true}), {code:"unconfirmedSubmission"});
+});
+
 test("LAN HTTP without randomUUID still produces distinct valid v4 request identities", () => {
   const insecureContextCrypto = {
     getRandomValues: webcrypto.getRandomValues.bind(webcrypto),
