@@ -35,6 +35,10 @@
 
 分别标记诉讼角色、当事人主张、法院认定和裁判结果。点选关系或事件即可核对原文。同名不等于同一人，判决不代表已履行。该功能仅供人工校对，不作法律判断。[示例与模型边界](docs/judgment-annotation-evaluation.md)
 
+### 开发者中心
+
+在「标注实验」查看 160 轮短语复现训练曲线，比较本地 NLP、混合和 DeepSeek 三种模式，区分实测、未运行与缺少参考答案；原创样例分数不代表真实文书准确率。在「数据库图谱」查看 MySQL 表、字段和外键，可导出 drawDB JSON，不读取业务记录。[实验方法与上线边界](docs/annotation-research-guide.md)
+
 ## 开始使用
 
 <a href="https://smark.ceeyuiooi.com"><picture><source media="(max-width: 640px)" srcset="assets/readme/online-compact.svg"><img src="assets/readme/online.svg" width="94%" alt="在线体验：在浏览器打开 Smark 工作台"></picture></a>

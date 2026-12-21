@@ -1,0 +1,436 @@
+{
+  "schema": "smark.keyphrase-recurrence.v1",
+  "objective": "phrase_recurrence",
+  "humanGold": false,
+  "splits": {
+    "train": 1075,
+    "dev": 251,
+    "test": 274
+  },
+  "preQuarantineSplits": {
+    "train": 1079,
+    "dev": 252,
+    "test": 276
+  },
+  "quarantinedDocuments": 7,
+  "devBaseline": {
+    "documents": 251,
+    "eligibleDocuments": 251,
+    "precisionAt5": 0.666932,
+    "mrrAt10": 0.879017
+  },
+  "selectedEpoch": 160,
+  "epochs": [
+    {
+      "epoch": 1,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.095618,
+        "mrrAt10": 0.155103
+      }
+    },
+    {
+      "epoch": 2,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.101195,
+        "mrrAt10": 0.163173
+      }
+    },
+    {
+      "epoch": 3,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.103586,
+        "mrrAt10": 0.180364
+      }
+    },
+    {
+      "epoch": 4,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.360159,
+        "mrrAt10": 0.563155
+      }
+    },
+    {
+      "epoch": 8,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.776892,
+        "mrrAt10": 0.954183
+      }
+    },
+    {
+      "epoch": 12,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.790438,
+        "mrrAt10": 0.963811
+      }
+    },
+    {
+      "epoch": 16,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.775299,
+        "mrrAt10": 0.967131
+      }
+    },
+    {
+      "epoch": 20,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.771315,
+        "mrrAt10": 0.966799
+      }
+    },
+    {
+      "epoch": 24,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.780876,
+        "mrrAt10": 0.964807
+      }
+    },
+    {
+      "epoch": 28,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.78247,
+        "mrrAt10": 0.963612
+      }
+    },
+    {
+      "epoch": 32,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.785657,
+        "mrrAt10": 0.963612
+      }
+    },
+    {
+      "epoch": 36,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.789641,
+        "mrrAt10": 0.962948
+      }
+    },
+    {
+      "epoch": 40,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.794422,
+        "mrrAt10": 0.960956
+      }
+    },
+    {
+      "epoch": 44,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.79761,
+        "mrrAt10": 0.960956
+      }
+    },
+    {
+      "epoch": 48,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.795219,
+        "mrrAt10": 0.962948
+      }
+    },
+    {
+      "epoch": 52,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.798406,
+        "mrrAt10": 0.962948
+      }
+    },
+    {
+      "epoch": 56,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.800797,
+        "mrrAt10": 0.962948
+      }
+    },
+    {
+      "epoch": 60,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.801594,
+        "mrrAt10": 0.962948
+      }
+    },
+    {
+      "epoch": 64,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.803187,
+        "mrrAt10": 0.962948
+      }
+    },
+    {
+      "epoch": 68,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.806375,
+        "mrrAt10": 0.962948
+      }
+    },
+    {
+      "epoch": 72,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.807171,
+        "mrrAt10": 0.962948
+      }
+    },
+    {
+      "epoch": 76,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.808765,
+        "mrrAt10": 0.96494
+      }
+    },
+    {
+      "epoch": 80,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.810359,
+        "mrrAt10": 0.96494
+      }
+    },
+    {
+      "epoch": 84,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.811952,
+        "mrrAt10": 0.965604
+      }
+    },
+    {
+      "epoch": 88,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.812749,
+        "mrrAt10": 0.966268
+      }
+    },
+    {
+      "epoch": 92,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.813546,
+        "mrrAt10": 0.966268
+      }
+    },
+    {
+      "epoch": 96,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.813546,
+        "mrrAt10": 0.966268
+      }
+    },
+    {
+      "epoch": 100,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.813546,
+        "mrrAt10": 0.966268
+      }
+    },
+    {
+      "epoch": 104,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.815936,
+        "mrrAt10": 0.966268
+      }
+    },
+    {
+      "epoch": 108,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.81753,
+        "mrrAt10": 0.966268
+      }
+    },
+    {
+      "epoch": 112,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.818327,
+        "mrrAt10": 0.966268
+      }
+    },
+    {
+      "epoch": 116,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.818327,
+        "mrrAt10": 0.96826
+      }
+    },
+    {
+      "epoch": 120,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.81992,
+        "mrrAt10": 0.96826
+      }
+    },
+    {
+      "epoch": 124,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.822311,
+        "mrrAt10": 0.970252
+      }
+    },
+    {
+      "epoch": 128,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.822311,
+        "mrrAt10": 0.970252
+      }
+    },
+    {
+      "epoch": 132,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.823108,
+        "mrrAt10": 0.970916
+      }
+    },
+    {
+      "epoch": 136,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.822311,
+        "mrrAt10": 0.972908
+      }
+    },
+    {
+      "epoch": 140,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.823108,
+        "mrrAt10": 0.972908
+      }
+    },
+    {
+      "epoch": 144,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.823904,
+        "mrrAt10": 0.972908
+      }
+    },
+    {
+      "epoch": 148,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.822311,
+        "mrrAt10": 0.972908
+      }
+    },
+    {
+      "epoch": 152,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.823108,
+        "mrrAt10": 0.972908
+      }
+    },
+    {
+      "epoch": 156,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.823904,
+        "mrrAt10": 0.9749
+      }
+    },
+    {
+      "epoch": 160,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.824701,
+        "mrrAt10": 0.9751
+      }
+    }
+  ],
+  "test": {
+    "baseline": {
+      "documents": 274,
+      "eligibleDocuments": 274,
+      "precisionAt5": 0.643796,
+      "mrrAt10": 0.883246
+    },
+    "trained": {
+      "documents": 274,
+      "eligibleDocuments": 274,
+      "precisionAt5": 0.813139,
+      "mrrAt10": 0.962074
+    }
+  },
+  "paired95": {
+    "precisionAt5": [
+      0.13576642335766426,
+      0.2007299270072993
+    ],
+    "mrrAt10": [
+      0.04975234619395203,
+      0.11012773722627735
+    ]
+  }
+}
