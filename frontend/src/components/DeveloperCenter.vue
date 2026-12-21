@@ -7,8 +7,8 @@ import { applyMaterial } from "../material.js";
 import ThemeToggle from "./ThemeToggle.vue";
 import logo from "../assets/semanote.svg";
 const DesignStudio = defineAsyncComponent(() => import("./DesignStudio.vue"));
-const AnnotationResearch = defineAsyncComponent(() => import("./AnnotationResearch.vue"));
-const DatabaseAtlas = defineAsyncComponent(() => import("./DatabaseAtlas.vue"));
+const Measures = defineAsyncComponent(() => import("../field/Measures.vue"));
+const Relations = defineAsyncComponent(() => import("../field/Relations.vue"));
 const selected = ref(
   new URLSearchParams(location.search).get("view") || "design",
 );
@@ -64,10 +64,12 @@ const entries = [
   },
   {
     id: "database",
-    name: "数据库图谱",
-    caption: "MySQL schema",
+    name: "数据库框架",
+    caption: "Data & revisions",
+    url: "/reference/diagrams/database-architecture.html",
   },
-  { id: "research", name: "标注实验", caption: "Annotation research" },
+  { id: "metrics", name: "标注评测", caption: "Evaluation" },
+  { id: "erd", name: "MySQL 表关系", caption: "drawDB" },
   { id: "logs", name: "模型调用日志", caption: "Usage & cache" },
   { id: "git", name: "Git 时间轴", caption: "Live commits & changes" },
   {
@@ -84,7 +86,7 @@ const entries = [
   },
 ];
 const navigationEntries = entries.filter(
-  (entry) => !["agent", "frontend", "backend"].includes(entry.id),
+  (entry) => !["agent", "frontend", "backend", "database"].includes(entry.id),
 );
 const current = computed(
   () => entries.find((entry) => entry.id === selected.value) || entries[0],
@@ -120,13 +122,13 @@ function choose(id) {
     <Transition name="page" mode="out-in" appear
       ><main :key="current.id" class="developer-main">
         <DesignStudio v-if="current.id === 'design'" />
-        <AnnotationResearch v-else-if="current.id === 'research'" />
-        <DatabaseAtlas v-else-if="current.id === 'database'" />
+        <Measures v-else-if="current.id === 'metrics'" />
+        <Relations v-else-if="current.id === 'erd'" />
         <GitTimeline v-else-if="current.id === 'git'" /><ModelLogs
           v-else-if="current.id === 'logs'"
         /><ArchitectureExplorer
           v-else-if="
-            ['system', 'agent', 'frontend', 'backend'].includes(
+            ['system', 'agent', 'frontend', 'backend', 'database'].includes(
               current.id,
             )
           "

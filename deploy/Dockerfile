@@ -5,8 +5,6 @@ RUN npm ci --prefix frontend --no-audit --no-fund
 COPY frontend frontend
 COPY docs docs
 COPY tools tools
-COPY backend/src/main/resources/schema.sql backend/src/main/resources/schema.sql
-COPY backend/src/main/java/io/semanote/data/SchemaIndexes.java backend/src/main/java/io/semanote/data/SchemaIndexes.java
 COPY agent agent
 COPY README.md CHANGELOG.md LICENSE ./
 COPY assets/readme assets/readme

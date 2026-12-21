@@ -1,0 +1,1090 @@
+[
+  {
+    "version": "2.15.0",
+    "date": "2026-12-21T05:32:18.870Z",
+    "n": 8,
+    "model": "deepseek-flash",
+    "routes": [
+      {
+        "mode": "local",
+        "ms": [
+          43,
+          23,
+          7,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "calls": 0,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 120
+          },
+          {
+            "key": "keywords",
+            "ok": 8,
+            "count": 45
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 120
+          },
+          {
+            "key": "ner",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 5,
+            "count": 10
+          },
+          {
+            "key": "events",
+            "ok": 2,
+            "count": 2
+          },
+          {
+            "key": "sentiment",
+            "ok": 4,
+            "count": 12
+          },
+          {
+            "key": "intent",
+            "ok": 4,
+            "count": 12
+          },
+          {
+            "key": "semantic",
+            "ok": 5,
+            "count": 18
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 14,
+            "extra": 1,
+            "miss": 1
+          },
+          "identity": {
+            "hit": 9,
+            "extra": 0,
+            "miss": 1
+          },
+          "decision": {
+            "hit": 2,
+            "extra": 0,
+            "miss": 0
+          }
+        }
+      },
+      {
+        "mode": "hybrid",
+        "ms": [
+          1418,
+          1226,
+          2935,
+          1185,
+          1139,
+          881,
+          621,
+          1245
+        ],
+        "calls": 8,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 128
+          },
+          {
+            "key": "keywords",
+            "ok": 8,
+            "count": 46
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 128
+          },
+          {
+            "key": "ner",
+            "ok": 8,
+            "count": 17
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 8,
+            "count": 10
+          },
+          {
+            "key": "events",
+            "ok": 7,
+            "count": 1
+          },
+          {
+            "key": "sentiment",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "intent",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "semantic",
+            "ok": 8,
+            "count": 28
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 14,
+            "extra": 0,
+            "miss": 1
+          },
+          "identity": {
+            "hit": 9,
+            "extra": 0,
+            "miss": 1
+          },
+          "decision": {
+            "hit": 1,
+            "extra": 0,
+            "miss": 1
+          }
+        }
+      },
+      {
+        "mode": "model",
+        "ms": [
+          2309,
+          2223,
+          1198,
+          1154,
+          1117,
+          1292,
+          1328,
+          1661
+        ],
+        "calls": 8,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 121
+          },
+          {
+            "key": "keywords",
+            "ok": 8,
+            "count": 39
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 121
+          },
+          {
+            "key": "ner",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 8,
+            "count": 9
+          },
+          {
+            "key": "events",
+            "ok": 7,
+            "count": 1
+          },
+          {
+            "key": "sentiment",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "intent",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "semantic",
+            "ok": 8,
+            "count": 36
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 14,
+            "extra": 0,
+            "miss": 1
+          },
+          "identity": {
+            "hit": 9,
+            "extra": 0,
+            "miss": 1
+          },
+          "decision": {
+            "hit": 1,
+            "extra": 0,
+            "miss": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "version": "2.16.0",
+    "date": "2026-12-21T05:33:34.115Z",
+    "n": 8,
+    "model": "deepseek-flash",
+    "routes": [
+      {
+        "mode": "local",
+        "ms": [
+          44,
+          23,
+          7,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "calls": 0,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 119
+          },
+          {
+            "key": "keywords",
+            "ok": 8,
+            "count": 45
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 119
+          },
+          {
+            "key": "ner",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 5,
+            "count": 11
+          },
+          {
+            "key": "events",
+            "ok": 2,
+            "count": 2
+          },
+          {
+            "key": "sentiment",
+            "ok": 4,
+            "count": 12
+          },
+          {
+            "key": "intent",
+            "ok": 4,
+            "count": 12
+          },
+          {
+            "key": "semantic",
+            "ok": 5,
+            "count": 18
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 15,
+            "extra": 0,
+            "miss": 0
+          },
+          "identity": {
+            "hit": 10,
+            "extra": 0,
+            "miss": 0
+          },
+          "decision": {
+            "hit": 2,
+            "extra": 0,
+            "miss": 0
+          }
+        }
+      },
+      {
+        "mode": "hybrid",
+        "ms": [
+          3431,
+          1117,
+          1789,
+          1793,
+          1451,
+          2763,
+          1322,
+          2631
+        ],
+        "calls": 8,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 125
+          },
+          {
+            "key": "keywords",
+            "ok": 8,
+            "count": 49
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 125
+          },
+          {
+            "key": "ner",
+            "ok": 7,
+            "count": 15
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 8,
+            "count": 11
+          },
+          {
+            "key": "events",
+            "ok": 7,
+            "count": 1
+          },
+          {
+            "key": "sentiment",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "intent",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "semantic",
+            "ok": 8,
+            "count": 30
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 13,
+            "extra": 0,
+            "miss": 2
+          },
+          "identity": {
+            "hit": 10,
+            "extra": 0,
+            "miss": 0
+          },
+          "decision": {
+            "hit": 1,
+            "extra": 0,
+            "miss": 1
+          }
+        }
+      },
+      {
+        "mode": "model",
+        "ms": [
+          1469,
+          1409,
+          1617,
+          1145,
+          1602,
+          1611,
+          892,
+          962
+        ],
+        "calls": 8,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 109
+          },
+          {
+            "key": "keywords",
+            "ok": 7,
+            "count": 33
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 109
+          },
+          {
+            "key": "ner",
+            "ok": 8,
+            "count": 17
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 7,
+            "count": 7
+          },
+          {
+            "key": "events",
+            "ok": 8,
+            "count": 2
+          },
+          {
+            "key": "sentiment",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "intent",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "semantic",
+            "ok": 8,
+            "count": 36
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 15,
+            "extra": 0,
+            "miss": 0
+          },
+          "identity": {
+            "hit": 7,
+            "extra": 0,
+            "miss": 3
+          },
+          "decision": {
+            "hit": 2,
+            "extra": 0,
+            "miss": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "version": "2.16.1",
+    "date": "2026-12-21T05:34:27.281Z",
+    "n": 8,
+    "model": "deepseek-flash",
+    "routes": [
+      {
+        "mode": "local",
+        "ms": [
+          42,
+          22,
+          6,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "calls": 0,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 119
+          },
+          {
+            "key": "keywords",
+            "ok": 8,
+            "count": 45
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 119
+          },
+          {
+            "key": "ner",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 5,
+            "count": 11
+          },
+          {
+            "key": "events",
+            "ok": 2,
+            "count": 2
+          },
+          {
+            "key": "sentiment",
+            "ok": 4,
+            "count": 12
+          },
+          {
+            "key": "intent",
+            "ok": 4,
+            "count": 12
+          },
+          {
+            "key": "semantic",
+            "ok": 5,
+            "count": 18
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 15,
+            "extra": 0,
+            "miss": 0
+          },
+          "identity": {
+            "hit": 10,
+            "extra": 0,
+            "miss": 0
+          },
+          "decision": {
+            "hit": 2,
+            "extra": 0,
+            "miss": 0
+          }
+        }
+      },
+      {
+        "mode": "hybrid",
+        "ms": [
+          2086,
+          1127,
+          1765,
+          1631,
+          1159,
+          1578,
+          1048,
+          1043
+        ],
+        "calls": 8,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 115
+          },
+          {
+            "key": "keywords",
+            "ok": 8,
+            "count": 49
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 115
+          },
+          {
+            "key": "ner",
+            "ok": 7,
+            "count": 16
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 8,
+            "count": 11
+          },
+          {
+            "key": "events",
+            "ok": 8,
+            "count": 2
+          },
+          {
+            "key": "sentiment",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "intent",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "semantic",
+            "ok": 8,
+            "count": 30
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 13,
+            "extra": 0,
+            "miss": 2
+          },
+          "identity": {
+            "hit": 10,
+            "extra": 0,
+            "miss": 0
+          },
+          "decision": {
+            "hit": 2,
+            "extra": 0,
+            "miss": 0
+          }
+        }
+      },
+      {
+        "mode": "model",
+        "ms": [
+          1610,
+          1826,
+          1524,
+          1213,
+          1613,
+          2033,
+          2223,
+          1263
+        ],
+        "calls": 8,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 110
+          },
+          {
+            "key": "keywords",
+            "ok": 7,
+            "count": 33
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 110
+          },
+          {
+            "key": "ner",
+            "ok": 8,
+            "count": 17
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 8,
+            "count": 9
+          },
+          {
+            "key": "events",
+            "ok": 8,
+            "count": 2
+          },
+          {
+            "key": "sentiment",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "intent",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "semantic",
+            "ok": 8,
+            "count": 36
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 15,
+            "extra": 0,
+            "miss": 0
+          },
+          "identity": {
+            "hit": 9,
+            "extra": 0,
+            "miss": 1
+          },
+          "decision": {
+            "hit": 2,
+            "extra": 0,
+            "miss": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "version": "2.16.2",
+    "date": "2026-12-21T05:35:10.114Z",
+    "n": 8,
+    "model": "deepseek-flash",
+    "routes": [
+      {
+        "mode": "local",
+        "ms": [
+          43,
+          23,
+          6,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "calls": 0,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 119
+          },
+          {
+            "key": "keywords",
+            "ok": 8,
+            "count": 45
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 119
+          },
+          {
+            "key": "ner",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 5,
+            "count": 11
+          },
+          {
+            "key": "events",
+            "ok": 2,
+            "count": 2
+          },
+          {
+            "key": "sentiment",
+            "ok": 4,
+            "count": 12
+          },
+          {
+            "key": "intent",
+            "ok": 4,
+            "count": 12
+          },
+          {
+            "key": "semantic",
+            "ok": 5,
+            "count": 18
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 15,
+            "extra": 0,
+            "miss": 0
+          },
+          "identity": {
+            "hit": 10,
+            "extra": 0,
+            "miss": 0
+          },
+          "decision": {
+            "hit": 2,
+            "extra": 0,
+            "miss": 0
+          }
+        }
+      },
+      {
+        "mode": "hybrid",
+        "ms": [
+          3008,
+          2287,
+          1894,
+          2809,
+          1638,
+          1146,
+          755,
+          1013
+        ],
+        "calls": 8,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 125
+          },
+          {
+            "key": "keywords",
+            "ok": 8,
+            "count": 49
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 125
+          },
+          {
+            "key": "ner",
+            "ok": 7,
+            "count": 15
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 8,
+            "count": 11
+          },
+          {
+            "key": "events",
+            "ok": 8,
+            "count": 2
+          },
+          {
+            "key": "sentiment",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "intent",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "semantic",
+            "ok": 8,
+            "count": 28
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 13,
+            "extra": 0,
+            "miss": 2
+          },
+          "identity": {
+            "hit": 10,
+            "extra": 0,
+            "miss": 0
+          },
+          "decision": {
+            "hit": 2,
+            "extra": 0,
+            "miss": 0
+          }
+        }
+      },
+      {
+        "mode": "model",
+        "ms": [
+          1924,
+          2443,
+          1880,
+          1104,
+          1207,
+          1130,
+          2261,
+          2647
+        ],
+        "calls": 8,
+        "layers": [
+          {
+            "key": "segmentation",
+            "ok": 8,
+            "count": 109
+          },
+          {
+            "key": "keywords",
+            "ok": 7,
+            "count": 33
+          },
+          {
+            "key": "pos",
+            "ok": 8,
+            "count": 109
+          },
+          {
+            "key": "ner",
+            "ok": 8,
+            "count": 17
+          },
+          {
+            "key": "paragraphs",
+            "ok": 8,
+            "count": 16
+          },
+          {
+            "key": "relations",
+            "ok": 8,
+            "count": 9
+          },
+          {
+            "key": "events",
+            "ok": 8,
+            "count": 2
+          },
+          {
+            "key": "sentiment",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "intent",
+            "ok": 8,
+            "count": 21
+          },
+          {
+            "key": "semantic",
+            "ok": 8,
+            "count": 36
+          },
+          {
+            "key": "errors",
+            "ok": 8,
+            "count": 0
+          }
+        ],
+        "scores": {
+          "person": {
+            "hit": 15,
+            "extra": 0,
+            "miss": 0
+          },
+          "identity": {
+            "hit": 9,
+            "extra": 0,
+            "miss": 1
+          },
+          "decision": {
+            "hit": 2,
+            "extra": 0,
+            "miss": 0
+          }
+        }
+      }
+    ]
+  }
+]

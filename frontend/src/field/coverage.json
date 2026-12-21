@@ -1,0 +1,71 @@
+{
+  "documents": 151,
+  "layers": [
+    {
+      "key": "segmentation",
+      "ok": 151,
+      "items": 62293,
+      "nonempty": 151
+    },
+    {
+      "key": "keywords",
+      "ok": 151,
+      "items": 1503,
+      "nonempty": 151
+    },
+    {
+      "key": "pos",
+      "ok": 151,
+      "items": 62293,
+      "nonempty": 151
+    },
+    {
+      "key": "ner",
+      "ok": 151,
+      "items": 6384,
+      "nonempty": 151
+    },
+    {
+      "key": "paragraphs",
+      "ok": 151,
+      "items": 480,
+      "nonempty": 151
+    },
+    {
+      "key": "relations",
+      "ok": 150,
+      "items": 863,
+      "nonempty": 150
+    },
+    {
+      "key": "events",
+      "ok": 149,
+      "items": 534,
+      "nonempty": 149
+    },
+    {
+      "key": "sentiment",
+      "ok": 118,
+      "items": 1707,
+      "nonempty": 118
+    },
+    {
+      "key": "intent",
+      "ok": 119,
+      "items": 1729,
+      "nonempty": 119
+    },
+    {
+      "key": "semantic",
+      "ok": 146,
+      "items": 2296,
+      "nonempty": 146
+    },
+    {
+      "key": "errors",
+      "ok": 151,
+      "items": 1,
+      "nonempty": 1
+    }
+  ]
+}
