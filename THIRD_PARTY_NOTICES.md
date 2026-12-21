@@ -36,3 +36,7 @@ The optional local keyword ranker uses BAAI's BGE-small-zh-v1.5 under the
 [MIT license](https://huggingface.co/BAAI/bge-small-zh-v1.5). The build pins
 the upstream revision and verifies every model and tokenizer file. The
 runtime reads only local files.
+
+## 开发者中心
+
+[Apache ECharts](https://github.com/apache/echarts)（Apache-2.0）和 [zrender](https://github.com/ecomfe/zrender)（BSD-3-Clause）的许可与声明见 [charts.txt](frontend/public/licenses/charts.txt)。[drawDB](https://github.com/drawdb-io/drawdb)（AGPL-3.0）仅在本地转换建表语句，网页使用转换结果和独立实现的浏览组件。

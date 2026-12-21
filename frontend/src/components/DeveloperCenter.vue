@@ -7,6 +7,8 @@ import { applyMaterial } from "../material.js";
 import ThemeToggle from "./ThemeToggle.vue";
 import logo from "../assets/semanote.svg";
 const DesignStudio = defineAsyncComponent(() => import("./DesignStudio.vue"));
+const Measures = defineAsyncComponent(() => import("../field/Measures.vue"));
+const Relations = defineAsyncComponent(() => import("../field/Relations.vue"));
 const selected = ref(
   new URLSearchParams(location.search).get("view") || "design",
 );
@@ -66,6 +68,8 @@ const entries = [
     caption: "Data & revisions",
     url: "/reference/diagrams/database-architecture.html",
   },
+  { id: "metrics", name: "标注评测", caption: "Evaluation" },
+  { id: "erd", name: "MySQL 表关系", caption: "drawDB" },
   { id: "logs", name: "模型调用日志", caption: "Usage & cache" },
   { id: "git", name: "Git 时间轴", caption: "Live commits & changes" },
   {
@@ -118,6 +122,8 @@ function choose(id) {
     <Transition name="page" mode="out-in" appear
       ><main :key="current.id" class="developer-main">
         <DesignStudio v-if="current.id === 'design'" />
+        <Measures v-else-if="current.id === 'metrics'" />
+        <Relations v-else-if="current.id === 'erd'" />
         <GitTimeline v-else-if="current.id === 'git'" /><ModelLogs
           v-else-if="current.id === 'logs'"
         /><ArchitectureExplorer

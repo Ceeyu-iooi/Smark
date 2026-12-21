@@ -89,6 +89,8 @@ Spring Boot 调度任务，Node.js 智能体分块处理并校验原文位置，
 
 [系统架构原图](docs/diagrams/system-architecture.html) · [设计规范](docs/design/README.md) · [标注格式](docs/annotation-contract.md) · [Web 接口](docs/web-contract.md) · [协作规则](docs/collaboration-contract.md)
 
+开发者中心提供 [标注评测](https://smark.ceeyuiooi.com/developer?view=metrics) 和 [MySQL 表关系](https://smark.ceeyuiooi.com/developer?view=erd)。可对照三种标注模式，沿外键查看字段，下载 drawDB 文件。[评测方法与复现](docs/field-evaluation.md)
+
 ## 数据和隐私
 
 - 原文和标注保存在当前实例的 MySQL 中。请勿提交含有密钥、缓存和备份的 `profile/` 目录。

@@ -8,6 +8,13 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
+  id: "workspace-02", tag: "第 02 期",
+  cards: [
+    { art: "speed", title: "看清每轮标注的得失", text: "在同一组短文上对照三种模式，查看人名、身份关系与裁判事件的误标和漏标。", action: "查看标注评测", target: "metrics" },
+    { art: "queue", title: "从一张表追到关联字段", text: "搜索表名或字段，沿外键查看引用方向，也可以下载到 drawDB 编辑。", action: "查看表关系", target: "erd" },
+    { art: "glass", title: "识别另起一行的姓名", text: "称谓和脱敏姓名分行书写时，本地标注会再检查一次姓名边界。" },
+  ],
+},{
   id: "workspace-01", tag: "0.1.3.1 · 第 01 期",
   cards: [
     { art: "glass", title: "两种新风格，随明暗切换", text: "试试通透的液态玻璃，或用钴蓝色的新粗野主义突出按钮和卡片。两种风格都支持深色模式。", action: "选择外观", target: "appearance" },

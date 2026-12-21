@@ -1,3 +1,5 @@
+import {nameSignals} from "./nameSignals.js";
+import {partyWeights} from "./partyWeights.js";
 // 只从明确介绍的当事人建立身份边。不把“原告”“其代理人”等代称和
 // 某个人强制合并；相同化名在不同位置仍是各自独立的证据。
 const roles = "再审申请人|被申请人|申请人|被上诉人|上诉人|原审原告|原审被告人|原审被告|犯罪嫌疑人|嫌疑人|原告人|被告人|原告|被告|第三人|自诉人|被害人|受害人|公诉机关";
@@ -36,6 +38,14 @@ export function collectParties(text) {
     const { role, prior } = match.groups;
     const start = match.indices.groups.role[0];
     let cursor = match.indices[0][1];
+    // Only bridge a single line break in an explicit masked party field.
+    const continuation = /^[\r]?\n[ \t　]*([\p{Script=Han}]某{1,2}(?:[甲乙丙丁]|[0-9]{1,3})?)(?=[，,。；;（(]|$)/u.exec(text.slice(cursor));
+    if (continuation && legalRole.test(role) && /[：:]/u.test(match[0])) {
+      const word = continuation[1];
+      const suffix = text.slice(cursor + continuation[0].length);
+      const score = nameSignals(word, suffix).reduce((sum, x, i) => sum + x * partyWeights[i], 0);
+      if (score >= 0) cursor += continuation[0].length - word.length;
+    }
     const listed = [];
     while (cursor < text.length) {
       const found = readName(text.slice(cursor, cursor + 96), /[：:]/u.test(match[0]));

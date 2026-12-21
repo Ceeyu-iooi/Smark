@@ -1,0 +1,1874 @@
+{
+  "title": "Smark",
+  "database": "mysql",
+  "tables": [
+    {
+      "name": "schemaVersion",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "K3QkIpibH7Bnvfix-qgnn",
+          "name": "versionNumber",
+          "type": "INTEGER",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "check": ""
+        },
+        {
+          "id": "uQBh62oYJV9mPyzBlz9aB",
+          "name": "installedAt",
+          "type": "TIMESTAMP",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "CURRENT_TIMESTAMP(3)",
+          "size": 3,
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "0gzxNfmerlxlOi0qPQqal",
+      "x": 60,
+      "y": 60,
+      "width": 310
+    },
+    {
+      "name": "importBatch",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "h1imOyBtetxyaB5lCsXNc",
+          "name": "id",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "BD-rgIvt7ciUS--wmgv5H",
+          "name": "fileName",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 255,
+          "check": ""
+        },
+        {
+          "id": "bL2c8YJhzHAvYj3xz9h_y",
+          "name": "summaryJson",
+          "type": "JSON",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        },
+        {
+          "id": "PM3sr_jcyzrzedUoGZ8_I",
+          "name": "createdAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "lIcfUHee9C-OxCm9i0zQD",
+      "x": 450,
+      "y": 60,
+      "width": 310
+    },
+    {
+      "name": "textDocument",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "Q9k7mlNRRmeN36SnkSzcB",
+          "name": "id",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "kM8uZJsvQHN306VJmWZxX",
+          "name": "title",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 200,
+          "check": ""
+        },
+        {
+          "id": "FPvTxu-yGdWF--s9OGZ1G",
+          "name": "archived",
+          "type": "BOOLEAN",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "false",
+          "check": ""
+        },
+        {
+          "id": "jCxpaKYSO1ouOheqZ2cNB",
+          "name": "rowVersion",
+          "type": "BIGINT",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "1",
+          "check": ""
+        },
+        {
+          "id": "TuTwyQLS_QTk1PZxsoZSn",
+          "name": "currentRevisionId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "3phuqoUpqppZVutVjYtwt",
+          "name": "currentSnapshotId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": false,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "e2v3SYdzZSQpJKAGiUsL4",
+          "name": "sourceJson",
+          "type": "JSON",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        },
+        {
+          "id": "YQDYSdtzau54c-vLKa2bj",
+          "name": "createdAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        },
+        {
+          "id": "A2sirCNxgC77DZQkiDcFr",
+          "name": "updatedAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "CGDO9iO2HQm-fEVTUyiX1",
+      "x": 840,
+      "y": 60,
+      "width": 310
+    },
+    {
+      "name": "textRevision",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "bVWsCI_tOM1KtpkiSJrM2",
+          "name": "id",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "VAacQDUOl_oqh1IjwsMME",
+          "name": "documentId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "NOfuF5cf5TYDdmaMW1sfg",
+          "name": "revisionNumber",
+          "type": "INTEGER",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        },
+        {
+          "id": "WR9M5jouIrouSkB7fijzu",
+          "name": "textBody",
+          "type": "MEDIUMTEXT",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        },
+        {
+          "id": "tyLkkOlparb9gjHk7LqoJ",
+          "name": "textHash",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 64,
+          "check": ""
+        },
+        {
+          "id": "bMWATZ0bQjIA0eQsqOPwX",
+          "name": "createdAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [
+        {
+          "name": "documentRevision",
+          "fields": [
+            "documentId",
+            "revisionNumber"
+          ],
+          "id": 0
+        }
+      ],
+      "id": "_uwWK4AjGPx8hAMpouM2z",
+      "x": 1230,
+      "y": 60,
+      "width": 310
+    },
+    {
+      "name": "annotationJob",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "cY6vVMMFIIEEIeBGJmVHw",
+          "name": "id",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "fuFvYccl9wCn_iwTVvdeV",
+          "name": "documentId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "bPXFmHCupT0WMJAENYltw",
+          "name": "revisionId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "xV1aFoH8FrQtvXgZt37MD",
+          "name": "previousJobId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": false,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "NsB9nKBANfzBSA9Z_BTz1",
+          "name": "provider",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 40,
+          "check": ""
+        },
+        {
+          "id": "s1aPheDsWfRUJDLgvPx0F",
+          "name": "state",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        },
+        {
+          "id": "QDneghe4XLoof8XbEc0bN",
+          "name": "requestJson",
+          "type": "JSON",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        },
+        {
+          "id": "pcTWIux1WbcJ-6dHVwOrH",
+          "name": "responseJson",
+          "type": "JSON",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": false,
+          "primary": false,
+          "default": "",
+          "check": ""
+        },
+        {
+          "id": "rgKlziV_3g2d3lLsdfEjQ",
+          "name": "errorMessage",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": false,
+          "primary": false,
+          "default": "",
+          "size": 300,
+          "check": ""
+        },
+        {
+          "id": "SLKkWFbuzl--dnO0tM8o7",
+          "name": "createdAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        },
+        {
+          "id": "ze9ZXCtHF_EiggB8M2Enz",
+          "name": "updatedAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        }
+      ],
+      "indices": [
+        {
+          "id": 0,
+          "name": "jobsByDocument",
+          "unique": false,
+          "fields": [
+            "documentId",
+            "createdAt"
+          ]
+        }
+      ],
+      "uniqueConstraints": [],
+      "id": "HtjULLyWlLF2P2d8CYSRi",
+      "x": 60,
+      "y": 304,
+      "width": 310
+    },
+    {
+      "name": "annotationSnapshot",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "nkwELPa8ju6jeVxHPS_gv",
+          "name": "id",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "Rzfsi5mwM2mdy4fdbKrD2",
+          "name": "documentId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "zdmSOMj4WN_okr5osLyjl",
+          "name": "revisionId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "TjYtBbEILkkldiKPuMQNp",
+          "name": "producerKind",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 16,
+          "check": ""
+        },
+        {
+          "id": "tridTPccY5F6lKZ3Or9Kk",
+          "name": "baseSnapshotId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": false,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "lYE3NdVwiFMIMNWHFYTsJ",
+          "name": "jobId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": false,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "naM2I-LsTwhJvQjg3MUzX",
+          "name": "layersJson",
+          "type": "JSON",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        },
+        {
+          "id": "bLfwsX0nipcaWVhuu1Z64",
+          "name": "createdAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "e2C8Aw06m_xzYaEWnG7zM",
+      "x": 450,
+      "y": 388,
+      "width": 310
+    },
+    {
+      "name": "workspaceUser",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "1o_9SPZpwqOgPOnIgHL0Y",
+          "name": "id",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "444N3_2slBwuRKHCn5dk3",
+          "name": "username",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": true,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 64,
+          "check": ""
+        },
+        {
+          "id": "eI8W1I95PwbBRZ9vrAjnY",
+          "name": "passwordHash",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 180,
+          "check": ""
+        },
+        {
+          "id": "gzAdTIuo4ch6X_gCamo-a",
+          "name": "role",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 16,
+          "check": ""
+        },
+        {
+          "id": "KdvE3WQyJGJQvfhRroyFT",
+          "name": "active",
+          "type": "BOOLEAN",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "true",
+          "check": ""
+        },
+        {
+          "id": "i6A_BlLGvtFMs_FJ-7eKk",
+          "name": "createdAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "XHef0-DBWYCgjI2gJ0TJV",
+      "x": 1230,
+      "y": 472,
+      "width": 310
+    },
+    {
+      "name": "workspaceSession",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "Zo1qMGPMoptR-8muBphfv",
+          "name": "tokenHash",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 64,
+          "check": ""
+        },
+        {
+          "id": "ZqsPUU6Nk11KPMQ_qNbzO",
+          "name": "userId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "sbJr91jj5_NRgeEXpF7fE",
+          "name": "expiresAt",
+          "type": "BIGINT",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        }
+      ],
+      "indices": [
+        {
+          "id": 0,
+          "name": "sessionExpiry",
+          "unique": false,
+          "fields": [
+            "expiresAt"
+          ]
+        }
+      ],
+      "uniqueConstraints": [],
+      "id": "uBTQ6rgRjAPanKxJ4FzH2",
+      "x": 840,
+      "y": 598,
+      "width": 310
+    },
+    {
+      "name": "annotationAssignment",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "0SWmFF8g0yr1qSSOD5xbS",
+          "name": "id",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "OT-g0xk1P08YOEwWaFA2O",
+          "name": "documentId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": true,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "BAPOiWyEvjknJShnmobKL",
+          "name": "assigneeId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "3IUSpuv6dUZX6FpH1pWwp",
+          "name": "reviewerId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "M_4djKhGMkh6PXlZmbItL",
+          "name": "state",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 16,
+          "check": ""
+        },
+        {
+          "id": "7Asryab173UyrL-3qJTcf",
+          "name": "snapshotId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": false,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "sJ_9aqUSYeQVrMx6FLYsy",
+          "name": "reviewNote",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 1000,
+          "check": ""
+        },
+        {
+          "id": "ohb0ON7fhxQIUEfSkgSO-",
+          "name": "rowVersion",
+          "type": "BIGINT",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "1",
+          "check": ""
+        },
+        {
+          "id": "xON3eS3_hhhMNCUra4zK-",
+          "name": "updatedAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        }
+      ],
+      "indices": [
+        {
+          "id": 0,
+          "name": "assigneeState",
+          "unique": false,
+          "fields": [
+            "assigneeId",
+            "state"
+          ]
+        },
+        {
+          "id": 1,
+          "name": "reviewerState",
+          "unique": false,
+          "fields": [
+            "reviewerId",
+            "state"
+          ]
+        }
+      ],
+      "uniqueConstraints": [],
+      "id": "6POo-szhd32riOy03nfMU",
+      "x": 450,
+      "y": 884,
+      "width": 310
+    },
+    {
+      "name": "assignmentEvent",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "g_pM0d5V-Jhr4-fWxDp2L",
+          "name": "id",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "qXlar-RWHE8SbNunCc-zt",
+          "name": "assignmentId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "qiSc7DwZbfenHd824Y5hj",
+          "name": "actorId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "knMyreRQHE-dDbnmzqhON",
+          "name": "fromState",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 16,
+          "check": ""
+        },
+        {
+          "id": "jluZynvYKe13hqoPdK0no",
+          "name": "toState",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 16,
+          "check": ""
+        },
+        {
+          "id": "FapG-6CIxQlONaeZklexd",
+          "name": "snapshotId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "OavI9D1zOE-TAn_50U-tC",
+          "name": "note",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 1000,
+          "check": ""
+        },
+        {
+          "id": "tXZcuVEsr8R8Do6RIFBzs",
+          "name": "createdAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        }
+      ],
+      "indices": [
+        {
+          "id": 0,
+          "name": "assignmentHistory",
+          "unique": false,
+          "fields": [
+            "assignmentId",
+            "createdAt"
+          ]
+        }
+      ],
+      "uniqueConstraints": [],
+      "id": "-LalK_28CBWjBe_-7EEp9",
+      "x": 840,
+      "y": 884,
+      "width": 310
+    },
+    {
+      "name": "snapshotMetrics",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "MTwAYtprGwT6Qa9b_LNFw",
+          "name": "snapshotId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "6_RJS7f0gQNgb_oyXRE3j",
+          "name": "documentId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "zkHUV_vMIqTyUk9TR4poc",
+          "name": "revisionId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "KZMTjt9bQskRYxdAFU2u3",
+          "name": "task",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 32,
+          "check": ""
+        },
+        {
+          "id": "84FRHZHcuXmdAqarssl0J",
+          "name": "itemCount",
+          "type": "INTEGER",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        }
+      ],
+      "indices": [
+        {
+          "id": 0,
+          "name": "metricsByDocument",
+          "unique": false,
+          "fields": [
+            "documentId"
+          ]
+        }
+      ],
+      "uniqueConstraints": [],
+      "id": "Q_Hkcdr6-Y-A5WUGldZ_8",
+      "x": 1230,
+      "y": 884,
+      "width": 310
+    },
+    {
+      "name": "snapshotLabelCount",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "_95hDEF6rF6l1HbdT26la",
+          "name": "snapshotId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "ir5IOTyllr05uE2-TUrSq",
+          "name": "documentId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "5vnnh-606znRBtGGkdR_Y",
+          "name": "revisionId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "IZmM3QAnzv9g1WQP7KpdJ",
+          "name": "task",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 32,
+          "check": ""
+        },
+        {
+          "id": "v9QpStRRioZnDl2dgTKOO",
+          "name": "label",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 64,
+          "check": ""
+        },
+        {
+          "id": "KZwhrZwOMb-N8tk-hYaQD",
+          "name": "itemCount",
+          "type": "INTEGER",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        }
+      ],
+      "indices": [
+        {
+          "id": 0,
+          "name": "labelsByDocument",
+          "unique": false,
+          "fields": [
+            "documentId"
+          ]
+        }
+      ],
+      "uniqueConstraints": [],
+      "id": "U9vFFp7YEQ_xxRX0c8STy",
+      "x": 60,
+      "y": 926,
+      "width": 310
+    },
+    {
+      "name": "snapshotKeywordCount",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "WN3ERti0Fa_WARzcuej5t",
+          "name": "snapshotId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "60EYGsl0h3Db0jM19h8Gl",
+          "name": "documentId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "hjP9KGOH7HqUpL3sSBYVc",
+          "name": "revisionId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "EY0ajybYEvb2CTkntavM3",
+          "name": "itemText",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 255,
+          "check": ""
+        },
+        {
+          "id": "uz9_wS-7j0KdsB5mcFVGo",
+          "name": "itemCount",
+          "type": "INTEGER",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        }
+      ],
+      "indices": [
+        {
+          "id": 0,
+          "name": "keywordsByDocument",
+          "unique": false,
+          "fields": [
+            "documentId"
+          ]
+        }
+      ],
+      "uniqueConstraints": [],
+      "id": "dSLoqaZNLGjquONvR6r2K",
+      "x": 1230,
+      "y": 1254,
+      "width": 310
+    },
+    {
+      "name": "workspaceAvatar",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "2NuxAPH6wyTukuaErC5GA",
+          "name": "userId",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "tLV1QvwuH0kpH35vcslQF",
+          "name": "avatar",
+          "type": "TINYINT",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": true,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "6y6sLphG_Sn8YJyefJMDz",
+      "x": 60,
+      "y": 1338,
+      "width": 310
+    },
+    {
+      "name": "versionAuthor",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "4uewoQTL4iIlVwLT-O8Oz",
+          "name": "versionId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "QupiAfqswxmC8w5m_Dhkq",
+          "name": "username",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 64,
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "Q6JhYn2C_bWHTGefxXgO8",
+      "x": 840,
+      "y": 1380,
+      "width": 310
+    },
+    {
+      "name": "workspaceNotice",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "7ZlkFcEJK2FKJwnrjSwcf",
+          "name": "userId",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "RAgKRsbPmQjmxkkRhFpvr",
+          "name": "edition",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 64,
+          "check": ""
+        },
+        {
+          "id": "8ZeXc14BGZMyJC8qU9xsL",
+          "name": "seenAt",
+          "type": "TIMESTAMP",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "CURRENT_TIMESTAMP(3)",
+          "size": 3,
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "Ma9ihVZ7WXMuocZ4V9HPN",
+      "x": 450,
+      "y": 1422,
+      "width": 310
+    }
+  ],
+  "relationships": [
+    {
+      "name": "fk_textRevision_documentId_textDocument",
+      "startTableId": "_uwWK4AjGPx8hAMpouM2z",
+      "endTableId": "CGDO9iO2HQm-fEVTUyiX1",
+      "fields": [
+        {
+          "startFieldId": "VAacQDUOl_oqh1IjwsMME",
+          "endFieldId": "Q9k7mlNRRmeN36SnkSzcB"
+        }
+      ],
+      "endFieldId": "Q9k7mlNRRmeN36SnkSzcB",
+      "startFieldId": "VAacQDUOl_oqh1IjwsMME",
+      "id": "JNEMIztG7JadGwYZNrbQc",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_annotationJob_documentId_textDocument",
+      "startTableId": "HtjULLyWlLF2P2d8CYSRi",
+      "endTableId": "CGDO9iO2HQm-fEVTUyiX1",
+      "fields": [
+        {
+          "startFieldId": "fuFvYccl9wCn_iwTVvdeV",
+          "endFieldId": "Q9k7mlNRRmeN36SnkSzcB"
+        }
+      ],
+      "endFieldId": "Q9k7mlNRRmeN36SnkSzcB",
+      "startFieldId": "fuFvYccl9wCn_iwTVvdeV",
+      "id": "3_2Ad9XnbGIKwFGgZ0Rh6",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_annotationJob_revisionId_textRevision",
+      "startTableId": "HtjULLyWlLF2P2d8CYSRi",
+      "endTableId": "_uwWK4AjGPx8hAMpouM2z",
+      "fields": [
+        {
+          "startFieldId": "bPXFmHCupT0WMJAENYltw",
+          "endFieldId": "bVWsCI_tOM1KtpkiSJrM2"
+        }
+      ],
+      "endFieldId": "bVWsCI_tOM1KtpkiSJrM2",
+      "startFieldId": "bPXFmHCupT0WMJAENYltw",
+      "id": "NwssbYGKZekDcAw-vQvtG",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_annotationSnapshot_documentId_textDocument",
+      "startTableId": "e2C8Aw06m_xzYaEWnG7zM",
+      "endTableId": "CGDO9iO2HQm-fEVTUyiX1",
+      "fields": [
+        {
+          "startFieldId": "Rzfsi5mwM2mdy4fdbKrD2",
+          "endFieldId": "Q9k7mlNRRmeN36SnkSzcB"
+        }
+      ],
+      "endFieldId": "Q9k7mlNRRmeN36SnkSzcB",
+      "startFieldId": "Rzfsi5mwM2mdy4fdbKrD2",
+      "id": "x76ZzyClAZlXH9J3bsB0S",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_annotationSnapshot_revisionId_textRevision",
+      "startTableId": "e2C8Aw06m_xzYaEWnG7zM",
+      "endTableId": "_uwWK4AjGPx8hAMpouM2z",
+      "fields": [
+        {
+          "startFieldId": "zdmSOMj4WN_okr5osLyjl",
+          "endFieldId": "bVWsCI_tOM1KtpkiSJrM2"
+        }
+      ],
+      "endFieldId": "bVWsCI_tOM1KtpkiSJrM2",
+      "startFieldId": "zdmSOMj4WN_okr5osLyjl",
+      "id": "J3_He-YLtbL2Vmd1i6Q0y",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_annotationSnapshot_baseSnapshotId_annotationSnapshot",
+      "startTableId": "e2C8Aw06m_xzYaEWnG7zM",
+      "endTableId": "e2C8Aw06m_xzYaEWnG7zM",
+      "fields": [
+        {
+          "startFieldId": "tridTPccY5F6lKZ3Or9Kk",
+          "endFieldId": "nkwELPa8ju6jeVxHPS_gv"
+        }
+      ],
+      "endFieldId": "nkwELPa8ju6jeVxHPS_gv",
+      "startFieldId": "tridTPccY5F6lKZ3Or9Kk",
+      "id": "gyaYJRt41hUpmlGcYlk-N",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_annotationSnapshot_jobId_annotationJob",
+      "startTableId": "e2C8Aw06m_xzYaEWnG7zM",
+      "endTableId": "HtjULLyWlLF2P2d8CYSRi",
+      "fields": [
+        {
+          "startFieldId": "lYE3NdVwiFMIMNWHFYTsJ",
+          "endFieldId": "cY6vVMMFIIEEIeBGJmVHw"
+        }
+      ],
+      "endFieldId": "cY6vVMMFIIEEIeBGJmVHw",
+      "startFieldId": "lYE3NdVwiFMIMNWHFYTsJ",
+      "id": "R6aUbJd_Wz7HTkC2rN_0a",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_workspaceSession_userId_workspaceUser",
+      "startTableId": "uBTQ6rgRjAPanKxJ4FzH2",
+      "endTableId": "XHef0-DBWYCgjI2gJ0TJV",
+      "fields": [
+        {
+          "startFieldId": "ZqsPUU6Nk11KPMQ_qNbzO",
+          "endFieldId": "1o_9SPZpwqOgPOnIgHL0Y"
+        }
+      ],
+      "endFieldId": "1o_9SPZpwqOgPOnIgHL0Y",
+      "startFieldId": "ZqsPUU6Nk11KPMQ_qNbzO",
+      "id": "mbTLnGSWB_Ld5FTClfWnk",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_annotationAssignment_documentId_textDocument",
+      "startTableId": "6POo-szhd32riOy03nfMU",
+      "endTableId": "CGDO9iO2HQm-fEVTUyiX1",
+      "fields": [
+        {
+          "startFieldId": "OT-g0xk1P08YOEwWaFA2O",
+          "endFieldId": "Q9k7mlNRRmeN36SnkSzcB"
+        }
+      ],
+      "endFieldId": "Q9k7mlNRRmeN36SnkSzcB",
+      "startFieldId": "OT-g0xk1P08YOEwWaFA2O",
+      "id": "LoJqmVe-VfZztgo_pmep5",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "one_to_one"
+    },
+    {
+      "name": "fk_annotationAssignment_assigneeId_workspaceUser",
+      "startTableId": "6POo-szhd32riOy03nfMU",
+      "endTableId": "XHef0-DBWYCgjI2gJ0TJV",
+      "fields": [
+        {
+          "startFieldId": "BAPOiWyEvjknJShnmobKL",
+          "endFieldId": "1o_9SPZpwqOgPOnIgHL0Y"
+        }
+      ],
+      "endFieldId": "1o_9SPZpwqOgPOnIgHL0Y",
+      "startFieldId": "BAPOiWyEvjknJShnmobKL",
+      "id": "vEkVt_0d1y56TikoWnnIu",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_annotationAssignment_reviewerId_workspaceUser",
+      "startTableId": "6POo-szhd32riOy03nfMU",
+      "endTableId": "XHef0-DBWYCgjI2gJ0TJV",
+      "fields": [
+        {
+          "startFieldId": "3IUSpuv6dUZX6FpH1pWwp",
+          "endFieldId": "1o_9SPZpwqOgPOnIgHL0Y"
+        }
+      ],
+      "endFieldId": "1o_9SPZpwqOgPOnIgHL0Y",
+      "startFieldId": "3IUSpuv6dUZX6FpH1pWwp",
+      "id": "g1A9Yrbw-3KimUC_o3qmX",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_annotationAssignment_snapshotId_annotationSnapshot",
+      "startTableId": "6POo-szhd32riOy03nfMU",
+      "endTableId": "e2C8Aw06m_xzYaEWnG7zM",
+      "fields": [
+        {
+          "startFieldId": "7Asryab173UyrL-3qJTcf",
+          "endFieldId": "nkwELPa8ju6jeVxHPS_gv"
+        }
+      ],
+      "endFieldId": "nkwELPa8ju6jeVxHPS_gv",
+      "startFieldId": "7Asryab173UyrL-3qJTcf",
+      "id": "wiByPYw4xyROryAdGMfH3",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_assignmentEvent_assignmentId_annotationAssignment",
+      "startTableId": "-LalK_28CBWjBe_-7EEp9",
+      "endTableId": "6POo-szhd32riOy03nfMU",
+      "fields": [
+        {
+          "startFieldId": "qXlar-RWHE8SbNunCc-zt",
+          "endFieldId": "0SWmFF8g0yr1qSSOD5xbS"
+        }
+      ],
+      "endFieldId": "0SWmFF8g0yr1qSSOD5xbS",
+      "startFieldId": "qXlar-RWHE8SbNunCc-zt",
+      "id": "3B8bU610kFkNJa0PB_pbW",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_assignmentEvent_actorId_workspaceUser",
+      "startTableId": "-LalK_28CBWjBe_-7EEp9",
+      "endTableId": "XHef0-DBWYCgjI2gJ0TJV",
+      "fields": [
+        {
+          "startFieldId": "qiSc7DwZbfenHd824Y5hj",
+          "endFieldId": "1o_9SPZpwqOgPOnIgHL0Y"
+        }
+      ],
+      "endFieldId": "1o_9SPZpwqOgPOnIgHL0Y",
+      "startFieldId": "qiSc7DwZbfenHd824Y5hj",
+      "id": "-PegGlHjNd1IUA0d2aphf",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_snapshotMetrics_snapshotId_annotationSnapshot",
+      "startTableId": "Q_Hkcdr6-Y-A5WUGldZ_8",
+      "endTableId": "e2C8Aw06m_xzYaEWnG7zM",
+      "fields": [
+        {
+          "startFieldId": "MTwAYtprGwT6Qa9b_LNFw",
+          "endFieldId": "nkwELPa8ju6jeVxHPS_gv"
+        }
+      ],
+      "endFieldId": "nkwELPa8ju6jeVxHPS_gv",
+      "startFieldId": "MTwAYtprGwT6Qa9b_LNFw",
+      "id": "CFu2WhmY0OYJkJllvf76S",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_snapshotMetrics_documentId_textDocument",
+      "startTableId": "Q_Hkcdr6-Y-A5WUGldZ_8",
+      "endTableId": "CGDO9iO2HQm-fEVTUyiX1",
+      "fields": [
+        {
+          "startFieldId": "6_RJS7f0gQNgb_oyXRE3j",
+          "endFieldId": "Q9k7mlNRRmeN36SnkSzcB"
+        }
+      ],
+      "endFieldId": "Q9k7mlNRRmeN36SnkSzcB",
+      "startFieldId": "6_RJS7f0gQNgb_oyXRE3j",
+      "id": "SRzfiypkQtOaBzYd4Sy-v",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_snapshotLabelCount_snapshotId_annotationSnapshot",
+      "startTableId": "U9vFFp7YEQ_xxRX0c8STy",
+      "endTableId": "e2C8Aw06m_xzYaEWnG7zM",
+      "fields": [
+        {
+          "startFieldId": "_95hDEF6rF6l1HbdT26la",
+          "endFieldId": "nkwELPa8ju6jeVxHPS_gv"
+        }
+      ],
+      "endFieldId": "nkwELPa8ju6jeVxHPS_gv",
+      "startFieldId": "_95hDEF6rF6l1HbdT26la",
+      "id": "4K8v7n8v0rwR8QNloGTPi",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_snapshotLabelCount_documentId_textDocument",
+      "startTableId": "U9vFFp7YEQ_xxRX0c8STy",
+      "endTableId": "CGDO9iO2HQm-fEVTUyiX1",
+      "fields": [
+        {
+          "startFieldId": "ir5IOTyllr05uE2-TUrSq",
+          "endFieldId": "Q9k7mlNRRmeN36SnkSzcB"
+        }
+      ],
+      "endFieldId": "Q9k7mlNRRmeN36SnkSzcB",
+      "startFieldId": "ir5IOTyllr05uE2-TUrSq",
+      "id": "titWScyXeSiK5aFIzAsSx",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_snapshotKeywordCount_snapshotId_annotationSnapshot",
+      "startTableId": "dSLoqaZNLGjquONvR6r2K",
+      "endTableId": "e2C8Aw06m_xzYaEWnG7zM",
+      "fields": [
+        {
+          "startFieldId": "WN3ERti0Fa_WARzcuej5t",
+          "endFieldId": "nkwELPa8ju6jeVxHPS_gv"
+        }
+      ],
+      "endFieldId": "nkwELPa8ju6jeVxHPS_gv",
+      "startFieldId": "WN3ERti0Fa_WARzcuej5t",
+      "id": "VHOR0czy3jcfnpcy6cDyd",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_snapshotKeywordCount_documentId_textDocument",
+      "startTableId": "dSLoqaZNLGjquONvR6r2K",
+      "endTableId": "CGDO9iO2HQm-fEVTUyiX1",
+      "fields": [
+        {
+          "startFieldId": "60EYGsl0h3Db0jM19h8Gl",
+          "endFieldId": "Q9k7mlNRRmeN36SnkSzcB"
+        }
+      ],
+      "endFieldId": "Q9k7mlNRRmeN36SnkSzcB",
+      "startFieldId": "60EYGsl0h3Db0jM19h8Gl",
+      "id": "RgxB6toAtAI5u7XBS7a9v",
+      "updateConstraint": "No action",
+      "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    }
+  ],
+  "notes": [],
+  "subjectAreas": [],
+  "types": [],
+  "enums": [],
+  "views": []
+}

@@ -1391,6 +1391,10 @@ onUnmounted(() => {
 
 const updates = ref(null);
 function exploreUpdate(destination) {
+  if (["metrics", "erd"].includes(destination)) {
+    location.assign("/developer?view=" + destination);
+    return;
+  }
   if (destination === "appearance") {
     settingsTab.value = "appearance";
     openSettings();
