@@ -1,4 +1,5 @@
 <script setup>
+import ResearchRounds from './ResearchRounds.vue';
 import {computed, onMounted, onUnmounted, ref} from "vue";
 import {
   cellReason, cellValue, countText, hasReport, isTraining, latencyText, layerLabels,
@@ -133,9 +134,10 @@ const pretty=(x)=>typeof x==="string" && x.length ? (sourceLabel[x]||x) : "—";
         <div v-for="id in modeIds" :key="id"><dt>{{modeLabels[id]}}</dt><dd>{{pretty(report.modes[id].modelVersion)}} · 网络调用 {{countText(report.modes[id].networkCalls)}}<template v-if="report.modes[id].tokenUsage?.reportedCalls>0"> · 已报告输入 / 输出 token：{{countText(report.modes[id].tokenUsage.promptTokens)}} / {{countText(report.modes[id].tokenUsage.completionTokens)}}（{{countText(report.modes[id].tokenUsage.reportedCalls)}} 次调用）</template></dd></div></dl>
         <p>精确率 = 命中 /（命中 + 误报）；召回率 = 命中 /（命中 + 漏报）；F1 为二者的调和平均。无金标、未请求、未实测与实测零分分别呈现。</p></details>
     </template>
+    <ResearchRounds v-if="active==='audit'" />
     <section class="ar-panel ar-training">
       <header class="ar-panelhead"><div><span class="ar-index">03 / 训练迭代</span><h2>关键词候选重排</h2></div><span class="ar-tag">自监督代理任务</span></header>
-      <p class="ar-note">观察前半篇提取的候选词能否在后文复现，不等同于人工关键词标注准确率。</p>
+      <p class="ar-note">观察前 512 个码点中前半段提取的候选词能否在后文复现，不等同于人工关键词标注准确率。</p>
       <template v-if="training">
         <div class="ar-splits"><span v-for="[id,label] in [['train','训练'],['dev','验证'],['test','测试']]" :key="id">{{label}} <b>{{countText(training.splits?.[id])}}</b> 篇</span><span v-if="training.quarantinedDocuments!=null">跨集近重复隔离 <b>{{countText(training.quarantinedDocuments)}}</b> 篇</span></div>
         <div class="ar-tools"><label>观察指标 <select v-model="curve"><option v-for="(label,id) in curveLabels" :key="id" :value="id">{{label}}</option></select></label><span>{{training.epochs.length}} 个验证检查点 · 选定第 {{training.selectedEpoch}} 轮</span></div>
