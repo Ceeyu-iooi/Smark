@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "splitVersion": "smark-ds-v1",
+  "rows": 5102,
+  "occurrences": 15306,
+  "uniqueRawDocuments": 1607,
+  "uniqueDocuments": 1607,
+  "duplicateTripletRows": 6,
+  "repeatedWithinRow": 12,
+  "documentSplit": {
+    "train": 1079,
+    "dev": 252,
+    "test": 276
+  },
+  "withinSplitRows": {
+    "train": 1397,
+    "dev": 34,
+    "test": 34
+  },
+  "crossSplitRows": 3637,
+  "eligibleDocumentSplit": {
+    "train": 1075,
+    "dev": 251,
+    "test": 274
+  },
+  "quarantinedDocuments": 7,
+  "crossSplitTemplateGroups": 2,
+  "hasExplicitGoldColumns": false
+}

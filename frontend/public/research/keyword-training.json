@@ -1,0 +1,121 @@
+{
+  "schema": "smark.keyphrase-recurrence.v1",
+  "objective": "phrase_recurrence",
+  "humanGold": false,
+  "splits": {
+    "train": 1075,
+    "dev": 251,
+    "test": 274
+  },
+  "preQuarantineSplits": {
+    "train": 1079,
+    "dev": 252,
+    "test": 276
+  },
+  "quarantinedDocuments": 7,
+  "devBaseline": {
+    "documents": 251,
+    "eligibleDocuments": 251,
+    "precisionAt5": 0.666932,
+    "mrrAt10": 0.879017
+  },
+  "selectedEpoch": 48,
+  "epochs": [
+    {
+      "epoch": 1,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.095618,
+        "mrrAt10": 0.155103
+      }
+    },
+    {
+      "epoch": 2,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.101195,
+        "mrrAt10": 0.163173
+      }
+    },
+    {
+      "epoch": 4,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.360159,
+        "mrrAt10": 0.563155
+      }
+    },
+    {
+      "epoch": 8,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.776892,
+        "mrrAt10": 0.954183
+      }
+    },
+    {
+      "epoch": 12,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.790438,
+        "mrrAt10": 0.963811
+      }
+    },
+    {
+      "epoch": 20,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.771315,
+        "mrrAt10": 0.966799
+      }
+    },
+    {
+      "epoch": 32,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.785657,
+        "mrrAt10": 0.963612
+      }
+    },
+    {
+      "epoch": 48,
+      "dev": {
+        "documents": 251,
+        "eligibleDocuments": 251,
+        "precisionAt5": 0.795219,
+        "mrrAt10": 0.962948
+      }
+    }
+  ],
+  "test": {
+    "baseline": {
+      "documents": 274,
+      "eligibleDocuments": 274,
+      "precisionAt5": 0.643796,
+      "mrrAt10": 0.883246
+    },
+    "trained": {
+      "documents": 274,
+      "eligibleDocuments": 274,
+      "precisionAt5": 0.759124,
+      "mrrAt10": 0.956174
+    }
+  },
+  "paired95": {
+    "precisionAt5": [
+      0.086861,
+      0.144526
+    ],
+    "mrrAt10": [
+      0.046885,
+      0.100244
+    ]
+  }
+}
