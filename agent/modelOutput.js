@@ -10,9 +10,25 @@ export function indexValue(value) {
 
 /** Accept equivalent encodings of the *same* complete classification. No padding
  * or default labels. Text/evidence tuples still go through the original parser. */
-export function orderedLabels(task, payload, units) {
+export function orderedLabels(task, payload, units, modelOnly = false) {
   const value = payload[task];
   let labels = payload[task + "Labels"] ?? payload[task + "_labels"];
+  // Some pure-model replies use the ordinary layer key for indexed records.
+  // Only exact {index,label} pairs qualify, never a literal/evidence tuple.
+  // If both representations are present they must independently agree.
+  if (modelOnly && task === "semantic" && Array.isArray(value) &&
+      value.some(row => row && typeof row === "object" && !Array.isArray(row) && Object.hasOwn(row,"index"))) {
+    requireValue(!Array.isArray(payload.evidence) && value.every(row =>
+      row && typeof row === "object" && !Array.isArray(row) &&
+      Object.keys(row).length === 2 && Object.hasOwn(row,"index") && Object.hasOwn(row,"label")),
+      "invalidEvidenceReference");
+    const direct = orderedLabels(task, {semanticLabels:value}, units);
+    for (const key of ["semanticLabels","semantic_labels"]) if (Object.hasOwn(payload,key)) {
+      const other = orderedLabels(task, {semanticLabels:payload[key]}, units);
+      requireValue(other && direct.every((label,i)=>label===other[i]), "invalidEvidenceReference");
+    }
+    return direct;
+  }
   if (labels === undefined) {
     labels = value;
     if (Array.isArray(value) && !value.every(label => typeof label === "string")) {

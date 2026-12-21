@@ -198,6 +198,38 @@ export function orderedEvents(items) {
       || a.index - b.index);
 }
 
+const contextStop = /^[。！？!?\r\n]$/u;
+const contextCloser = /^[”’」』》）】"']$/u;
+const contextLimit = 160;
+
+/** A read-only excerpt, expanded only within nearby source sentence bounds.
+ * Position is authoritative; never search for a matching quote or derive one
+ * from the actors. The provenance of neighbouring words is not interpreted. */
+export function assertionSourceContext(chars, item) {
+  if (!Array.isArray(chars) || !Array.isArray(item?.spans) || item.spans.length !== 1 ||
+      typeof item.itemText !== "string" || !item.itemText.trim()) return null;
+  const {start, end} = item.spans[0] ?? {};
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end > chars.length ||
+      end <= start || end-start > contextLimit || chars.slice(start,end).join("") !== item.itemText) return null;
+  let left=start, right=end;
+  while (left > 0 && right-left < contextLimit && !contextStop.test(chars[left-1])) left--;
+  if (left > 0 && !contextStop.test(chars[left-1])) return null;
+  // A citation that already ends a sentence must not pull in the next one
+  // just because the start of its evidence was a shorter phrase.
+  let last=end-1;
+  while (last>=start && (contextCloser.test(chars[last]) || /^[ \t]$/u.test(chars[last]))) last--;
+  const ended=last>=start && contextStop.test(chars[last]);
+  if (!ended) {
+    while (right < chars.length && right-left < contextLimit && !contextStop.test(chars[right])) right++;
+    if (right < chars.length && !contextStop.test(chars[right])) return null;
+    if (right < chars.length && !/^[\r\n]$/u.test(chars[right]) && right-left < contextLimit) right++;
+  }
+  while (right < chars.length && right-left < contextLimit && contextCloser.test(chars[right])) right++;
+  const prefix=chars.slice(left,start).join(""), suffix=chars.slice(end,right).join("");
+  return /[\p{L}\p{N}]/u.test(prefix+suffix)
+    ? {prefix, quote:item.itemText, suffix} : null;
+}
+
 /** One neighbouring sentence on each side, sliced from original code points. */
 export function eventContext(text, item) {
   const chars = Array.isArray(text) ? text : Array.from(text || ""),

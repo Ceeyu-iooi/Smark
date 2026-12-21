@@ -1,4 +1,9 @@
+import { hanlpRows, hanlpStageUsable } from "./localEvidence.js";
 import { assertionLabel, assertionSignature, convertAssertions } from "./assertionEvidence.js";
+import { mergeLocalDateClocks } from "./localDateClock.js";
+import { assertionReviewRow, exactAssertionReview, compareAssertionReview, offsetAssertionReviewRow,
+  assertionReviewLimit, assertionReviewSource } from "./modelAssertionReview.js";
+import { excludeLocalTitleTimes } from "./localTitleTime.js";
 import { timeEvidence } from "./timeEvidence.js";
 import { moneyEvidence } from "./moneyEvidence.js";
 import { maskedPeople, organizationHints, reconcileEntities } from "./entityEvidence.js";
@@ -30,7 +35,7 @@ import { promptVersion } from "./prompts.js";
 import { chunkLimitFor } from "./cache-model.mjs";
 import { mapBounded, planChunks } from "./chunkPlan.js";
 import { expandEvidenceTuple, normalizeEventRoles, normalizePos, indexValue, groundEntities, orderedLabels, roleReference } from "./modelOutput.js";
-import { groundTokens, groundOrdered, sentenceEvidence, sourceSentences, semanticSource, preserveSemanticNumbers, placeBorrowRoles, clauseActors, datedEventRoles, scopedEventRoles } from "./grounding.js";
+import { groundTokens, groundOrdered, quotedPair, repeatedPairLayout, mixedMirrorLayout, sentenceEvidence, sourceSentences, semanticSource, preserveSemanticNumbers, placeBorrowRoles, clauseActors, datedEventRoles, scopedEventRoles } from "./grounding.js";
 
 import { isCaseRecord, reportedCondition, requestedRelief } from "./localRecord.js";
 import { speechEvidence } from "./speechEvidence.js";
@@ -51,6 +56,8 @@ function cacheVariants(config) {
 }
 
 export const adapterVersion = "2.16.2";
+const unreadableReplies = new Set(["invalidProviderResponse","invalidJson","emptyCompletion","incompleteCompletion"]);
+const unavailableReplies = new Set(["providerUnavailable","providerTimeout","providerHttpError","providerAuthentication","providerRateLimited"]);
 const graphemeSegmenter = new Intl.Segmenter("zh", { granularity: "grapheme" });
 
 const chunkDelimiters = new Map(Object.entries({
@@ -223,7 +230,7 @@ function caseClauses(text) {
   return Object.fromEntries(clauses.map((entry,i) => ["C" + i,entry]));
 }
 
-function candidate(task, payload, sentences, semanticSegments, legacySemantic = null, clauses = null) {
+function candidate(task, payload, sentences, semanticSegments, legacySemantic = null, clauses = null, modelOnly = false) {
   const value = payload[task];
   const evidence = (reference) => {
     if (typeof reference === "string") return reference;
@@ -248,14 +255,14 @@ function candidate(task, payload, sentences, semanticSegments, legacySemantic = 
   if (["intent", "sentiment", "semantic"].includes(task)) {
     let source = task === "semantic" ? semanticSegments : sentences, labels;
     try {
-      labels = orderedLabels(task, payload, source);
+      labels = orderedLabels(task, payload, source, modelOnly);
     } catch (error) {
       if (task !== "semantic" || !legacySemantic || error.code !== "incompleteSentenceLabels") throw error;
       const previous = legacySemantic();
       if (previous.length <= source.length) throw error;
       // Accept only a complete legacy unit set; the later numeric check
       // still requires the two sides of each old split to agree exactly.
-      labels = orderedLabels(task, payload, previous);
+      labels = orderedLabels(task, payload, previous, modelOnly);
       source = previous;
     }
     if (labels) return source.map((sentence, index) => ({ ...sentence, label: normalizeSentenceLabel(task, labels[index]) }));
@@ -293,6 +300,38 @@ function candidate(task, payload, sentences, semanticSegments, legacySemantic = 
       return { ...entry, ...sentences[sentenceIndex], sentenceIndex };
     });
   return value;
+}
+// Multiple spellings describe one semantic classification, not independent
+// votes. Compare after canonical label normalization and exact source grounding
+// so an ignored malformed/contradictory spelling cannot make a layer pass.
+function semanticCandidate(payload, text, sentences, view, clauses, modelOnly) {
+  const keys = ["semantic", "semanticLabels", "semantic_labels"].filter(k => Object.hasOwn(payload,k));
+  const parse = fields => candidate("semantic", fields, sentences, view.segments, view.numeric.length ? view.legacy : null, clauses, modelOnly);
+  if (keys.length < 2) return parse(payload);
+  let first, baseline, firstError;
+  for (const key of keys) {
+    const fields = { [key]: payload[key], evidence:payload.evidence };
+    let rows, meaning;
+    try {
+      rows = groundOrdered(parse(fields),text);
+      const items = convertItems("semantic",rows,text);
+      validateCoverage("semantic",items,text);
+      meaning = preserveSemanticNumbers(items,view.numeric,text).map(({label,spans}) => [label,spans]);
+    } catch (error) {
+      if (modelOnly) throw error;
+      firstError ??= error;
+      continue;
+    }
+    if (!first) { first=rows; baseline=meaning; }
+    else requireValue(isDeepStrictEqual(baseline,meaning),
+      modelOnly ? "invalidEvidenceReference" : "conflictingSemanticFields");
+  }
+  // In hybrid, if neither encoding is usable, preserve normal recovery (with
+  // its original failure reason). One valid and one broken encoding is not a
+  // trustworthy classification, and must not be replaced silently.
+  if (!first && firstError) throw firstError;
+  requireValue(!firstError, "conflictingSemanticFields");
+  return first;
 }
 // A keyword is ranked by the first occurrence in the model's list, and
 // the contract locates every EXACT source occurrence of its final spelling.
@@ -338,7 +377,7 @@ function uniqueEvidence(item, text) {
   return { ...item, occurrence };
 }
 
-function groundRelation(item, text, sentences, hints, matchCanonical = canonicalEntityMatcher(), judicial = false, scoped = false) {
+function groundRelation(item, text, sentences, hints, matchCanonical = canonicalEntityMatcher(), judicial = false, scoped = false, modelOnly = false) {
   const { sentenceIndex, ...original } = item;
   const clause = typeof sentenceIndex === "string" && /^C\d+$/u.test(sentenceIndex);
   if (clause) {
@@ -400,8 +439,11 @@ function groundRelation(item, text, sentences, hints, matchCanonical = canonical
     entry.object = resolveRole(entry.object);
   }
   if (clause) return entry;
-  if (sentenceIndex === undefined)
-    return placeActors(placeBorrowRoles(sentenceEvidence([uniqueEvidence(entry, text)], text)[0], text));
+  if (sentenceIndex === undefined) {
+    const selected = uniqueEvidence(entry, text);
+    const expanded = sentenceEvidence([selected], text)[0];
+    return quotedPair(selected, expanded, text, !modelOnly) || placeActors(placeBorrowRoles(expanded, text));
+  }
   const roles = entry.roles ? Object.values(entry.roles).flat() : [entry.subject, entry.object];
   const words = [...new Set(roles.filter(role => typeof role === "string" && role.trim()))];
   // An explicit cross-sentence role carries its own occurrences. For plain
@@ -428,18 +470,43 @@ function convertAutomatic(task, raw, text, tokens) {
   if (assertionTasks.has(task)) return convertAssertions(task, raw, text);
   return { items: convertItems(task, raw, text, tokens), raw };
 }
-/** Diagnose losing the complete layer without exposing its text, publishing a
- * partial result, or making each rejected row an unbounded extra work item. */
-function assertionDiagnostics(task, payload, text, sentences, hints, judicial, clauses) {
+function assertionReviewFromCitation(task,raw,item,text) {
+  if(assertionLabel(raw.label)!==item.label)return;
+  const hits=positions(text,raw.itemText);
+  const occurrence=raw.occurrence===undefined && hits.length===1?0:indexValue(raw.occurrence);
+  const start=Number.isSafeInteger(occurrence)?hits[occurrence]:undefined;
+  if(start===undefined)return;
+  const row=assertionReviewRow(task,item,{itemText:raw.itemText,start,end:start+Array.from(raw.itemText).length});
+  if(!row)return;
+  const sameRole=(original,role)=>{
+    if(Array.isArray(original))original=original.length===1?original[0]:null;
+    if(typeof original==="string")return original===role.itemText;
+    const refs=original?.occurrences ?? [original?.occurrence];
+    const index=Array.isArray(refs) && refs.length===1?indexValue(refs[0]):null;
+    return original?.itemText===role.itemText && Number.isSafeInteger(index) && positions(text,role.itemText)[index]===role.start;
+  };
+  if(sameRole(raw.roles?.subject??raw.subject,row.subject) &&
+    sameRole(raw.roles?.object??raw.object,row.object))return row;
+}
+
+/** Publish only diagnostic counts to execution. For pure-model failures a
+ * separate, bounded exact-evidence receipt is eligible for manual review. */
+function assertionDiagnostics(task, payload, text, sentences, hints, judicial, clauses, modelOnly) {
   const supplied=payload?.[task];
   if(!Array.isArray(supplied) || !supplied.length) return;
-  const good=new Set(), issues={};
+  const good=new Set(), issues={}, review=[];
+  const chars=modelOnly?Array.from(text):null;
   let rejected=0;
   for(const row of supplied.slice(0,assertionDiagnosticLimit)){
     try{
       const [raw]=candidate(task,{...payload,[task]:[row]},sentences,[],null,clauses);
-      const [item]=convertAutomatic(task,[groundRelation(raw,text,sentences,hints,undefined,judicial,Boolean(clauses && judicial))],text,[]).items;
-      good.add(assertionSignature(item));
+      const [item]=convertAutomatic(task,[groundRelation(raw,text,sentences,hints,undefined,judicial,Boolean(clauses && judicial),modelOnly)],text,[]).items;
+      const key=assertionSignature(item);
+      if(chars && review.length<assertionReviewLimit){
+        const draft=assertionReviewFromCitation(task,raw,item,text);
+        if(exactAssertionReview(draft,chars) && !review.some(row=>compareAssertionReview(draft,row)===0))review.push(draft);
+      }
+      good.add(key);
     }catch(error){
       const code=typeof error.code==="string" && /^[a-z][a-zA-Z0-9]{0,60}$/u.test(error.code)
         ? error.code : "invalidAnnotation";
@@ -448,7 +515,7 @@ function assertionDiagnostics(task, payload, text, sentences, hints, judicial, c
     }
   }
   if(!rejected && supplied.length<=assertionDiagnosticLimit) return;
-  return {verified:good.size,rejected,uninspected:Math.max(0,supplied.length-assertionDiagnosticLimit),issues};
+  return {verified:good.size,rejected,uninspected:Math.max(0,supplied.length-assertionDiagnosticLimit),issues,review};
 }
 /** 单段码点上限：仍是一整句时按句内逗号/分号软切，避免屏幕上出现超长段落。 */
 export const paragraphSoftLimit = 800;
@@ -669,6 +736,7 @@ export async function annotate(
   config,
   {
     previousResponse = null,
+    previousMode,
     onProgress = () => {},
     providerCall = generate,
     localNlp = null,
@@ -682,7 +750,15 @@ export async function annotate(
 ) {
   requireValue(["local", "hybrid", "model"].includes(mode), "invalidAnnotationMode");
   const { requestedTasks, effectiveTasks } = validateRequest(request);
-  if (previousResponse) validateResponse(request, previousResponse);
+  // The bridge supplies the route from the stored request that produced this
+  // receipt (which may precede an interruption). Never infer it from the
+  // receipt, or change the current route, tasks or consent to match history.
+  if (previousMode !== undefined) {
+    requireValue(previousResponse && ["local","hybrid","model"].includes(previousMode) &&
+      (previousResponse.execution?.mode === undefined || previousResponse.execution.mode === previousMode),
+      "incompatibleRetry");
+  }
+  if (previousResponse) validateResponse(previousMode === undefined ? request : {...request, mode:previousMode}, previousResponse);
   const layers = Object.fromEntries(
     taskTypes.map((task) => [
       task,
@@ -716,10 +792,11 @@ export async function annotate(
   const caseRecord = mode === "hybrid" && isCaseRecord(request.text);
   const align = mode !== "model" && structuredRecord(request.text);
   const separateClaims = mode==="model" && judgment && structuredRecord(request.text);
+  const javaEntityRows = hanlpRows(localNlp);
   let verifiedLocalNer;
-  function localEntityItems(evidence) {
+  function localEntityItems(evidence, completeLocal = false) {
     let items = localItems("ner",request.text,evidence);
-    if (align) items = reconcileEntities(request.text,items,[],[]);
+    if (align || completeLocal) items = reconcileEntities(request.text,items,[],[]);
     if (judgment) items = judgment("ner",items);
     return align ? recordEntities(request.text,items) : items;
   }
@@ -727,7 +804,7 @@ export async function annotate(
   // hint alone is not enough to rescue an unsupported model label.
   function recordProof() {
     if (mode !== "hybrid" || previousResponse?.entityReview ||
-        localNlp?.engine !== "hanlp-portable-1.8.6") return [];
+        !hanlpStageUsable(localNlp,"rows")) return [];
     if (!verifiedLocalNer) {
       try {
         verifiedLocalNer = localEntityItems(localNlp);
@@ -753,7 +830,7 @@ export async function annotate(
         // names with identical HanLP type and offsets qualify for repair.
         if (!align && (label!=="ORGANIZATION" ||
             !institutions.some(r=>r.start===base+start && r.end===base+end) ||
-            !localNlp.rows?.some(r=>r[0]===base+start && r[1]===base+end && r[2]===label))) return null;
+            !javaEntityRows?.some(r=>r[0]===base+start && r[1]===base+end && r[2]===label))) return null;
       }
       const itemText = Array.from(chunk.text).slice(start,end).join("");
       if (accepted.some(r=>r.spans[0].start<end && start<r.spans[0].end)) return null;
@@ -907,6 +984,12 @@ export async function annotate(
       for (const task of taskTypes.filter(usesMentions)) {
         if (Array.isArray(stored[task])) previous[task] = stored[task];
         delete stored[task];
+        if (assertionTasks.has(task)) {
+          const stamp = task+"HybridMirrorVersion";
+          if (stored[stamp] === 1) previous[stamp] = 1;
+          delete stored[stamp];
+          if (restored?.[stamp] === 1) stored[stamp] = 1;
+        }
         if (Array.isArray(restored?.[task])) stored[task] = restored[task];
       }
       if (restored?.nerPinned === 1) stored.nerPinned = 1;
@@ -926,6 +1009,18 @@ export async function annotate(
       for (const path of cachePaths) {
         const entry = await readEntry(path);
         if (!Array.isArray(entry[task])) continue;
+        // Pre-consensus normalized semantic rows no longer expose whether the
+        // original model payload contained a second conflicting classification.
+        if (task === "semantic" &&
+            (mode === "model" && entry.semanticConsensusVersion !== 1 ||
+             mode === "hybrid" && entry.hybridSemanticConsensusVersion !== 1)) continue;
+        if (mode === "model" && assertionTasks.has(task)) {
+          const version = entry[task+"QuoteVersion"];
+          if (version !== 2 && (entry[task].some(mixedMirrorLayout) ||
+              (version !== 1 && entry[task].some(repeatedPairLayout)))) continue;
+        }
+        if (mode === "hybrid" && assertionTasks.has(task) && entry[task+"HybridMirrorVersion"] !== 1 &&
+            entry[task].some(mixedMirrorLayout)) continue;
         if (usesMentions(task) && entry.mentionKey !== mentionKey) continue;
         if (task === "ner" && pinnedWords.size && entry.nerPinned !== 1 &&
             entry.ner.some(row => pinnedWords.has(row?.itemText))) continue;
@@ -962,6 +1057,10 @@ export async function annotate(
             }
           }
           stored[task] = raw;
+          if (mode === "model" && task === "semantic") stored.semanticConsensusVersion = 1;
+          if (mode === "hybrid" && task === "semantic") stored.hybridSemanticConsensusVersion = 1;
+          if (mode === "model" && assertionTasks.has(task)) stored[task+"QuoteVersion"] = 2;
+          if (mode === "hybrid" && assertionTasks.has(task)) stored[task+"HybridMirrorVersion"] = 1;
           if (task === "pos") stored.segmentation = entry.segmentation;
           break;
         } catch { /* Revalidate the next exact source variant before a remote call. */ }
@@ -980,6 +1079,7 @@ export async function annotate(
         );
     }
     let receivedPayload = false;
+    const initialConflicts = new Map();
     for (let attempted = missing, repair = false; attempted.length;) {
       const retainedTokens =
         previousTokens ?? valid.segmentation?.map((item) => item.itemText);
@@ -1104,7 +1204,9 @@ export async function annotate(
                   delete stored.ner;
                   continue;
                 }
-              } else raw = candidate(task, reply.payload, sentences, semanticSegments, semanticView?.numeric.length ? semanticView.legacy : null, clauses);
+              } else if (task === "semantic") {
+                raw = semanticCandidate(reply.payload,chunk.text,sentences,semanticView,clauses,mode === "model");
+              } else raw = candidate(task, reply.payload, sentences, semanticSegments, semanticView?.numeric.length ? semanticView.legacy : null, clauses, mode === "model");
               if (task === "keywords") raw = groundKeywords(raw, chunk.text, matchCanonical);
               if (["sentiment", "intent", "semantic"].includes(task))
                 raw = groundOrdered(raw, chunk.text);
@@ -1121,7 +1223,7 @@ export async function annotate(
                 raw = raw.flatMap(item => {
                   try {
                     const grounded = groundRelation(item, chunk.text, sentences, hints, matchCanonical,
-                      judgment, Boolean(clauses && judgment));
+                      judgment, Boolean(clauses && judgment),mode === "model");
                     if (separateClaims) convertAutomatic(task,[grounded],chunk.text,chunkTokens);
                     return [grounded];
                   } catch (error) {
@@ -1164,12 +1266,18 @@ export async function annotate(
                 if (intact !== items) { items = intact; validated = toRaw(task, items, chunk.text); }
               }
               valid[task] = items;
-              if (!locallyRepaired && !discarded && (!useCache || cacheable(task, items))) stored[task] = validated;
+              if (!locallyRepaired && !discarded && (!useCache || cacheable(task, items))) {
+                stored[task] = validated;
+                if (mode === "model" && task === "semantic") stored.semanticConsensusVersion = 1;
+                if (mode === "hybrid" && task === "semantic") stored.hybridSemanticConsensusVersion = 1;
+                if (mode === "model" && assertionTasks.has(task)) stored[task+"QuoteVersion"] = 2;
+                if (mode === "hybrid" && assertionTasks.has(task)) stored[task+"HybridMirrorVersion"] = 1;
+              }
               else delete stored[task];
             } catch (error) {
               failures[task] = error.code || "invalidAnnotation";
               if(assertionTasks.has(task)) {
-                const notes=assertionDiagnostics(task,reply.payload,chunk.text,sentences,hints,mode === "hybrid" && judgment,clauses);
+                const notes=assertionDiagnostics(task,reply.payload,chunk.text,sentences,hints,mode === "hybrid" && judgment,clauses,mode === "model");
                 if(notes) assertionChecks[task]=notes;
               }
               if (attempted.includes(task)) delete stored[task];
@@ -1196,6 +1304,13 @@ export async function annotate(
         }
       }
       if (repair) {
+        // A valid corrected reply may replace the original claim. A missing
+        // or broken retry must not erase its conflict and enable local rescue.
+        for (const [task,code] of initialConflicts) {
+          if (valid[task]?.length && !failures[task]) continue;
+          delete valid[task]; delete stored[task];
+          failures[task] = code;
+        }
         counters.repairedChunkLayers += attempted.filter(task => valid[task] && !failures[task]).length;
         break;
       }
@@ -1209,7 +1324,11 @@ export async function annotate(
       if (reply ? !small && failed.length === attempted.length : !small || !malformed) break;
       repairBudget--;
       counters.repairCalls++;
-      for (const task of failed) { delete failures[task]; delete assertionChecks[task]; }
+      for (const task of failed) {
+        if (mode === "hybrid" && ["conflictingQuoteRoles","conflictingSemanticFields"].includes(failures[task]))
+          initialConflicts.set(task,failures[task]);
+        delete failures[task]; delete assertionChecks[task];
+      }
       attempted = failed;
       repair = true;
     }
@@ -1237,22 +1356,25 @@ export async function annotate(
       completedChunks: counters.chunks,
       totalChunks,
     });
-    return { valid, failures, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks };
+    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks };
   }
   const conflicts = new Set();
   const scanFailures = new Set(), missingEntityRanges = [];
   const disputedRanges = { events: [], relations: [] };
   const localParts = [], entityIssues = {}, assertionIssues = {}, entityFailureCodes = new Set();
+  const readonlyAssertions = {};
   let rejectedEntities = 0, anchoredLabelRejects = 0, entityReview;
   const rejectedLabelSpans = new Set();
   for (const result of completed) {
     for (const task of remoteTasks) {
       if (result.failures[task] || !result.valid[task]) {
         const code = result.failures[task] || "missingLayer";
-        failures[task] ||= code;
-        // One earlier missing chunk must not hide a conflicting later one.
+        const explicitHybridConflict = mode === "hybrid" &&
+          ["conflictingQuoteRoles","conflictingSemanticFields"].includes(code);
+        // A missing earlier block must not obscure a later explicit conflict.
+        if (explicitHybridConflict || !failures[task]) failures[task] = code;
         if (code === "orderedSourceMismatch" || code === "conflictingSentenceAction" ||
-            (code === "ambiguousRole" && !judgment)) conflicts.add(task);
+            (code === "ambiguousRole" && !judgment) || explicitHybridConflict) conflicts.add(task);
         if (assertionTasks.has(task) && /^(?:negated|conditional|documentOnly)(?:Event|Relation)$/u.test(code))
           for (const start of result.starts) disputedRanges[task].push({start, end: start + result.length});
         if (task === "ner") {
@@ -1265,6 +1387,13 @@ export async function annotate(
           const copies=result.starts.length;
           const totals=(counters.assertionDiagnostics??={})[task]??={verified:0,rejected:0,uninspected:0};
           for(const key of ["verified","rejected","uninspected"]) totals[key]+=notes[key]*copies;
+          if (mode==="model" && request.mode==="model" && notes.rejected && notes.review.length) {
+            const rows=readonlyAssertions[task]??=[];
+            for(const start of result.starts) for(const row of notes.review) {
+              if(rows.length>=assertionReviewLimit) break;
+              rows.push(offsetAssertionReviewRow(row,start));
+            }
+          }
           const reasonCounts=assertionIssues[task]??={};
           for(const [code,count] of Object.entries(notes.issues))
             reasonCounts[code]=(Object.hasOwn(reasonCounts,code)?reasonCounts[code]:0)+count*copies;
@@ -1321,20 +1450,58 @@ export async function annotate(
   // Empty/omitted NER is weaker evidence than a provider outage. Require
   // matching Java offsets and the pure-local converter, not prompt hints alone.
   const anchoredLocalEntities = () => {
-    if (mode !== "hybrid" || localNlp?.engine !== "hanlp-portable-1.8.6" ||
-        !Array.isArray(localNlp.rows) || previousResponse?.entityReview ||
+    if (mode !== "hybrid" || !javaEntityRows || previousResponse?.entityReview ||
         rejectedEntities || parts.ner?.some(part => part.items.length)) return null;
-    const anchors = new Set(localNlp.rows.filter(Array.isArray).map(row => JSON.stringify(row)));
+    const anchors = new Set(javaEntityRows.filter(Array.isArray).map(row => JSON.stringify(row)));
     const items = localResult("ner")?.filter(item => item.spans.every(({start,end}) =>
       anchors.has(JSON.stringify([start,end,item.label]))));
     return items?.length ? items : null;
   };
+  // A stopped-but-undecodable or truncated completion is not a semantic
+  // disagreement. Use an independently grounded local layer ONLY if every
+  // chunk lacked a readable reply, including earlier attempted repairs. Never
+  // replace partial/cached evidence, refusals, or a saved review.
+  function recoverUnreadableNer() {
+    if (mode !== "hybrid" || previousResponse?.entityReview || rejectedEntities ||
+        !javaEntityRows ||
+        !completed.some(block => unreadableReplies.has(block.failures.ner)) ||
+        !completed.every(block => !block.receivedPayload && !block.valid.ner &&
+          (unreadableReplies.has(block.failures.ner) || unavailableReplies.has(block.failures.ner)))) return null;
+    try {
+      const local = localEntityItems(localNlp, true);
+      const anchors = new Set(javaEntityRows.map(row => JSON.stringify(row)));
+      return local.some(item => item.spans.some(({start,end}) =>
+        anchors.has(JSON.stringify([start,end,item.label])))) ? local : null;
+    } catch { return null; }
+  }
+  // A failed block can offer independently located local evidence for
+  // manual review. A verified span does not prove the failed block is complete.
+  function failedBlockEntityReview() {
+    if (mode !== "hybrid" || align || judgment || layers.ner.status !== "failed" ||
+        entityFailureCodes.has("providerRefusal") || !javaEntityRows || !completed.some(block => !block.failures.ner && block.valid.ner?.length === 0))
+      return undefined;
+    const ranges=completed.filter(block => !block.receivedPayload && !block.valid.ner &&
+      unreadableReplies.has(block.failures.ner))
+      .flatMap(block=>block.starts.map(start=>({start,end:start+block.length})));
+    if (!ranges.length) return undefined;
+    try {
+      const anchors = new Set(javaEntityRows.map(row => JSON.stringify(row)));
+      const accepted = localEntityItems(localNlp, true).filter(({label,spans}) => spans.length === 1 &&
+        spans.every(({start,end})=>anchors.has(JSON.stringify([start,end,label])) &&
+          ranges.some(range=>range.start<=start && end<=range.end)));
+      if (!accepted.length) return undefined;
+      const rows = toRaw("ner", accepted, request.text).map((row,index)=>({
+        ...row, start:accepted[index].spans[0].start, end:accepted[index].spans[0].end,
+      })).sort((a,b)=>a.start-b.start || a.end-b.end || (a.label<b.label ? -1 : Number(a.label>b.label))).slice(0,24);
+      return {source:"local-unreadable-block",rows};
+    } catch { return undefined; }
+  }
   // Recover only missing blocks. Do not replace valid model rows or
   // conceal a rejected span, ambiguous ID or unsupported label.
   function recoverMissingBlocks() {
     if (!align || rejectedEntities || !parts.ner?.some(p=>p.items.length) ||
-        !missingEntityRanges.length || !Array.isArray(localNlp?.rows)) return null;
-    const anchors=new Set(localNlp.rows.map(r=>JSON.stringify(r)));
+        !missingEntityRanges.length || !javaEntityRows) return null;
+    const anchors=new Set(javaEntityRows.map(r=>JSON.stringify(r)));
     const additions=[];
     for (const {start,end} of missingEntityRanges) {
       const rows=recordProof().filter(({spans:[s]})=>start<=s.start && s.end<=end);
@@ -1386,6 +1553,12 @@ export async function annotate(
       if (align && task === "ner") {
         const local = mode === "hybrid" && !fromLocal ? localResult("ner") : null;
         layerItems = recordEntities(request.text,layerItems,local ?? []);
+      }
+      // Apply after all local NLP, date and record reconciliation
+      // so a title candidate cannot be restored by another evidence path.
+      if (mode === "local" && task === "ner") {
+        layerItems = mergeLocalDateClocks(request.text,layerItems,localNlp);
+        layerItems = excludeLocalTitleTimes(request.text,layerItems);
       }
       if (align && task === "keywords") {
         const local = mode === "local" || fromLocal ? layerItems : localResult("keywords");
@@ -1490,7 +1663,7 @@ export async function annotate(
           items = reconcileEntities(request.text, items, evidence("relations"), evidence("events"));
           if (!items.length && parts.ner?.length) {
             const alternative = anchoredLocalEntities();
-            if (alternative) { items = alternative; fromLocal = true; }
+            if (alternative) { items = alternative; fromLocal = true; recoveryReason = "emptyLayer"; }
           }
         }
         // Only successful new layers, after chunk offsets are known. Retained
@@ -1503,8 +1676,7 @@ export async function annotate(
     } catch (error) {
       // A grounding disagreement or accepted model row is review material.
       // A total output-label rejection is a distinct, narrow fallback case.
-      const isUnavailable = code => ["providerUnavailable","providerTimeout","providerHttpError",
-        "providerAuthentication","providerRateLimited"].includes(code);
+      const isUnavailable = code => unavailableReplies.has(code);
       const unavailable = isUnavailable(error.code) && [...entityFailureCodes].every(isUnavailable);
       const allLabelsRejected = error.code === "invalidLabel" &&
         entityFailureCodes.size === 1 && entityFailureCodes.has("invalidLabel") &&
@@ -1517,10 +1689,10 @@ export async function annotate(
       // visible for review. Never relabel it as a positive transaction.
       const conflict = conflicts.has(task) || error.code === "unsupportedJudgmentAssertion";
       const restored = task === "ner" && !conflict && (missingNer || unavailable) && recoverMissingBlocks();
-      const alternative = conflict ? null : restored || (missingNer ? anchoredLocalEntities() :
+      const alternative = conflict ? null : restored || (task === "ner" && recoverUnreadableNer()) || (missingNer ? anchoredLocalEntities() :
         task === "ner" && (!(unavailable || allLabelsRejected) || parts.ner?.some(part => part.items.length > 0))
         ? null : localResult(task,layers.segmentation.result?.items,evidence,
-          task === "errors" && localNlp?.engine === "hanlp-portable-1.8.6" &&
+          task === "errors" && hanlpStageUsable(localNlp,"rows") &&
           scanFailures.size > 0 && [...scanFailures].every(code => isUnavailable(code) || code === "missingLayer") &&
           !parts.errors?.some(p => p.items.length)));
       const coversRejected = !allLabelsRejected || (() => {
@@ -1555,6 +1727,28 @@ export async function annotate(
         };
       }
     }
+    // Compare fresh, valid model output with independently grounded local
+    // mentions. Differences are advisory receipt metadata, never layer items.
+    if (task === "ner" && mode === "hybrid" && !fromLocal && !recoveryReason &&
+        !rejectedEntities && !entityFailureCodes.size &&
+        layers.ner.status === "success" && parts.ner?.some(part => part.items.length) &&
+        javaEntityRows) {
+      try {
+        const model = layers.ner.result.items.flatMap(row => row.spans);
+        const anchors = new Set(javaEntityRows.map(row => JSON.stringify(row)));
+        const local = excludeLocalTitleTimes(request.text, localEntityItems(localNlp, true));
+        const matches = new Map();
+        for (const {spans, label} of local) {
+          if (spans.length !== 1) continue;
+          const {start, end} = spans[0];
+          const key = JSON.stringify([start,end,label]);
+          if (end - start > 80 || !anchors.has(key) || model.some(s => s.start < end && start < s.end)) continue;
+          matches.set(key, {start,end,label});
+        }
+        const rows = [...matches.values()].sort((a,b) => a.start-b.start || a.end-b.end || a.label.localeCompare(b.label));
+        if (model.length && rows.length) counters.localNerComparison = {count:rows.length,rows:rows.slice(0,10)};
+      } catch { /* Diagnostics cannot affect a valid layer. */ }
+    }
     if (fromLocal) {
       (counters.localFallbackLayers ??= []).push(task);
       if (recoveryReason) (counters.localFallbackReasons ??= {})[task] =
@@ -1581,6 +1775,27 @@ export async function annotate(
       phase: "validating",
     });
   }
+  const priorReview = previousResponse?.entityReview;
+  if (mode === "hybrid" && previousResponse?.execution?.mode === mode && priorReview &&
+      layers.ner.status === "failed" && !entityReview && !entityFailureCodes.has("providerRefusal")) {
+    // validateResponse above re-grounded the old review against this exact
+    // revision and task set. Preserve only draft data; it must never enter a
+    // saved layer, override fresh evidence, or appear to come from this retry.
+    entityReview = {
+      rows: priorReview.rows.map(({itemText,label,occurrence})=>({itemText,label,occurrence})),
+      rejected: priorReview.rejected,
+      ...(priorReview.source === "local" && {source:"local"}),
+      retainedFromPreviousAttempt: true,
+    };
+  }
+  const blockReview = failedBlockEntityReview();
+  const reviewChars = Object.keys(readonlyAssertions).length ? Array.from(request.text) : [];
+  const reviewTasks = Object.fromEntries(Object.entries(readonlyAssertions).flatMap(([task,rows])=>{
+    if(layers[task].status!=="failed") return [];
+    const grounded=rows.filter(row=>exactAssertionReview(row,reviewChars)).sort(compareAssertionReview)
+      .filter((row,index,all)=>!index || compareAssertionReview(all[index-1],row)!==0);
+    return grounded.length?[[task,grounded]]:[];
+  }));
   const successful = effectiveTasks.filter(
     (task) => layers[task].status === "success",
   ).length;
@@ -1601,6 +1816,10 @@ export async function annotate(
           : "failed",
     layers,
     ...(entityReview && { entityReview }),
+    ...(blockReview && { failedBlockEntityReview: blockReview }),
+    ...(Object.keys(reviewTasks).length && { modelAssertionReview:{
+      source:assertionReviewSource,revisionId:request.revisionId,tasks:reviewTasks,
+    } }),
     execution: {
       ...counters,
       promptTokens: counters.usageKnown ? counters.promptTokens : null,

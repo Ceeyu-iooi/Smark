@@ -145,3 +145,33 @@ test("本地与远程标注请求身份隔离，本地提交不携带远程同�
     ["mode-1","local",false],["mode-2","hybrid",true],["mode-3","model",true],
   ]);
 });
+
+test("同一失败任务可从任意上次模式切到任一模式，模式或供应商变化需独立请求，且不提交任务列表", async () => {
+  const sent = [];
+  const submit = createAnnotationSubmitter(async (path,body) => {
+    sent.push({path,body});
+    return {id:body.requestId,documentId:"doc",revisionId:"rev",previousJobId:"failed-layers",
+      provider:body.provider,request:{mode:body.mode,autoRepair:body.autoRepair}};
+  },assert.fail,() => 'r'+(sent.length+1));
+  const common={documentId:"doc",revisionId:"rev",previousJobId:"failed-layers",tasks:["pos","ner"]};
+  const run=(mode,provider) => submit({...common,mode,provider,remoteConsent:mode!=="local"});
+  assert.deepEqual([await run("local","local"), await run("hybrid","vendor_a"),await run("model","vendor_a"),
+    await run("model","vendor_b"), await run("local","local")],["r1","r2","r3","r4","r1"]);
+  assert.deepEqual(sent.map(x=>[x.path,x.body.mode,x.body.provider,x.body.remoteConsent]),[
+    ["/jobs/failed-layers/retry","local","local",false],["/jobs/failed-layers/retry","hybrid","vendor_a",true],
+    ["/jobs/failed-layers/retry","model","vendor_a",true],["/jobs/failed-layers/retry","model","vendor_b",true]
+  ]);
+  for (const {body} of sent) for (const forbidden of ["tasks","text","revisionId","batchId"])
+    assert.equal(forbidden in body,false);
+});
+
+test("重试丢回包不得认领另一模式或供应商的任务，不自动补发", async () => {
+  const args={documentId:"doc",revisionId:"rev",previousJobId:"old",provider:"vendor_a",mode:"model",remoteConsent:true};
+  for (const change of [{ provider:"vendor_b" }, {request:{mode:"hybrid"}}, {request:{mode:"local"}}, {request:{}}]) {
+    let posts=0,reads=0;
+    const submit=createAnnotationSubmitter(async()=>{posts++;throw new Error("lost");},
+      async()=>{reads++;return {...args,id:"r1",request:{mode:"model"},...change};},()=>"r1");
+    await assert.rejects(submit(args),{code:"unconfirmedSubmission"});
+    assert.equal(posts,1);assert.equal(reads,1);
+  }
+});

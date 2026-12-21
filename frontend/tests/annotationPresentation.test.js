@@ -2,10 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { frequencyGroups } from "../src/annotationPresentation.js";
 import {
+  annotationRetryPlan,
   extractionLayerState,
   selectableAnnotationLayers,
   isExperimentalLocalLayer,
   resolveDisplayLayers,
+  draftEntityReview,
+  draftFailedBlockEntities,
+  reviewLocation,
   buildSegments,
   sourcePositions,
   visualBreaks,
@@ -227,4 +231,57 @@ test("only automatic local rule results show a rule source", () => {
   assert.doesNotMatch(extractionLayerState(scan, true, "success", "relations").description, /未检出/);
   layer.result.producerKind = "manual";
   assert.equal(extractionLayerState(layer, true, "success", "relations").description, "1 项");
+});
+
+
+test("retained entity review is available only for the active, writable exact revision", () => {
+  const doc = { id: "doc", currentRevisionId: "v", revision: { textBody: "🌿黎亚寄件。" } };
+  const review = { rows: [{itemText:"黎亚", label:"PERSON", occurrence:0}], retainedFromPreviousAttempt:true };
+  const job = { documentId:"doc", revisionId:"v", request:{text:doc.revision.textBody},
+    response:{layers:{ner:{status:"failed"}}, entityReview:review} };
+  const active={historical:false, canAnnotate:true};
+  assert.equal(draftEntityReview(doc,job,active),review);
+  assert.equal(draftEntityReview(doc,job,{...active,historical:true}),null);
+  assert.equal(draftEntityReview(doc,job,{...active,canAnnotate:false}),null);
+  assert.equal(draftEntityReview({...doc,archived:true},job,active),null);
+  assert.equal(draftEntityReview(doc,{...job,documentId:"other"},active),null);
+  assert.equal(draftEntityReview(doc,{...job,revisionId:"old"},active),null);
+  assert.equal(draftEntityReview(doc,{...job,request:{text:"黎亚寄件。"}},active),null);
+  assert.equal(draftEntityReview(doc,{...job,response:{...job.response,layers:{ner:{status:"success"}}}},active),null);
+});
+
+
+test("unreadable-block local suggestions are separate, exact review locations", () => {
+  const text="🌱林乔问路。\r\n林乔来到展厅。", options={historical:false,canAnnotate:true};
+  const doc={id:"doc",currentRevisionId:"v",revision:{textBody:text}};
+  const row={itemText:"林乔",label:"PERSON",occurrence:1,start:8,end:10};
+  const reply={execution:{mode:"hybrid"},layers:{ner:{status:"failed"}},
+    failedBlockEntityReview:{source:"local-unreadable-block",rows:[row]}};
+  const job={documentId:"doc",revisionId:"v",request:{text,mode:"hybrid"},response:reply};
+  assert.deepEqual(draftFailedBlockEntities(doc,job,options),[row]);
+  assert.equal(draftEntityReview(doc,job,options),null);
+  assert.deepEqual(reviewLocation(text,row),{start:8,end:10,text:"林乔"});
+  assert.equal(reviewLocation(text,{...row,start:1,end:3}),null);
+  assert.equal(reviewLocation(text,{...row,occurrence:7}),null);
+  assert.deepEqual(draftFailedBlockEntities(doc,{...job,revisionId:"old"},options),[]);
+  assert.deepEqual(draftFailedBlockEntities(doc,job,{...options,canAnnotate:false}),[]);
+  assert.deepEqual(draftFailedBlockEntities(doc,job,{...options,historical:true}),[]);
+  assert.deepEqual(draftFailedBlockEntities(doc,{...job,response:{...reply,execution:{mode:"model"}}},options),[]);
+});
+
+test("中断重试只按服务端核对的待处理层决定本地分段，拒绝无关或不完整的计划", () => {
+  const job={id:"child",documentId:"doc",revisionId:"rev",previousJobId:"parent",
+    state:"interrupted",request:{mode:"model",tasks:["ner","paragraphs"]},response:null};
+  const plan={jobId:"child",documentId:"doc",revisionId:"rev",hasReceipt:true,
+    retained:["ner"],pending:["paragraphs"]};
+  for (const mode of ["local","hybrid","model"]) {
+    const ui=annotationRetryPlan(job,[],{mode},plan);
+    assert.equal(ui.verified,true);assert.equal(ui.localOnly,true);
+    assert.match(ui.summary,/保留：命名实体。重试：原文分段/);
+  }
+  for (const changes of [{documentId:"other"},{revisionId:"older"},{hasReceipt:false},
+    {retained:[]},{retained:["ner","paragraphs"]},{pending:["paragraphs","semantic"]}])
+    assert.equal(annotationRetryPlan(job,[],{mode:"model"},{...plan,...changes}).verified,false);
+  const remote=annotationRetryPlan(job,[],{mode:"model"},{...plan,pending:["ner"],retained:["paragraphs"]});
+  assert.equal(remote.verified,true);assert.equal(remote.localOnly,false);
 });

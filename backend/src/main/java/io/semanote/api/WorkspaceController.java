@@ -10,6 +10,7 @@ import io.semanote.service.ModelLogService;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -125,6 +126,10 @@ public class WorkspaceController {
     @PostMapping("/jobs") public ResponseEntity<?> start(@RequestBody JsonNode body) { return ResponseEntity.accepted().body(jobs.start(body)); }
     @GetMapping("/jobs") public Object jobs(@RequestParam(defaultValue="") String ids) { return jobs.list(ids); }
     @GetMapping("/jobs/{id}") public Object job(@PathVariable String id) { return jobs.job(id); }
+    @GetMapping("/jobs/{id}/retry-plan")
+    public ResponseEntity<?> retryPlan(@PathVariable String id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(jobs.retryPlan(id));
+    }
     @PostMapping("/jobs/{id}/retry") public ResponseEntity<?> retry(@PathVariable String id, @RequestBody JsonNode body) { return ResponseEntity.accepted().body(jobs.retry(id, body)); }
     @PostMapping("/documents/{id}/snapshots") public Object saveSnapshot(@PathVariable String id, @RequestBody JsonNode body) { collaboration.requireWrite(id); return workspace.saveSnapshot(id, body); }
     @GetMapping("/documents/{id}/snapshots/{snapshotId}") public Object snapshot(@PathVariable String id, @PathVariable String snapshotId) { return workspace.snapshot(id, snapshotId); }

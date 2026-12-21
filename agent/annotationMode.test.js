@@ -94,3 +94,37 @@ test("local vocabulary does not modify 武汉族谱 or remove a longer place wit
   assert.equal(result.layers.pos.result.items[4].label,"NOUN");
   assert.deepEqual(result.layers.ner.result.items.map(x=>x.itemText),["武汉","石桥汉族乡"]);
 });
+
+test("linked retry routes 3x3: only failed layers run, successful receipts and attempts stay intact", async () => {
+  for (const from of ["local","hybrid","model"]) {
+    const request=req(["ner","paragraphs"],from);
+    const first=await annotate(request,from==="local"?null:config,{
+      mode:from,useCache:false,
+      providerCall:async()=>{throw Object.assign(new Error("synthetic fixture"),{code:"providerUnavailable"});},
+    });
+    validateResponse(request,first);
+    assert.equal(first.layers.ner.status,"failed");
+    assert.equal(first.layers.paragraphs.status,"success");
+    const frozen=structuredClone(first);
+    for (const to of ["local","hybrid","model"]) {
+      const nextRequest={...request,mode:to}, sent=[];
+      const next=await annotate(nextRequest,to==="local"?null:config,{
+        mode:to,previousResponse:first,useCache:false,localNlp:local,
+        providerCall:async(_config,_text,tasks,context)=>{
+          sent.push({tasks:[...tasks],mentions:context.mentions});
+          return {payload:{ner:[["李青","PERSON",0]]},log:{}};
+        },
+      });
+      validateResponse(nextRequest,next);
+      assert.equal(next.execution.mode,to);
+      assert.equal(next.layers.ner.status,"success");
+      assert.equal(next.layers.ner.result.items[0].itemText,"李青");
+      assert.deepEqual(next.layers.ner.attempts.slice(0,-1),first.layers.ner.attempts);
+      assert.deepEqual(next.layers.paragraphs,first.layers.paragraphs);
+      assert.deepEqual(first,frozen);
+      assert.deepEqual(sent.map(x=>x.tasks),to==="local"?[]:[["ner"]]);
+      if(to==="model") assert.equal(sent[0].mentions,undefined);
+      if(to==="hybrid") assert.equal(sent[0].mentions[0][0],"李青");
+    }
+  }
+});
