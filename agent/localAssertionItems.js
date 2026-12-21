@@ -1,3 +1,4 @@
+import { hanlpRows } from "./localEvidence.js";
 import { convertAssertions } from "./assertionEvidence.js";
 import { positions, requireValue } from "./contract.js";
 import { sourceSentences } from "./grounding.js";
@@ -161,8 +162,9 @@ export function localAssertionItems(task, text, nlp) {
   requireValue(records.length && records.length <= 128 &&
     records.every(record => length(record.itemText) <= 128), insufficient);
   const names = new Set();
-  if (nlp?.engine === "hanlp-portable-1.8.6" && Array.isArray(nlp.rows))
-    for (const row of nlp.rows.slice(0, 4096)) {
+  const javaRows = hanlpRows(nlp);
+  if (javaRows)
+    for (const row of javaRows.slice(0, 4096)) {
       if (!Array.isArray(row)) continue;
       const [a,b,tag] = row;
       if (Number.isSafeInteger(a) && Number.isSafeInteger(b) && b>a &&

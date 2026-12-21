@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { exactAssertionReview, compareAssertionReview, assertionReviewLimit,
+  assertionReviewSource } from "./modelAssertionReview.js";
 
 export const taskTypes = [
   "segmentation",
@@ -503,11 +505,47 @@ export function validateResponse(request, response) {
   }
   // Draft-only rows are outside layers so automatic snapshots cannot publish them.
   if (response.entityReview !== undefined) {
-    const { rows, rejected } = response.entityReview ?? {};
+    const { rows, rejected, retainedFromPreviousAttempt } = response.entityReview ?? {};
     requireValue(effectiveTasks.includes("ner") && response.layers.ner.status === "failed" &&
       Number.isSafeInteger(rejected) && rejected >= 0 && Array.isArray(rows) && rows.length &&
-      rows.every(row => Number.isSafeInteger(row?.occurrence)), "invalidReview");
+      rows.every(row => Number.isSafeInteger(row?.occurrence)) &&
+      (retainedFromPreviousAttempt === undefined || retainedFromPreviousAttempt === true), "invalidReview");
     convertItems("ner", rows, request.text);
+  }
+  if (response.failedBlockEntityReview !== undefined) {
+    const {source,rows}=response.failedBlockEntityReview ?? {};
+    requireValue((request.mode === undefined || request.mode === "hybrid") &&
+      response.execution?.mode === "hybrid" && source === "local-unreadable-block" &&
+      effectiveTasks.includes("ner") && response.layers.ner.status === "failed" &&
+      Array.isArray(rows) && rows.length > 0 && rows.length <= 24 &&
+      rows.every(row => typeof row?.itemText === "string" && typeof row.label === "string" &&
+        Number.isSafeInteger(row.occurrence) && Number.isSafeInteger(row.start) &&
+        Number.isSafeInteger(row.end) && Object.keys(row).length === 5), "invalidReview");
+    const grounded=convertItems("ner",rows,request.text);
+    requireValue(grounded.length === rows.length && grounded.every(({itemText,label,spans},index)=>{
+      const r=rows[index], prior=rows[index-1];
+      return itemText===r.itemText && label===r.label && spans.length===1 &&
+        spans[0].start===r.start && spans[0].end===r.end && (!prior || prior.start<r.start ||
+          (prior.start===r.start && (prior.end<r.end || (prior.end===r.end && prior.label<r.label))));
+    }), "invalidReview");
+  }
+  if (response.modelAssertionReview !== undefined) {
+    const review=response.modelAssertionReview;
+    requireValue(request.mode==="model" && response.execution?.mode==="model" &&
+      review && Object.keys(review).length===3 && review.source===assertionReviewSource &&
+      review.revisionId===request.revisionId && review.tasks && typeof review.tasks==="object" &&
+      !Array.isArray(review.tasks) && Object.keys(review.tasks).length>0, "invalidReview");
+    const chars=Array.from(request.text);
+    for(const [task,rows] of Object.entries(review.tasks)){
+      const counts=response.execution.assertionDiagnostics?.[task];
+      requireValue((task==="events" || task==="relations") && effectiveTasks.includes(task) &&
+        response.layers[task].status==="failed" && response.layers[task].result===null &&
+        Array.isArray(rows) && rows.length>0 && rows.length<=assertionReviewLimit &&
+        Number.isSafeInteger(counts?.rejected) && counts.rejected>0 &&
+        Number.isSafeInteger(counts?.verified) && counts.verified>=rows.length &&
+        rows.every((row,i)=>exactAssertionReview(row,chars) && (!i || compareAssertionReview(rows[i-1],row)<0)),
+        "invalidReview");
+    }
   }
   const count = effectiveTasks.filter(
     (task) => response.layers[task].status === "success",

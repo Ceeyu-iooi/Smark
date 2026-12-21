@@ -344,6 +344,83 @@ export function placeBorrowRoles(entry,text) {
     [key,(key==="object" && correctObject?[match.book]:ws).map(ref)]))};
 }
 
+const quoteAspectForms = (a,label,b) => ["", "了", "过"].map(aspect => a+label+aspect+b);
+const decorativePrefix = /^\p{Extended_Pictographic}\uFE0F?\s*/u;
+
+/** Only legacy rows with this ambiguous alternating or repeated layout could
+ * have lost a quoted clause. Unrelated model and local cache entries stay valid. */
+function activePairClauses(entry) {
+  const {roles, label, itemText} = entry ?? {};
+  if (roles && (Object.keys(roles).length !== 2 || roles.subject?.length !== 1 || roles.object?.length !== 1)) return;
+  const word = role => typeof role === "string" ? role : role?.itemText;
+  const from = word(roles ? roles.subject[0] : entry?.subject), to = word(roles ? roles.object[0] : entry?.object);
+  if (![from,to].every(x => typeof x === "string" && /^[\p{L}\p{N}·]+$/u.test(x)) ||
+      from === to || typeof label !== "string" || !/^[\p{Script=Han}]{2,12}$/u.test(label) || typeof itemText !== "string") return;
+  const parts = itemText.replace(/[。！？!?]$/u,"").split(/[，,；;]/u);
+  if (parts.length < 2) return;
+  return {parts:parts.map(part => part.replace(decorativePrefix,"")),
+    forward:quoteAspectForms(from,label,to), reverse:quoteAspectForms(to,label,from)};
+}
+
+export function repeatedPairLayout(entry) {
+  const pair = activePairClauses(entry);
+  return pair && pair.parts.every(p => pair.forward.includes(p) || pair.reverse.includes(p))
+    ? pair.forward : undefined;
+}
+
+// An old normalized row can conceal which literal clause the provider cited.
+// Only a sentence with BOTH mirrored whole-clause shapes and extra material
+// needs this additional cache check. This is not a general SVO parser.
+export function mixedMirrorLayout(entry) {
+  const pair = activePairClauses(entry);
+  return Boolean(pair && pair.parts.some(p => pair.forward.includes(p)) &&
+    pair.parts.some(p => pair.reverse.includes(p)) &&
+    pair.parts.some(p => !pair.forward.includes(p) && !pair.reverse.includes(p)));
+}
+
+/** A literal model quote can select one particular clause even though the stored
+ * evidence must cover its sentence. Anchor before widening, but only for complete
+ * active clauses; do not infer an actor from a substring, or resolve explicit
+ * or multi-valued roles on the model's behalf. */
+export function quotedPair(entry, expanded, text, mixedOnly = false) {
+  if (entry.itemText === expanded.itemText) return;
+  const {roles} = entry;
+  if (roles && (Object.keys(roles).length !== 2 || roles.subject?.length !== 1 || roles.object?.length !== 1)) return;
+  const from = roles ? roles.subject[0] : entry.subject, to = roles ? roles.object[0] : entry.object;
+  if (typeof from !== "string" || typeof to !== "string") return;
+  const forward = !mixedOnly && repeatedPairLayout(expanded);
+  const mixed = !forward && mixedMirrorLayout(expanded);
+  if (!forward && !mixed) return;
+  const start = positions(text, entry.itemText)[entry.occurrence];
+  const base = positions(text, expanded.itemText)[expanded.occurrence];
+  const decorative = entry.itemText.match(decorativePrefix)?.[0] ?? "";
+  const body = entry.itemText.slice(decorative.length).replace(/[，,；;。！？!?]$/u,"");
+  const lexicalStart = start + Array.from(decorative).length, size = Array.from(body).length;
+  const offset = lexicalStart - base, chars = Array.from(expanded.itemText);
+  // The original quote may include a leading decoration and/or its right
+  // delimiter. It must include exactly the lexical clause, not a predicate
+  // fragment that happens to lie beside a compatible actor somewhere else.
+  const left = chars.slice(0,offset).join("").split(/[，,；;]/u).at(-1);
+  const whole = Number.isSafeInteger(offset) && offset >= 0 &&
+    left.replace(decorativePrefix,"") === "" &&
+    (offset+size === chars.length || /[，,；;。！？!?]/u.test(chars[offset+size] ?? ""));
+  if (mixed) {
+    // The cited complete clause says B→A. Do not silently substitute A→B
+    // from another clause. Never use this check to create a positive claim.
+    requireValue(!whole || !quoteAspectForms(to, entry.label, from).includes(body) ||
+      quoteAspectForms(from, entry.label, to).includes(body), "conflictingQuoteRoles");
+    return;
+  }
+  requireValue(whole && forward.includes(body), "ambiguousRole");
+  const ref = (word, point) => {
+    const index = positions(text,word).indexOf(point);
+    requireValue(index >= 0, "invalidRoleOccurrence");
+    return {itemText:word,occurrences:[index]};
+  };
+  const subject = ref(from,lexicalStart), object = ref(to,lexicalStart+size-Array.from(to).length);
+  return roles ? {...expanded,roles:{subject:[subject],object:[object]}} : {...expanded,subject,object};
+}
+
 /** Contextual evidence is expanded to its original sentence, without synthesizing or changing any text. */
 export function sentenceEvidence(raw, text) {
   const chars = Array.from(text);

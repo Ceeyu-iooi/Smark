@@ -1,3 +1,4 @@
+import { hanlpRows } from "./localEvidence.js";
 import { moneyEvidence } from "./moneyEvidence.js";
 import { maskedPeople, residences, organizationHints } from "./entityEvidence.js";
 import { entityLabels, positions, requireValue } from "./contract.js";
@@ -8,14 +9,25 @@ export const usesMentions = task => ["ner", "relations", "events"].includes(task
 // Java returns only offsets. Derive every surface from this exact source;
 // never pass an unchecked external string to the provider.
 export function buildMentions(chunk, sentences, local) {
-  const hasHanlp = local?.engine === "hanlp-portable-1.8.6" && Array.isArray(local.rows);
+  return collectMentions(chunk, sentences, local, false);
+}
+
+// Prompt budgets bound remote input, not the number of accepted local spans.
+// The caller provides exactly one complete source sentence at its global offset.
+export function localSentenceMentions(text, start, local) {
+  return collectMentions({text, starts:[start]}, [], local, true);
+}
+
+function collectMentions(chunk, sentences, local, localSentence) {
+  const javaRows = hanlpRows(local);
+  const hasHanlp = !!javaRows;
   const uieRows = Array.isArray(local?.uie?.rows) ? local.uie.rows : [];
   const people=[...maskedPeople(chunk.text), ...residences(chunk.text)];
   const amounts = hasHanlp ? [] : moneyEvidence(chunk.text);
   if (!hasHanlp && !uieRows.length && !people.length && !amounts.length) return [];
   const chars = Array.from(chunk.text), base = chunk.starts[0], hints = hasHanlp ? organizationHints(chunk.text) : [];
   hints.push(...people, ...amounts.map(({start,end})=>({start,end,label:"MONEY"})));
-  for (const row of hasHanlp ? local.rows : []) {
+  for (const row of javaRows ?? []) {
     if (!Array.isArray(row)) continue;
     const [from, to, label] = row;
     if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || !entityLabels.includes(label) ||
@@ -49,36 +61,39 @@ export function buildMentions(chunk, sentences, local) {
     return { start, end: start + Array.from(s.itemText).length };
   });
   const result = [], seen = new Set();
+  const add = (start, end, label, source) => {
+    if (seen.has(start + ":" + end)) return;
+    const word = chars.slice(start, end).join("");
+    if (!word.trim()) return;
+    if (localSentence) result.push({word, label, start: base + start});
+    else {
+      const index = ranges.findIndex(r => r.start <= start && end <= r.end);
+      if (index < 0) return;
+      const nth = positions(sentences[index].itemText, word).indexOf(start - ranges[index].start);
+      if (nth < 0) return;
+      result.push({row:[word,label,index,nth], occurrence:positions(chunk.text,word).indexOf(start), ...(source ? {source} : {})});
+    }
+    seen.add(start + ":" + end);
+  };
+  const timeHints = hints.filter(h=>h.label==="TIME");
   for (const { start, end, label } of hints.sort((a,b) => a.start - b.start || b.end - a.end)) {
-    if (result.length >= 40) break;
-    const index = ranges.findIndex(r => r.start <= start && end <= r.end);
+    if (!localSentence && result.length >= 40) break;
     const word = chars.slice(start, end).join("");
     if (label === "ORGANIZATION" && /(?:移至|前往|走进|转到|到达|进入|迁至)/u.test(word)) continue;
-    if (hints.some(h => h.label === "TIME" && h.start <= start && h.end >= end &&
+    if (timeHints.some(h => h.start <= start && h.end >= end &&
       (h.start < start || h.end > end || label !== "TIME"))) continue;
-    if (index < 0 || !word.trim() || seen.has(start + ":" + end)) continue;
-    const nth = positions(sentences[index].itemText, word).indexOf(start - ranges[index].start);
-    if (nth < 0) continue;
-    seen.add(start + ":" + end);
-    result.push({ row: [word, label, index, nth], occurrence: positions(chunk.text, word).indexOf(start) });
+    add(start,end,label);
   }
   // Append after existing hints, preserving their identifiers and cache order.
   // Do not let an overlapping inferred span displace a deterministic candidate.
   for (const [from,to,label] of uieRows) {
-    if (result.length >= 40) break;
+    if (!localSentence && result.length >= 40) break;
     const start=from-base, end=to-base;
     if (!Number.isInteger(start) || !Number.isInteger(end) || start<0 || end>chars.length ||
         end<=start || !["TIME","MONEY","PERSON","LOCATION","ORGANIZATION"].includes(label)) continue;
-    if (seen.has(start+":"+end)) continue;
-    const word=chars.slice(start,end).join("");
-    const index=ranges.findIndex(r=>r.start<=start && end<=r.end);
-    if (index<0) continue;
-    const nth=positions(sentences[index].itemText,word).indexOf(start-ranges[index].start);
-    if (nth<0) continue;
     // Reject candidates entirely inside a more complete same-category span.
     if (hints.some(h=>h.label===label && h.start<=start && h.end>=end)) continue;
-    seen.add(start+":"+end);
-    result.push({row:[word,label,index,nth],occurrence:positions(chunk.text,word).indexOf(start),source:"uie"});
+    add(start,end,label,"uie");
   }
   return result;
 }
@@ -86,7 +101,7 @@ export function buildMentions(chunk, sentences, local) {
 // Chunk text and retained words may match while document-relative NLP
 // offsets differ. Compare only the usable, capped, chunk-local dictionaries.
 export function mentionGroups(chunk, sentences, local) {
-  if (chunk.starts.length === 1 || (!local?.rows?.length && !local?.uie?.rows?.length))
+  if (chunk.starts.length === 1 || (!hanlpRows(local)?.length && !local?.uie?.rows?.length))
     return [{ ...chunk, hints: buildMentions(chunk, sentences, local) }];
   const groups = new Map();
   for (const start of chunk.starts) {

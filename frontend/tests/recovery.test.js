@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { annotationRetryPlan, sameHistoryView, chooseCandidate, indexDocumentStatus, documentStatus, executionSummary } from "../src/annotationPresentation.js";
+import { annotationRetryPlan, makeRetryChoice, sameHistoryView, chooseCandidate, indexDocumentStatus, documentStatus, executionSummary } from "../src/annotationPresentation.js";
 import { createJobListPublisher } from "../src/api.js";
 import { rawFromLayers, sourceDraftChanged } from "../src/manualDraft.js";
 
@@ -55,6 +55,18 @@ test("only an explicitly opened failed NER job can be restored for manual review
   assert.equal(chooseCandidate(doc, [failed], "other"), null);
   assert.equal(chooseCandidate({ ...doc, currentRevisionId: "changed" }, [failed], failed.id), null);
   assert.equal(chooseCandidate({ ...doc, snapshot: { createdAt: job.createdAt } }, [failed], failed.id), null);
+});
+
+test("only the explicitly opened interruption can restore its retry controls after refresh", () => {
+  const interrupted = { ...job, state: "interrupted", previousJobId: "parent", response: null };
+  assert.equal(chooseCandidate(doc, [interrupted], interrupted.id), interrupted);
+  assert.equal(chooseCandidate(doc, [interrupted]), null);
+  assert.equal(chooseCandidate(doc, [interrupted], "other"), null);
+  for (const stale of [
+    { ...doc, id: "other" }, { ...doc, currentRevisionId: "changed" },
+    { ...doc, snapshot: { createdAt: job.createdAt } },
+    { ...doc, snapshot: { createdAt: "2026-12-10T10:00:00Z", jobId: interrupted.id } },
+  ]) assert.equal(chooseCandidate(stale, [interrupted], interrupted.id), null);
 });
 
 test("local suggestions are separate from accepted labels and input token reuse", () => {
@@ -177,4 +189,43 @@ test("list status preserves document, revision, newest job and saved snapshot pr
   const statuses = indexDocumentStatus(rows, jobs);
   assert.deepEqual([...statuses.values()], ["标注中", "候选待保存", "已保存", "待标注"]);
   assert.deepEqual([...statuses.values()], rows.map(row => documentStatus(row, jobs)));
+});
+
+test("失败层补跑按本次选择展示保留范围和外发对象，三种原模式均不继承授权", () => {
+  const providers=[{id:"a",name:"甲模型"},{id:"b",name:"乙模型"}];
+  const source={...job,request:{tasks:["keywords","events","relations"]},response:{layers:{
+    keywords:{status:"success"},events:{status:"failed"},relations:{status:"failed"}}}};
+  for(const originalMode of ["local","hybrid","model"]) {
+    const original={...source,provider:originalMode==="local"?"local":"a",
+      request:{...source.request,mode:originalMode,remoteConsent:true,autoRepair:true}};
+    const initial=makeRetryChoice(original,providers,"b");
+    assert.equal(initial.mode,originalMode);assert.equal(initial.provider,originalMode==="local"?"b":"a");
+    assert.equal(initial.remoteConsent,false);assert.equal(initial.autoRepair,false);
+    const snapshot=JSON.stringify(original);
+    for(const mode of ["local","hybrid","model"]) {
+      const plan=annotationRetryPlan(original,providers,{mode,provider:"b"});
+      assert.equal(plan.localOnly,mode==="local");
+      assert.match(plan.summary,/保留：关键词。重试：事件、关系。/);
+      assert.match(plan.destination,mode==="local"?/不调用远程模型/:/乙模型/);
+      assert.doesNotMatch(plan.destination,/甲模型/);
+    }
+    assert.equal(JSON.stringify(original),snapshot);
+  }
+  assert.deepEqual(makeRetryChoice({provider:"removed",request:{mode:"model"}},[],"gone"),
+    {mode:"model",provider:"",remoteConsent:false,autoRepair:false});
+  assert.match(annotationRetryPlan(source,[],{mode:"model",provider:""}).destination,/请先选择/);
+});
+
+test("失败的仅是分段时，任一补跑方式均不会要求外发", () => {
+  const original={...job,provider:"local",request:{mode:"local",tasks:["keywords","paragraphs"]},
+    response:{layers:{keywords:{status:"success"},paragraphs:{status:"failed"}}}};
+  for (const mode of ["local","hybrid","model"]) {
+    const plan=annotationRetryPlan(original,[],{mode,provider:""});
+    assert.equal(plan.localOnly,true);assert.match(plan.destination,/不调用远程模型/);
+  }
+});
+
+test("interrupted linked retry describes verified ancestry without claiming every original layer must rerun",()=>{
+  const plan=annotationRetryPlan({id:"child",previousJobId:"prior",state:"interrupted",request:{mode:"model",tasks:["pos","paragraphs"]},response:null});
+  assert.match(plan.summary,/保留最近可核实的成功层/);assert.match(plan.summary,/可能重复计费/);assert.doesNotMatch(plan.summary,/重新处理：/);
 });

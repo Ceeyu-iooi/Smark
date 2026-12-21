@@ -48,6 +48,7 @@ try {
     result = await annotate(envelope.request, config, {
       mode,
       previousResponse: envelope.previousResponse,
+      previousMode: envelope.previousMode,
       autoRepair: envelope.autoRepair === true,
       retryAutoRepair: envelope.retryAutoRepair === true && envelope.remoteConsent === true,
       localNlp: mode === "local" ? await enrichKeywordHints(envelope.request, enrichedNlp, envelope.previousResponse) : enrichedNlp,

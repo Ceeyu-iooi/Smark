@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { entityNames } from "../api.js";
 import {
-  relationshipGraph, orderedEvents, eventContext, directedRelationships, judgmentIndex, judgmentLink, judgmentSharedNames,
+  relationshipGraph, orderedEvents, eventContext, assertionSourceContext, directedRelationships, judgmentIndex, judgmentLink, judgmentSharedNames,
 } from "../graphPresentation.js";
 import { workspaceDiagram } from "../archifyWorkspace.js";
 
@@ -95,10 +95,10 @@ const relationModel = computed(() => {
         entries: [
           ...edge.records.map(item => ({
             title: item.subject.itemText + " → " + item.object.itemText + " · " + item.label,
-            text: item.itemText, task: "relations", itemId: item.itemId,
+            text: item.itemText, task: "relations", itemId: item.itemId, showContext: true,
           })),
           ...related.map(({ item }) => ({
-            title: "共同提及 · " + item.label, text: item.itemText, task: "events", itemId: item.itemId,
+            title: "共同提及 · " + item.label, text: item.itemText, task: "events", itemId: item.itemId, showContext: true,
           })),
         ],
       };
@@ -156,10 +156,17 @@ const rendered = computed(() => {
 const source = computed(() => rendered.value.source);
 const entries = computed(() => [...model.value.nodes, ...model.value.links]);
 const active = computed(() => entries.value.find(entry => entry.id === selection.value));
-// A related event can have a different source from the relation it mentions.
-const evidenceRows = computed(() => active.value?.entries?.map(entry => ({
-  ...entry, source: judgments.value[entry.task]?.byId.get(entry.itemId),
-})));
+// Scope is chosen only after the viewer opens an evidence card. Resolve
+// the very same result by task and ID, not from the names drawn in the graph.
+const assertionItems = computed(() => Object.fromEntries(["relations", "events"].map(task =>
+  [task, new Map(items(task).map(item => [item.itemId, item]))])));
+const evidenceRows = computed(() => active.value?.entries?.map(entry => {
+  const item = assertionItems.value[entry.task]?.get(entry.itemId);
+  return {
+    ...entry, source: judgments.value[entry.task]?.byId.get(entry.itemId),
+    sourceContext: entry.showContext ? assertionSourceContext(characters.value, item) : null,
+  };
+}));
 watch(() => props.layers, () => {
   closeEvidence();
   if (!model.value.nodes.length) tab.value = events.value.length ? "events" : "relations";
@@ -390,6 +397,11 @@ onUnmounted(() => {
           <ul v-if="entry.facts?.length" class="event-evidence-facts">
             <li v-for="fact in entry.facts" :key="fact.label"><strong>{{ fact.label }}</strong> {{ fact.text }}</li>
           </ul>
+          <details v-if="entry.sourceContext" class="assertion-source-context">
+            <summary>原文上下文</summary>
+            <p>{{ entry.sourceContext.prefix }}<mark>{{ entry.sourceContext.quote }}</mark>{{ entry.sourceContext.suffix }}</p>
+            <small>高亮为条目所引原文，其余文字供核对，不代表认定标注正确。</small>
+          </details>
           <details v-if="entry.context && entry.context !== entry.text"><summary>原文上下文</summary><p>{{ entry.context }}</p></details>
           <button v-if="entry.itemId" type="button" class="text-action" @click="locate(entry)">定位原文 ↗</button>
         </li>
@@ -399,6 +411,9 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.assertion-source-context p { white-space:pre-wrap; overflow-wrap:anywhere; }
+.assertion-source-context mark { color:inherit; background:var(--accent-soft); }
+
 .archify-workspace .panel-toolbar { gap: 8px; padding: 12px 16px; }
 .archify-workspace h3 { font-size: 18px; font-weight: 600; }
 .archify-workspace .graph-tabs {

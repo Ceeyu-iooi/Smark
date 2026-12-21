@@ -107,41 +107,93 @@ public class JobService {
         return enqueue(jobId, documentId, revisionId, provider, request, null, null);
     }
 
-    public synchronized Map<String, Object> retry(String previousId, JsonNode body) {
+    private record RetryContext(Map<String,Object> previous, JsonNode prior, RetryBaseline.Evidence baseline) {
+        JsonNode response() { return baseline == null ? null : baseline.response(); }
+    }
+
+    private RetryContext retryContext(String previousId) {
         Map<String, Object> previous = job(previousId);
         JsonNode prior = (JsonNode) previous.get("request");
-        String mode = annotationMode(prior);
-        if (body.has("mode") && !mode.equals(annotationMode(body)))
-            throw new ApiFailure(400, "retryModeMismatch", "重试必须沿用原标注方式。切换方式请创建新任务。");
-        ObjectNode retryRequest = retryRequest(prior, (JsonNode) previous.get("response"), body);
         if (collaboration != null) collaboration.requireWrite(previous.get("documentId").toString());
         if (!List.of("failed", "partialFailure", "interrupted").contains(previous.get("state"))) throw new ApiFailure(409, "notRetryable", "该任务无需重试，或仍在处理中。");
         Map<String, Object> document = workspace.document(previous.get("documentId").toString());
         if (!previous.get("revisionId").equals(document.get("currentRevisionId")) || Boolean.TRUE.equals(document.get("archived"))) throw new ApiFailure(409, "staleRevision", "旧修订任务保留历史，请为当前文本发起新标注。");
+        // Restrict every historical read to this exact document AND revision.
+        var baseline = RetryBaseline.resolve(previousId,previous,id -> {
+            var rows = repository.jdbc().queryForList(
+                "SELECT id,documentId,revisionId,previousJobId,state,requestJson,responseJson FROM annotationJob WHERE id=? AND documentId=? AND revisionId=?",
+                id,previous.get("documentId"),previous.get("revisionId"));
+            if (rows.size()!=1) return null;
+            var row = new LinkedHashMap<String,Object>(rows.getFirst());
+            row.put("request",repository.parse(row.remove("requestJson")));
+            row.put("response",repository.parse(row.remove("responseJson")));
+            return row;
+        });
+        return new RetryContext(previous, prior, baseline);
+    }
+
+    /** Read the same immutable ancestor evidence used at enqueue; return layer IDs only. */
+    public Map<String,Object> retryPlan(String previousId) {
+        var context = retryContext(previousId);
+        var pending = unfinishedTasks(context.prior().path("tasks"), context.response());
+        var retained = effectiveTasks(context.prior().path("tasks"));
+        retained.removeAll(pending);
+        return Map.of("jobId", previousId, "documentId", context.previous().get("documentId"),
+                "revisionId", context.previous().get("revisionId"),
+                "hasReceipt", context.baseline() != null, "pending", pending, "retained", retained);
+    }
+
+    public synchronized Map<String, Object> retry(String previousId, JsonNode body) {
+        var context = retryContext(previousId);
+        var previous = context.previous();
+        var baseline = context.baseline();
+        JsonNode previousResponse = context.response();
+        ObjectNode retryRequest = retryRequest(context.prior(), previousResponse, body);
+        String mode = annotationMode(retryRequest);
+        boolean remote = usesRemote(mode, retryRequest.path("tasks"), previousResponse);
+        String provider = retryProvider(mode, remote, previous.get("provider").toString(), body);
         String retryId = WorkspaceService.requiredText(body, "requestId");
         if (!retryId.matches("[A-Za-z0-9_-]{1,36}")) throw new ApiFailure(400, "invalidRequestId", "重试请求身份格式不正确。");
         List<Map<String, Object>> existing = repository.jdbc().queryForList("SELECT previousJobId FROM annotationJob WHERE id=?", retryId);
         if (!existing.isEmpty()) {
             if (!previousId.equals(existing.getFirst().get("previousJobId"))) throw new ApiFailure(409, "requestIdConflict", "重试身份已经用于其他任务。");
             var accepted = job(retryId);
-            if (((JsonNode) accepted.get("request")).path("autoRepair").asBoolean(false) != retryRequest.path("autoRepair").asBoolean())
-                throw new ApiFailure(409, "requestIdConflict", "同一重试身份不能更改补跑选项。");
+            requireSameRetry((JsonNode) accepted.get("request"), accepted.get("provider").toString(), retryRequest, provider);
             return accepted;
         }
-        return enqueue(retryId, previous.get("documentId").toString(), previous.get("revisionId").toString(), previous.get("provider").toString(), retryRequest, previousId, (JsonNode) previous.get("response"));
+        return enqueue(retryId, previous.get("documentId").toString(), previous.get("revisionId").toString(), provider, retryRequest, previousId, baseline);
     }
 
     // A retry needs its own explicit budget. Never copy an earlier approval.
     static ObjectNode retryRequest(JsonNode prior, JsonNode previousResponse, JsonNode body) {
-        String mode = annotationMode(prior);
+        // The linked request keeps its input and original agent requestId so that
+        // previousResponse validates. Only the route and this attempt's budget change.
+        String mode = annotationMode(body.has("mode") ? body : prior);
         boolean remote = usesRemote(mode, prior.path("tasks"), previousResponse);
         if (remote) requireConsent(body);
         if (body.has("autoRepair") && !body.path("autoRepair").isBoolean())
             throw new ApiFailure(400, "invalidAutoRepair", "自动补跑选项必须为布尔值。");
         ObjectNode copy = prior.deepCopy();
-        return copy.put("autoRepair", remote && body.path("autoRepair").asBoolean(false));
+        return copy.put("mode", mode).put("autoRepair", remote && body.path("autoRepair").asBoolean(false));
     }
 
+
+    static String retryProvider(String mode, boolean remote, String priorProvider, JsonNode body) {
+        if ("local".equals(mode)) return "local";
+        JsonNode value = body.path("provider");
+        String provider = value.isMissingNode() ? (remote ? priorProvider : "local") : value.textValue();
+        if (provider == null || !provider.matches("[a-z][a-z0-9_]{0,39}") || (remote && "local".equals(provider)))
+            throw new ApiFailure(400, "invalidProvider", "请选择本次补跑使用的模型供应商。");
+        // A paragraph-only retry needs no remote configuration. When remote is true,
+        // enqueue checks the selected provider's configured credentials before queuing.
+        return provider;
+    }
+
+    static void requireSameRetry(JsonNode accepted, String acceptedProvider, JsonNode candidate, String provider) {
+        if (!annotationMode(accepted).equals(annotationMode(candidate)) || !acceptedProvider.equals(provider)
+                || accepted.path("autoRepair").asBoolean(false) != candidate.path("autoRepair").asBoolean(false))
+            throw new ApiFailure(409, "requestIdConflict", "同一重试身份不能更改标注方式、供应商或补跑选项。");
+    }
 
     static String annotationMode(JsonNode body) {
         JsonNode value = body.path("mode");
@@ -156,20 +208,29 @@ public class JobService {
     }
 
     static boolean usesRemote(String mode, JsonNode tasks, JsonNode previousResponse) {
-        if ("local".equals(mode)) return false;
-        var requested = new java.util.HashSet<String>();
+        return !"local".equals(mode) && unfinishedTasks(tasks, previousResponse).stream().anyMatch(task -> !"paragraphs".equals(task));
+    }
+
+    private static java.util.Set<String> effectiveTasks(JsonNode tasks) {
+        var requested = new java.util.LinkedHashSet<String>();
         tasks.forEach(task -> requested.add(task.asText()));
         if (requested.contains("pos")) requested.add("segmentation");
-        requested.remove("paragraphs");
-        return requested.stream().anyMatch(task -> previousResponse == null ||
-                !"success".equals(previousResponse.path("layers").path(task).path("status").asText()));
+        return requested;
+    }
+
+    private static java.util.Set<String> unfinishedTasks(JsonNode tasks, JsonNode previousResponse) {
+        var requested = effectiveTasks(tasks);
+        if (previousResponse != null)
+            requested.removeIf(task -> "success".equals(previousResponse.path("layers").path(task).path("status").asText()));
+        return requested;
     }
 
     private static void requireConsent(JsonNode body) {
         if (!body.path("remoteConsent").isBoolean() || !body.path("remoteConsent").asBoolean()) throw new ApiFailure(400, "remoteConsentRequired", "自动标注会发送文本到所选模型；请先确认有权发送。");
     }
 
-    private Map<String, Object> enqueue(String id, String documentId, String revisionId, String provider, Object request, String previousId, JsonNode previousResponse) {
+    private Map<String, Object> enqueue(String id, String documentId, String revisionId, String provider, Object request, String previousId, RetryBaseline.Evidence baseline) {
+        JsonNode previousResponse = baseline == null ? null : baseline.response();
         if (executor.getQueue().remainingCapacity() == 0) throw new ApiFailure(503, "queueFull", "队列已满，请等待当前任务完成。");
         JsonNode requestNode = repository.parse(repository.json(request));
         JsonNode tasks = requestNode.path("tasks");
@@ -182,7 +243,10 @@ public class JobService {
         envelope.put("providerConfig", providerConfig);
         if (remote && requestNode.path("autoRepair").asBoolean(false))
             envelope.put(previousId == null ? "autoRepair" : "retryAutoRepair", true);
-        if (previousResponse != null && !previousResponse.isNull()) envelope.put("previousResponse", previousResponse);
+        if (baseline != null) {
+            envelope.put("previousResponse", baseline.response());
+            envelope.put("previousMode", baseline.mode());
+        }
         scheduled.incrementAndGet();
         try {
             executor.execute(() -> {

@@ -52,8 +52,10 @@ import {
   labelNames,
 } from "./api.js";
 import { createRequestId, createAnnotationSubmitter } from "./requestIdentity.js";
+import { createRetryRecovery } from "./retryRecovery.js";
 import {
   annotationRetryPlan,
+  makeRetryChoice,
   isLocalNoEvidence,
   localNoEvidenceReason,
   selectableAnnotationLayers,
@@ -61,7 +63,13 @@ import {
   sameHistoryView,
   resolveDisplayLayers,
   chooseCandidate,
+  draftEntityReview,
+  draftFailedBlockEntities,
+  draftModelAssertions,
+  reviewLocation,
   executionSummary,
+  hybridFallbackSummary,
+  hybridLocalEntityComparison,
   sourcePositions as positions,
   visualBreaks as paragraphBreaks,
 } from "./annotationPresentation.js";
@@ -210,12 +218,24 @@ const modelTargets = ref([]),
   annotationMode = ref("hybrid"),
   modelBusy = ref(false),
   retryTarget = ref(null);
-// A retry uses the original job's mode, even if the last new job was local.
-const dialogMode = computed(() => retryTarget.value
-  ? retryTarget.value.request?.mode ?? "hybrid" : annotationMode.value);
+const retryEvidence = shallowRef(null), retryPlanBusy = ref(false), retryPlanError = ref("");
+let retryPlanSequence = 0;
+// Retry choices belong only to this dialog, not the normal new-job preferences.
+const retryChoice = reactive(makeRetryChoice());
+const dialogMode = computed(() => retryTarget.value ? retryChoice.mode : annotationMode.value);
+const dialogProvider = computed({
+  get: () => retryTarget.value ? retryChoice.provider : provider.value,
+  set: value => {
+    if (!retryTarget.value) { provider.value = value; return; }
+    if (retryChoice.provider !== value) {
+      Object.assign(retryChoice, { provider: value, remoteConsent: false, autoRepair: false });
+      modelError.value = "";
+    }
+  },
+});
 const hybridOptions = reactive({ remoteConsent: true, autoRepair: true });
 const modelOptions = reactive({ remoteConsent: true, autoRepair: true });
-const dialogOptions = computed(() => dialogMode.value === "hybrid" ? hybridOptions : modelOptions);
+const dialogOptions = computed(() => retryTarget.value ? retryChoice : dialogMode.value === "hybrid" ? hybridOptions : modelOptions);
 const automaticLayers = Object.fromEntries(Object.entries(taskNames).filter(([id])=>id!=="segmentation"));
 const selectedTasks = ref(Object.keys(automaticLayers));
 const enabledLayerKeys = computed(() => selectableAnnotationLayers(Object.keys(automaticLayers), annotationMode.value));
@@ -223,8 +243,13 @@ const localOnly=computed(()=>retryTarget.value
   ? retryPlan.value?.localOnly
   : annotationMode.value === "local" || (selectedTasks.value.length===1 && selectedTasks.value[0]==="paragraphs"));
 function changeAnnotationMode(mode) {
-  annotationMode.value = mode;
   modelError.value = "";
+  if (retryTarget.value) {
+    if (retryChoice.mode !== mode)
+      Object.assign(retryChoice, { mode, remoteConsent: false, autoRepair: false });
+    return;
+  }
+  annotationMode.value = mode;
   if (mode === "local") selectedTasks.value = selectableAnnotationLayers(selectedTasks.value, mode);
 }
 const annotationModeLabels={local:"仅本地 NLP",hybrid:"本地 NLP + 第三方大模型",model:"仅第三方大模型"};
@@ -797,7 +822,26 @@ async function archiveDocument(document, archived) {
     actionError.value = message(error);
   } finally { archiveBusy.value = false; }
 }
+const submitRetry = createRetryRecovery(send, request, { viewer, storage: () => window.sessionStorage });
 let submitAnnotation;
+async function loadRetryPlan() {
+  const target = retryTarget.value;
+  if (!target) return;
+  const sequence = ++retryPlanSequence;
+  retryEvidence.value = null;
+  retryPlanError.value = "";
+  retryPlanBusy.value = true;
+  try {
+    const evidence = await request("/jobs/" + target.id + "/retry-plan", { cache:"no-store" });
+    if (sequence !== retryPlanSequence) return;
+    retryEvidence.value = evidence;
+    if (!retryPlan.value?.verified) throw new Error("补跑范围与本次文档或任务不符，请重新核对。");
+  } catch (error) {
+    if (sequence === retryPlanSequence) retryPlanError.value = message(error);
+  } finally {
+    if (sequence === retryPlanSequence) retryPlanBusy.value = false;
+  }
+}
 function showModel(targets, retryJob = null) {
   if(modelBusy.value) return;
   if (
@@ -817,13 +861,25 @@ function showModel(targets, retryJob = null) {
   submitAnnotation = createAnnotationSubmitter(send, request);
   modelTargets.value = targets;
   expandedTargets.value=false;
+  retryPlanSequence++;
+  retryEvidence.value = null;
+  retryPlanBusy.value = false;
+  retryPlanError.value = "";
   retryTarget.value = retryJob;
+  if (retryJob) {
+    Object.assign(retryChoice, makeRetryChoice(retryJob, modelPreferences.value.providers, provider.value));
+    void loadRetryPlan();
+  }
   modelError.value = "";
   modelDialog.value.showModal();
 }
 async function startModel() {
-  if (modelBusy.value) return;
+  if (modelBusy.value || (retryTarget.value && !retryPlan.value?.verified)) return;
   const mode = dialogMode.value;
+  if (!localOnly.value && !modelPreferences.value.providers.some(item => item.id === dialogProvider.value)) {
+    modelError.value = "请选择已配置的模型供应商。";
+    return;
+  }
   const remoteConsent = !localOnly.value && dialogOptions.value.remoteConsent;
   if (!localOnly.value && !remoteConsent) {
     modelError.value = "请先确认这些文本允许发送到所选模型。";
@@ -834,7 +890,8 @@ async function startModel() {
     return;
   }
   const tasks = [...new Set(selectedTasks.value.includes("pos") ? ["segmentation",...selectedTasks.value] : selectedTasks.value)];
-  const chosenProvider = retryTarget.value?.provider ?? (mode === "local" ? "local" : provider.value);
+  const chosenProvider = retryTarget.value && localOnly.value ? undefined
+    : mode === "local" ? "local" : dialogProvider.value;
   const repairRequested = remoteConsent && dialogOptions.value.autoRepair;
   modelBusy.value = true;
   modelDialog.value.close();
@@ -842,15 +899,20 @@ async function startModel() {
   modelError.value = "";
   const failures = [],
     submittedIds = [];
-  let unconfirmed = false;
+  let unconfirmed = false, recovered = null;
   try {
     for (const document of modelTargets.value) {
       try {
-        submittedIds.push(await submitAnnotation({
+        const input = {
           documentId: document.id, revisionId: document.currentRevisionId,
           tasks, provider: chosenProvider, previousJobId: retryTarget.value?.id,
           autoRepair: repairRequested, mode, remoteConsent,
-        }));
+        };
+        if (input.previousJobId) {
+          const outcome = await submitRetry(input);
+          submittedIds.push(outcome.id);
+          if (outcome.recovered) recovered = outcome;
+        } else submittedIds.push(await submitAnnotation(input));
       } catch (error) {
         if (error.code === "unconfirmedSubmission") unconfirmed = true;
         failures.push(`${document.title}：${message(error)}`);
@@ -859,6 +921,7 @@ async function startModel() {
     }
     await refresh();
     if (unconfirmed) {
+      if (retryTarget.value) { modelError.value = "未能确认上次补跑是否已受理。下次提交将先核对原编号，不会另建任务。"; return; }
       modelError.value = `已确认 ${submittedIds.length} 个任务。${failures.join("；")} 请先核对任务队列，或在本窗口保持相同选项再次提交，沿用原请求编号。`;
       return;
     }
@@ -868,6 +931,10 @@ async function startModel() {
     }
     if (submittedIds.length === 1 && page.value==="workspace" && current.value?.id===modelTargets.value[0]?.id && !editing.value && !sourceEditing.value) await openCandidate(submittedIds[0]);
 
+    if (recovered) {
+      notice.value = `已找回上次补跑（${annotationModeLabels[recovered.mode]}），没有新建任务。`;
+      return;
+    }
     notice.value = `已提交 ${submittedIds.length} 个任务；完成后请审阅并保存候选。${failures.length ? ` ${failures.length} 个未提交：${failures.join("；")}` : ""}`;
   } catch (error) {
     modelError.value = message(error);
@@ -877,13 +944,31 @@ async function startModel() {
     if(modelError.value && !modelDialog.value.open) modelDialog.value.showModal();
   }
 }
-const entityReview = computed(() => {
-  const job = candidate.value;
-  if (isHistorical.value || current.value?.archived || !canAnnotate.value ||
-      job?.response?.layers?.ner?.status !== "failed" ||
-      job.request?.text !== current.value?.revision.textBody) return null;
-  return job.response.entityReview?.rows?.length ? job.response.entityReview : null;
-});
+const entityReview = computed(() => draftEntityReview(current.value, candidate.value, {
+  historical: isHistorical.value,
+  canAnnotate: canAnnotate.value,
+}));
+const localBlockEntities = computed(() => draftFailedBlockEntities(current.value, candidate.value, {
+  historical: isHistorical.value,
+  canAnnotate: canAnnotate.value,
+}));
+const modelAssertionDrafts = computed(() => draftModelAssertions(current.value, candidate.value, {
+  historical: isHistorical.value,
+  canAnnotate: canAnnotate.value,
+}));
+async function locateBlockEntity(row) {
+  if (!localBlockEntities.value.includes(row) || editing.value || saving.value || processing.value) return;
+  const range=reviewLocation(displayText.value,row), job=candidate.value?.id;
+  if (!range) return;
+  beginEditing("ner", {preferSavedSnapshot:true});
+  if (!editing.value) return;
+  const session=editSession;
+  await nextTick();
+  if (!editing.value || editSession!==session || candidate.value?.id!==job ||
+      !localBlockEntities.value.includes(row)) return;
+  selectAnnotationRange(range);
+  notice.value = "已定位本地候选。请检查原文和类别，手动添加后才能保存。";
+}
 function importEntityReview() {
   const review = entityReview.value;
   if (!review || saving.value || processing.value) return;
@@ -900,7 +985,7 @@ function importEntityReview() {
 // Compare only at save time, not on every keystroke. An unpublished candidate
 // remains eligible for explicit review even when its items were not altered.
 let savedDraft = null;
-function beginEditing(task = "ner") {
+function beginEditing(task = "ner", {preferSavedSnapshot=false} = {}) {
   if (!canAnnotate.value) return;
   if (
     sourceEditing.value ||
@@ -920,8 +1005,9 @@ function beginEditing(task = "ner") {
   conflictPending.value = false;
   conflictReviewed.value = true;
   draftBaseSnapshotId.value = current.value.currentSnapshotId;
-  const draft = rawFromLayers(visibleLayers.value, displayText.value);
-  savedDraft = current.value.snapshot && (!candidate.value || candidate.value.id === current.value.snapshot.jobId)
+  const saved = current.value.snapshot;
+  const draft = rawFromLayers(preferSavedSnapshot && saved ? saved.layers : visibleLayers.value, displayText.value);
+  savedDraft = saved && (preferSavedSnapshot || !candidate.value || candidate.value.id === saved.jobId)
     ? draftSignature(draft) : null;
   draftLayers.value = draft;
   segmentationInput.value = (draftLayers.value.segmentation || [])
@@ -1478,6 +1564,8 @@ const completedLayers = computed(
     ).length,
 );
 const failureHints = {
+  conflictingSemanticFields: "模型返回了互不一致或无法核对的语义分类",
+  conflictingQuoteRoles: "引用分句与所报主体、客体的方向相反",
   ambiguousRole: "角色在原文中有多处，需明确位置",
   invalidOccurrence: "同一词面出现多次，位置无法确定",
   invalidItem: "返回的条目格式不符",
@@ -1505,13 +1593,16 @@ const failedLayers = computed(() => Object.entries(candidate.value?.response?.la
     return { task, reason: counts.join("，") || failureHints[layer.error?.code] || layer.error?.message || "校验失败" };
   }));
 const effectiveTasks = computed(() => effectiveAnnotationTasks(candidate.value));
-const retryPlan = computed(() => annotationRetryPlan(retryTarget.value, modelPreferences.value.providers));
+const retryPlan = computed(() => annotationRetryPlan(retryTarget.value, modelPreferences.value.providers, retryChoice, retryEvidence.value));
 const settledLayers = computed(
   () =>
     effectiveTasks.value.filter((task) =>
       ["success", "failed"].includes(visibleLayers.value[task]?.status),
     ).length,
 );
+const entityComparison = computed(() => canAnnotate.value && !processing.value
+  ? hybridLocalEntityComparison(current.value, candidate.value) : null);
+const fallbackNote = computed(() => hybridFallbackSummary(candidate.value));
 const executionNote = computed(() => {
   const job = candidate.value;
   if (!processing.value) return executionSummary(job?.response?.execution);
@@ -1952,15 +2043,50 @@ function discardChanges() {
               </div>
 
 
+              <p v-if="fallbackNote && !editing && !sourceEditing && !isHistorical" class="candidate-recovery mb-0">
+                本次改用本地标注：{{ fallbackNote }}。
+              </p>
+              <details v-if="entityComparison && !editing && !sourceEditing && !isHistorical"
+                       class="candidate-recovery layer-failures" :key="candidate.id">
+                <summary>核对命名实体：模型结果未覆盖 {{ entityComparison.count }} 处本地候选</summary>
+                <p class="caption">本地候选也可能有误。这里只供核对，不会添加到标注结果。</p>
+                <ul class="mb-0">
+                  <li v-for="row in entityComparison.rows" :key="[row.start,row.end,row.label].join(':')">
+                    {{ row.itemText }} · {{ entityNames[row.label] || row.label }} · 原文第 {{ row.start + 1 }}–{{ row.end }} 个字符
+                  </li>
+                </ul>
+                <p v-if="entityComparison.count > entityComparison.rows.length" class="caption mb-0">
+                  仅显示前 {{ entityComparison.rows.length }} 处。
+                </p>
+              </details>
               <section v-if="candidate && !editing && !sourceEditing && !processing && candidate.state!=='success'" class="candidate-recovery">
                 <p v-if="entityReview" class="caption mt-2 mb-0">
-                  <span v-if="entityReview.source === 'local'">
+                  <span v-if="entityReview.retainedFromPreviousAttempt">
+                    本次重试未得出新候选，保留重试前的 {{ entityReview.rows.length }} 条实体候选，仍需核对。
+                  </span>
+                  <span v-else-if="entityReview.source === 'local'">
                     模型返回的实体均未通过校验。本地有 {{ entityReview.rows.length }} 条候选，需逐条核对。
                   </span>
                   <span v-else>命名实体未标全，已定位 {{ entityReview.rows.length }} 条。<span
                     v-if="entityReview.rejected">另有 {{ entityReview.rejected }} 条未通过校验。</span></span>
                   <button type="button" class="text-action" @click="importEntityReview">带入草稿并补标</button>
                 </p>
+                <details v-if="localBlockEntities.length" class="layer-failures">
+                  <summary>未完成分块的本地候选（{{ localBlockEntities.length }} 条，待核对）</summary>
+                  <p class="caption">仅定位原文，未自动添加。无法确认该分块是否还有遗漏。</p>
+                  <div v-for="row in localBlockEntities" :key="[row.start,row.end,row.label].join(':')">
+                    <span>{{ row.itemText }} · {{ entityNames[row.label] || row.label }} · 第 {{ row.occurrence + 1 }} 处</span>
+                    <button type="button" class="text-action" @click="locateBlockEntity(row)">定位原文</button>
+                  </div>
+                </details>
+                <details v-if="modelAssertionDrafts.length" class="layer-failures">
+                  <summary>部分原文位置可核对（{{ modelAssertionDrafts.length }} 条）</summary>
+                  <p class="caption">标注层仍未通过。以下只供人工核对，未添加或保存，也不代表内容已经核实。</p>
+                  <div v-for="row in modelAssertionDrafts" :key="[row.task,row.start,row.end,row.label,row.subject.start,row.object.start].join(':')">
+                    <span>{{ taskNames[row.task] }} · {{ row.label }} · 原文第 {{ row.start+1 }}–{{ row.end }} 个字符</span>
+                    <p class="caption">{{ row.itemText }}（主体：{{ row.subject.itemText }}；客体：{{ row.object.itemText }}）</p>
+                  </div>
+                </details>
                 <p v-if="candidate.errorMessage" class="inline-error">
                   {{ candidate.errorMessage }}
                 </p>
@@ -2259,7 +2385,7 @@ function discardChanges() {
                     </header>
                     <button v-if="editing && activeLayer === 'ner' && entityReview && !draftLayers.ner && !selection"
                       type="button" class="text-action" @click="importEntityReview">
-                      带入 {{ entityReview.rows.length }} 条{{ entityReview.source === 'local' ? '本地候选（待核对）' : '已定位实体' }}
+                      带入 {{ entityReview.rows.length }} 条{{ entityReview.retainedFromPreviousAttempt ? '上次候选（待核对）' : entityReview.source === 'local' ? '本地候选（待核对）' : '已定位实体' }}
                     </button>
                     <button v-if="editing && activeLayer === 'ner' && !draftLayers.ner && !selection"
                       type="button" class="text-action" @click="remember('ner'); draftLayers.ner = []">
@@ -2643,15 +2769,19 @@ function discardChanges() {
             <div class="selected-list" :class="{unfold:expandedTargets}"><div>
               <div class="job-line" v-for="item in modelTargets" :key="item.id"><i class="sheet-icon"/>{{item.title}}</div>
             </div></div>
-            <small v-if="retryPlan">{{retryPlan.summary}}</small>
+            <small v-if="retryPlan?.verified">{{retryPlan.summary}}</small>
+            <small v-else-if="retryPlanBusy" role="status">正在核对可保留图层与补跑范围…</small>
+            <p v-else-if="retryPlanError" class="inline-error" role="alert">{{ retryPlanError }}
+              <button type="button" class="text-action" @click="loadRetryPlan">重新核对</button>
+            </p>
           </div>
-          <fieldset v-if="!retryTarget" :disabled="modelBusy" class="annotation-dialog-field">
-            <legend>标注方式</legend>
-            <select :value="annotationMode" class="form-select" aria-label="标注方式" @change="changeAnnotationMode($event.target.value)">
+          <fieldset :disabled="modelBusy" class="annotation-dialog-field">
+            <legend>{{ retryTarget ? "本次补跑方式" : "标注方式" }}</legend>
+            <select :value="dialogMode" class="form-select" :aria-label="retryTarget ? '本次补跑方式' : '标注方式'" @change="changeAnnotationMode($event.target.value)">
               <option v-for="(label, key) in annotationModeLabels" :key="key" :value="key">{{ label }}</option>
             </select>
           </fieldset>
-          <p v-else class="caption">沿用原标注方式：{{ annotationModeLabels[retryTarget.request?.mode || "hybrid"] }}</p>
+          <p v-if="retryTarget" class="caption">上次使用「{{ annotationModeLabels[retryTarget.request?.mode || "hybrid"] }}」。本次选择不影响下次新建标注。</p>
           <fieldset v-if="!retryTarget" :disabled="modelBusy" class="annotation-dialog-field">
             <legend class="visually-hidden">标注图层</legend>
             <div class="task-presets"><strong>标注图层 · {{selectedTasks.length}}</strong>
@@ -2676,15 +2806,15 @@ function discardChanges() {
             </div>
             <p v-if="annotationMode === 'local'" class="caption">词性会同时返回分词。自动标注结果可在保存前核对和修改。</p>
           </fieldset>
-          <fieldset v-if="!retryTarget && !localOnly" :disabled="modelBusy" class="annotation-dialog-field">
+          <fieldset v-if="(!retryTarget || retryPlan?.verified) && !localOnly" :disabled="modelBusy" class="annotation-dialog-field">
             <legend>模型供应商</legend>
             <p v-if="!modelPreferences.providers.length" class="muted">
               请先在设置中配置模型供应商。
             </p>
-            <ModelPicker v-model="provider" :providers="modelPreferences.providers" @configure="modelDialog.close();settingsTab='model';openSettings()"/>
+            <ModelPicker v-model="dialogProvider" :providers="modelPreferences.providers" @configure="modelDialog.close();settingsTab='model';openSettings()"/>
           </fieldset>
-          <p v-if="localOnly" class="caption">仅在服务端本地处理，原文不会发送到第三方模型。</p>
-          <div v-else class="consent-panel">
+          <p v-if="(!retryTarget || retryPlan?.verified) && localOnly" class="caption">仅在服务端本地处理，原文不会发送到第三方模型。</p>
+          <div v-else-if="!retryTarget || retryPlan?.verified" class="consent-panel">
             <strong v-if="retryPlan?.destination">{{ retryPlan.destination }}</strong
             ><label class="checkbox-label caption"
               ><input
@@ -2713,7 +2843,7 @@ function discardChanges() {
           ><button
             class="btn btn-primary"
             :disabled="
-              modelBusy || (!localOnly && !retryTarget && !modelPreferences.providers.length)
+              modelBusy || (retryTarget && !retryPlan?.verified) || (!localOnly && !modelPreferences.providers.length)
             "
           >
             {{

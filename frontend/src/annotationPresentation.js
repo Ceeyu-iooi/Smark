@@ -20,6 +20,73 @@ const localReasons = new Map([
 export const localNoEvidenceReason = task => localReasons.get(task) ?? localNoEvidenceMessage;
 export const isLocalNoEvidence = layer => layer?.status === "failed" && layer.error?.code === "localNoEvidence";
 
+const fallbackReasonNames = new Map([
+  ["providerAuthentication", "供应商认证未通过"],
+  ["providerUnavailable", "模型服务不可用"],
+  ["providerTimeout", "模型服务超时"],
+  ["providerHttpError", "模型服务请求失败"],
+  ["providerRateLimited", "模型服务限流"],
+  ["providerRefusal", "模型拒绝返回标注"],
+  ["emptyCompletion", "模型返回空内容"],
+  ["invalidJson", "模型返回的 JSON 无法解析"],
+  ["invalidProviderResponse", "模型服务响应格式不符"],
+  ["incompleteCompletion", "模型未完整生成"],
+  ["missingLayer", "模型未返回该层"],
+  ["emptyLayer", "模型该层未给出标注"],
+  ["invalidLabel", "模型返回了不支持的标签"],
+  ["invalidAnnotation", "模型结果未通过校验"],
+]);
+
+/** Only a completed local layer with an explicit recovery reason is a fallback.
+ * A local-first layer can appear in localFallbackLayers without a model fault. */
+export function hybridFallbackSummary(job) {
+  const run = job?.response?.execution;
+  if (run?.mode !== "hybrid" || (job.request?.mode ?? "hybrid") !== "hybrid" ||
+      !["success", "partialFailure"].includes(job.state) || !Array.isArray(run.localFallbackLayers)) return "";
+  const reasons = run.localFallbackReasons;
+  if (!reasons || typeof reasons !== "object" || Array.isArray(reasons)) return "";
+  const groups = new Map();
+  for (const [task, name] of Object.entries(taskNames)) {
+    const layer = job.response.layers?.[task];
+    if (!run.localFallbackLayers.includes(task) || layer?.status !== "success" ||
+        !Object.hasOwn(reasons, task) || typeof reasons[task] !== "string" || !reasons[task].trim()) continue;
+    const reason = fallbackReasonNames.get(reasons[task]) ?? "其他原因";
+    if (!groups.has(reason)) groups.set(reason, []);
+    groups.get(reason).push(name);
+  }
+  return [...groups].map(([reason, names]) => names.join("、") + "（" + reason + "）").join("；");
+}
+
+/** The receipt contains only source coordinates. Re-ground them against the
+ * current revision before displaying an advisory; never import them. */
+export function hybridLocalEntityComparison(document, job) {
+  const run = job?.response?.execution;
+  const layer = job?.response?.layers?.ner;
+  const candidate = run?.localNerComparison;
+  const revisionId = document?.currentRevisionId;
+  if (!revisionId || job?.documentId !== document.id || job.revisionId !== revisionId ||
+      job.response?.revisionId !== revisionId || layer?.result?.revisionId !== revisionId ||
+      (job.request?.mode ?? "hybrid") !== "hybrid" || run?.mode !== "hybrid" ||
+      !["success","partialFailure"].includes(job.state) || layer.status !== "success" ||
+      run.localFallbackLayers?.includes("ner") ||
+      !Array.isArray(candidate?.rows) || !candidate.rows.length ||
+      candidate.rows.length > 10 || !Number.isSafeInteger(candidate.count) ||
+      candidate.count < candidate.rows.length || typeof document.revision?.textBody !== "string") return null;
+  const chars = Array.from(document.revision.textBody);
+  if (job.response.textLength !== chars.length) return null;
+  const used = new Set(), rows = [];
+  const existing = (layer.result.items ?? []).flatMap(item => item.spans ?? []);
+  for (const {start, end, label} of candidate.rows.filter(row => row && typeof row === "object")) {
+    const key = JSON.stringify([start,end,label]);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start ||
+        end > chars.length || end-start > 80 || !["PERSON","LOCATION","ORGANIZATION","TIME","MONEY"].includes(label) ||
+        used.has(key) || existing.some(span => span.start < end && start < span.end)) return null;
+    used.add(key);
+    rows.push({start,end,label,itemText:chars.slice(start,end).join("")});
+  }
+  return rows.length === candidate.rows.length ? {rows,count:candidate.count} : null;
+}
+
 /** Local reuse counts chunk/layer pairs. Provider caching counts only input tokens. */
 export function executionSummary(run) {
   if (!run) return "";
@@ -62,31 +129,55 @@ export function effectiveAnnotationTasks(job) {
   return [...new Set([...tasks, ...(tasks.includes("pos") ? ["segmentation"] : [])])];
 }
 
-/** A retry keeps completed layers and uses the original provider's current configuration. */
-export function annotationRetryPlan(job, providers = []) {
+/** Choose a one-off route. Never inherit consent, paid repairs, or another dialog's mode. */
+export function makeRetryChoice(job, providers = [], preferredProvider) {
+  const available = id => providers.some(item => item.id === id && id !== "local");
+  return {
+    mode: job?.request?.mode ?? "hybrid",
+    provider: [job?.provider, preferredProvider, ...providers.map(item => item.id)].find(available) ?? "",
+    remoteConsent: false, autoRepair: false,
+  };
+}
+
+/** The current route affects disclosure, never the list of retained/failed layers. */
+export function annotationRetryPlan(job, providers = [], choice = {}, verified = null) {
   if (!job) return null;
   const tasks = effectiveAnnotationTasks(job);
   const status = task => job.response?.layers?.[task]?.status;
   const complete = tasks.length && tasks.every(task => ["success", "failed"].includes(status(task)));
-  const retained = complete ? tasks.filter(task => status(task) === "success") : [];
-  const pending = tasks.filter(task => !retained.includes(task));
-  const localOnly = job.request?.mode === "local" || (pending.length === 1 && pending[0] === "paragraphs");
+  const planned = Array.isArray(verified?.retained) && Array.isArray(verified?.pending)
+    ? [...verified.retained, ...verified.pending] : [];
+  const sourceTasks = effectiveAnnotationTasks({ request: job.request });
+  const usable = verified?.jobId === job.id && verified.documentId === job.documentId &&
+    verified.revisionId === job.revisionId && typeof verified.hasReceipt === "boolean" &&
+    verified.pending?.length > 0 && (verified.hasReceipt || verified.retained?.length === 0) &&
+    planned.length === sourceTasks.length && new Set(planned).size === sourceTasks.length &&
+    planned.every(task => Object.hasOwn(taskNames, task) && sourceTasks.includes(task));
+  const retained = usable ? verified.retained : complete ? tasks.filter(task => status(task) === "success") : [];
+  const pending = usable ? verified.pending : tasks.filter(task => !retained.includes(task));
+  const localOnly = (choice.mode ?? job.request?.mode) === "local" ||
+    (pending.length === 1 && pending[0] === "paragraphs");
   const names = keys => keys.map(task => taskNames[task] || task).join("、");
   const details = [];
-  if (!complete) {
-    details.push(`没有完整回执，重新处理：${names(pending) || "原任务所选图层"}。`);
-    if (!localOnly) details.push("可能重复计费。");
-  } else {
+  if (usable || complete) {
     if (retained.length) details.push(`保留：${names(retained)}。`);
     if (pending.length) details.push(`重试：${names(pending)}。`);
+    if (usable && !verified.hasReceipt && !localOnly) details.push("没有完整回执，可能重复计费。");
+  } else {
+    if (job.previousJobId) details.push("本次没有完整回执，将沿重试记录保留最近可核实的成功层；整条记录都没有回执时，才重新处理原任务所选层。");
+    else details.push(`没有完整回执，重新处理：${names(pending) || "原任务所选图层"}。`);
+    if (!localOnly) details.push("可能重复计费。");
   }
-  const provider = providers.find(item => item.id === job.provider)?.name || job.provider;
+  const providerId = choice.provider ?? job.provider;
+  const provider = providers.find(item => item.id === providerId)?.name || providerId;
   return {
     localOnly,
+    verified: Boolean(usable),
     summary: `上次${stateNames[job.state] || "未完成"}。${details.join("")}`,
     destination: localOnly
       ? "本次只在本地处理，不调用远程模型。"
-      : `如需远程调用，文本将发送至原任务供应商「${provider || "名称未知"}」，使用其当前配置。`,
+      : provider ? `如需远程调用，文本将发送至本次所选供应商「${provider}」，使用其当前配置。`
+        : "请先选择本次补跑使用的模型供应商。",
   };
 }
 
@@ -97,6 +188,54 @@ export function sameHistoryView(owner, current) {
     owner.editSession === current.editSession && owner.editorSession === current.editorSession);
 }
 
+/** Review receipts are draft-only and belong to one exact document revision. */
+function matchingEntityReview(doc, job, { historical, canAnnotate }) {
+  return Boolean(doc && job && !historical && !doc.archived && canAnnotate &&
+    job.documentId === doc.id && job.revisionId === doc.currentRevisionId &&
+    job.request?.text === doc.revision?.textBody && job.response?.layers?.ner?.status === "failed");
+}
+
+export function draftEntityReview(doc, job, options) {
+  if (!matchingEntityReview(doc,job,options)) return null;
+  const review=job.response.entityReview;
+  return review?.rows?.length ? review : null;
+}
+
+export function draftFailedBlockEntities(doc,job,options) {
+  if (!matchingEntityReview(doc,job,options) || (job.request?.mode ?? "hybrid") !== "hybrid" ||
+      job.response.execution?.mode !== "hybrid") return [];
+  const review=job.response.failedBlockEntityReview;
+  return review?.source === "local-unreadable-block" && Array.isArray(review.rows) ? review.rows : [];
+}
+
+/** Strictly read-only preview, never merged into display layers or draft input. */
+export function draftModelAssertions(doc,job,{historical,canAnnotate}) {
+  if(!doc || !job || historical || doc.archived || !canAnnotate ||
+      job.documentId!==doc.id || job.revisionId!==doc.currentRevisionId ||
+      job.request?.mode!=="model" || job.response?.execution?.mode!=="model" ||
+      job.request.text!==doc.revision?.textBody || !["failed","partialFailure"].includes(job.state)) return [];
+  const review=job.response.modelAssertionReview;
+  if(review?.source!=="model-exact-clause" || review.revisionId!==doc.currentRevisionId)return [];
+  const chars=Array.from(job.request.text);
+  const exact=row=>row && Number.isSafeInteger(row.start) && Number.isSafeInteger(row.end) &&
+    row.start>=0 && row.end>row.start && row.end<=chars.length && chars.slice(row.start,row.end).join("")===row.itemText;
+  return ["relations","events"].flatMap(task=>{
+    const layer=job.response.layers?.[task], rows=review.tasks?.[task];
+    if(layer?.status!=="failed" || layer.result!==null || !Array.isArray(rows) || rows.length>12)return [];
+    return rows.filter(row=>exact(row) && exact(row.subject) && exact(row.object) && exact(row.citation) &&
+      row.citation.start>=row.start && row.citation.end<=row.end &&
+      row.subject.start>=row.citation.start && row.object.end<=row.citation.end && row.subject.end<row.object.start &&
+      typeof row.label==="string").map(row=>({...row,task}));
+  });
+}
+
+export function reviewLocation(text,row) {
+  if (!row || typeof row.itemText !== "string" || !Number.isSafeInteger(row.occurrence)) return null;
+  const at=sourcePositions(text,row.itemText)[row.occurrence];
+  if (at === undefined || at !== row.start || at+Array.from(row.itemText).length !== row.end) return null;
+  return {start:at,end:row.end,text:row.itemText};
+}
+
 /** Jobs are newest first. Never reapply a candidate across revisions or over its saved result. */
 export function chooseCandidate(doc, jobs, preferredId = null) {
   const snapshot = doc.snapshot;
@@ -104,9 +243,10 @@ export function chooseCandidate(doc, jobs, preferredId = null) {
   if (snapshot && !Number.isFinite(savedAt)) return null;
   for (const job of jobs) {
     if (job.documentId !== doc.id || job.revisionId !== doc.currentRevisionId) continue;
-    // A failed NER-only job can have usable draft rows. Restore it only
-    // when explicitly opened, never in place of a newer usable candidate.
-    const selectedFailure = preferredId && job.id === preferredId && job.state === "failed";
+    // An explicitly opened failure may have review rows; an interrupted job
+    // may still be retried. Never choose either during implicit recovery.
+    const selectedFailure = job.id === preferredId && !!preferredId &&
+      (job.state === "failed" || job.state === "interrupted");
     if (!selectedFailure && !["success", "partialFailure", "queued", "running"].includes(job.state)) continue;
     if (snapshot && (job.id === snapshot.jobId || !(Date.parse(job.createdAt) > savedAt))) continue;
     return job;
