@@ -36,6 +36,14 @@ export function collectParties(text) {
     const { role, prior } = match.groups;
     const start = match.indices.groups.role[0];
     let cursor = match.indices[0][1];
+    // PDF/form exports sometimes put a masked name on the next line.
+    // Only cross a single break after a standalone role + colon, and only
+    // when the next line contains exactly one masked name (no other field).
+    const lineStart = 1 + Math.max(text.lastIndexOf("\n", start - 1), text.lastIndexOf("\r", start - 1));
+    if (/[：:][ \t　]*$/u.test(match[0]) && !text.slice(lineStart,start).trim()) {
+      const wrap = /^(?:\r\n|[\r\n])[ \t　]{0,12}(?=(?:\p{Script=Han}(?:某{1,2}|[×X＊*]{1,2})(?:[甲乙丙丁戊己庚辛壬癸]|[0-9０-９]{1,4})?)。?[ \t　]{0,12}(?:[\r\n]|$))/u.exec(text.slice(cursor,cursor+96));
+      if (wrap) cursor += wrap[0].length;
+    }
     const listed = [];
     while (cursor < text.length) {
       const found = readName(text.slice(cursor, cursor + 96), /[：:]/u.test(match[0]));
