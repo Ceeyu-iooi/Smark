@@ -1,0 +1,539 @@
+{
+  "schemaVersion": 1,
+  "corpusName": "原创司法与对照短文",
+  "evidenceKind": "synthetic-labelled",
+  "split": "fixed-synthetic-probes",
+  "datasetFingerprint": "edeee8bcae5925eb81c37c14d9665171bce899fadd3270774e68caafd858887e",
+  "generatedAt": "2026-12-21T05:00:22.970Z",
+  "engineVersion": "2.15.0",
+  "documents": 8,
+  "selection": "全部固定原创探针；不是独立人工评审",
+  "latencyScope": "单文书 HanLP 提取与 Node 标注耗时之和；不含编译、网络服务、数据库或 UI；纯模型不运行 HanLP。外部模型请求时间计入 Node。",
+  "matching": "Unicode 码点严格匹配。实体按类型与区间、关系按类型和有向两端区间、事件按类型和证据区间（不含角色）、错误按类型与区间。空分母不计；金标阳性文书的失败仍计漏报。",
+  "modes": {
+    "local": {
+      "measurement": "measured",
+      "source": "生产 HanLP + Node 本地规则（不含服务器 UIE）",
+      "modelVersion": "hanlp-portable-1.8.6",
+      "documents": 8,
+      "requestedLayers": 88,
+      "successLayers": 64,
+      "networkCalls": 0,
+      "latencyMs": {
+        "p50": 2.61,
+        "p95": 297.78
+      },
+      "layers": {
+        "segmentation": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 85,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "keywords": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 34,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "pos": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 85,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "ner": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 15,
+          "goldDocuments": 7,
+          "localFallback": 0,
+          "errors": {},
+          "micro": {
+            "tp": 11,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        "paragraphs": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 13,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "relations": {
+          "requested": 8,
+          "succeeded": 4,
+          "failed": 4,
+          "abstained": 4,
+          "items": 8,
+          "goldDocuments": 7,
+          "localFallback": 0,
+          "errors": {
+            "localNoEvidence": 4
+          },
+          "micro": {
+            "tp": 6,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        "events": {
+          "requested": 8,
+          "succeeded": 1,
+          "failed": 7,
+          "abstained": 7,
+          "items": 1,
+          "goldDocuments": 5,
+          "localFallback": 0,
+          "errors": {
+            "localNoEvidence": 7
+          },
+          "micro": {
+            "tp": 1,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        "sentiment": {
+          "requested": 8,
+          "succeeded": 4,
+          "failed": 4,
+          "abstained": 4,
+          "items": 11,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {
+            "localNoEvidence": 4
+          },
+          "micro": null
+        },
+        "intent": {
+          "requested": 8,
+          "succeeded": 3,
+          "failed": 5,
+          "abstained": 5,
+          "items": 10,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {
+            "localNoEvidence": 5
+          },
+          "micro": null
+        },
+        "semantic": {
+          "requested": 8,
+          "succeeded": 4,
+          "failed": 4,
+          "abstained": 4,
+          "items": 13,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {
+            "localNoEvidence": 4
+          },
+          "micro": null
+        },
+        "errors": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 0,
+          "goldDocuments": 1,
+          "localFallback": 0,
+          "errors": {},
+          "micro": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null
+          }
+        }
+      }
+    },
+    "hybrid": {
+      "measurement": "measured",
+      "source": "生产 HanLP + DeepSeek（不含服务器 UIE）",
+      "modelVersion": "deepseek-flash",
+      "documents": 8,
+      "requestedLayers": 88,
+      "successLayers": 87,
+      "networkCalls": 8,
+      "latencyMs": {
+        "p50": 1162.02,
+        "p95": 2808.25
+      },
+      "layers": {
+        "segmentation": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 95,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "keywords": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 31,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "pos": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 95,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "ner": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 15,
+          "goldDocuments": 7,
+          "localFallback": 0,
+          "errors": {},
+          "micro": {
+            "tp": 11,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        "paragraphs": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 13,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "relations": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 8,
+          "goldDocuments": 7,
+          "localFallback": 2,
+          "errors": {},
+          "micro": {
+            "tp": 6,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        "events": {
+          "requested": 8,
+          "succeeded": 7,
+          "failed": 1,
+          "abstained": 0,
+          "items": 0,
+          "goldDocuments": 5,
+          "localFallback": 0,
+          "errors": {
+            "unsupportedJudgmentAssertion": 1
+          },
+          "micro": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 1,
+            "precision": null,
+            "recall": 0,
+            "f1": 0
+          }
+        },
+        "sentiment": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 17,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "intent": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 17,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "semantic": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 24,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "errors": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 0,
+          "goldDocuments": 1,
+          "localFallback": 0,
+          "errors": {},
+          "micro": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null
+          }
+        }
+      },
+      "resolvedModels": [
+        "deepseek-flash"
+      ],
+      "providerReplies": 8,
+      "tokenUsage": {
+        "promptTokens": 27036,
+        "completionTokens": 1645,
+        "reportedCalls": 8
+      }
+    },
+    "model": {
+      "measurement": "measured",
+      "source": "DeepSeek API，无本地候选",
+      "modelVersion": "deepseek-flash",
+      "documents": 8,
+      "requestedLayers": 88,
+      "successLayers": 87,
+      "networkCalls": 8,
+      "latencyMs": {
+        "p50": 1003.05,
+        "p95": 1951.93
+      },
+      "layers": {
+        "segmentation": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 101,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "keywords": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 30,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "pos": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 101,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "ner": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 14,
+          "goldDocuments": 7,
+          "localFallback": 0,
+          "errors": {},
+          "micro": {
+            "tp": 11,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        "paragraphs": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 13,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "relations": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 8,
+          "goldDocuments": 7,
+          "localFallback": 0,
+          "errors": {},
+          "micro": {
+            "tp": 6,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1,
+            "recall": 1,
+            "f1": 1
+          }
+        },
+        "events": {
+          "requested": 8,
+          "succeeded": 7,
+          "failed": 1,
+          "abstained": 0,
+          "items": 1,
+          "goldDocuments": 5,
+          "localFallback": 0,
+          "errors": {
+            "unsupportedJudgmentAssertion": 1
+          },
+          "micro": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 1,
+            "precision": null,
+            "recall": 0,
+            "f1": 0
+          }
+        },
+        "sentiment": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 17,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "intent": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 17,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "semantic": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 28,
+          "goldDocuments": 0,
+          "localFallback": 0,
+          "errors": {},
+          "micro": null
+        },
+        "errors": {
+          "requested": 8,
+          "succeeded": 8,
+          "failed": 0,
+          "abstained": 0,
+          "items": 0,
+          "goldDocuments": 1,
+          "localFallback": 0,
+          "errors": {},
+          "micro": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null
+          }
+        }
+      },
+      "resolvedModels": [
+        "deepseek-flash"
+      ],
+      "providerReplies": 8,
+      "tokenUsage": {
+        "promptTokens": 26813,
+        "completionTokens": 1866,
+        "reportedCalls": 8
+      }
+    }
+  }
+}
