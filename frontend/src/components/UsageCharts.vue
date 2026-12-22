@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { dailyUsageRows } from "../charts/usageSeries.js";
 import LingxiChart from "./charts/LingxiChart.vue";
-const props = defineProps({ hours:Array, until:String, series: { type: Array, default: () => [] } });
+const props = defineProps({ hours:Array, from:String, until:String, series: { type: Array, default: () => [] } });
 const activity = ref("heatmap"), type = ref("area"),
   metric = ref("tokens"),
   range = ref(0);
@@ -16,8 +16,12 @@ const unit = computed(() =>
   metric.value === "rate" ? "%" : metric.value === "calls" ? "次" : "Token",
 );
 const end=computed(()=>props.until?new Date(Date.parse(props.until)-1):new Date());
-const rows=computed(()=>dailyUsageRows(props.series,metric.value,range.value,end.value));
-const calendar=computed(()=>dailyUsageRows(props.series,'tokens',60,end.value));
+const rows=computed(()=>dailyUsageRows(props.series,metric.value,range.value,end.value,props.from));
+const calendar=computed(()=>{
+  const rows=dailyUsageRows(props.series,'tokens',60,end.value);
+  const first=props.from ? new Date(Date.parse(props.from)+28800000).toISOString().slice(0,10) : '';
+  return rows.map(row=>row.date<first ? {...row,total:null,excluded:true} : row);
+});
 const totals=computed(()=>calendar.value.map(row=>row.total||0));
 const hasData = computed(() => rows.value.some((row) => row.total != null));
 const unitIndex=ref(0);
@@ -33,11 +37,11 @@ function hourlyValue(i) {
 <template>
   <div class="heat-pair">
   <section class="usage-dashboard">
-    <header class="panel-heading"><h2>近 60 天 · Token 活动</h2>
+    <header class="panel-heading"><h2>Token 活动 · 60 天</h2>
       <div class="segments" v-slide><button v-for="(label,key) in {heatmap:'平面',skyline:'3D'}" :key="key"
         :aria-pressed="activity===key" @click="activity=key">{{label}}</button></div>
     </header>
-    <LingxiChart v-if="series.length" :type="activity" :rows="calendar" unit="Token" title="每日 Token 活动"/>
+    <LingxiChart v-if="series.length" :key="activity" :type="activity" :rows="calendar" unit="Token" title="每日 Token 活动"/>
     <p v-else>暂无调用记录</p>
     <p class="muted" v-if="series.length">{{totals.reduce((n,v)=>n+v,0).toLocaleString()}} 已知 Token · {{totals.filter(Boolean).length}} 个用量日 · 峰值 {{Math.max(...totals).toLocaleString()}}</p>
     <div class="calendar-scale" v-if="calendar.length"><span>{{calendar[0].date}}</span>少 <i></i> 多<span>{{calendar.at(-1).date}}</span></div>
@@ -89,6 +93,6 @@ function hourlyValue(i) {
       title="每日模型用量"
     />
     <p v-else class="muted">这个时间范围没有已知用量记录</p>
-    <p class="caption muted">未提供的用量留空；本地复用不计入远程消耗</p>
+    <p class="caption muted">无调用日记为 0，未上报的用量留空</p>
   </section>
 </template>

@@ -1,4 +1,5 @@
 <script setup>
+import { outsideDialog } from '../backdrop.js';
 import { ref, watchPostEffect, onUnmounted } from "vue";
 import { sessionUser } from "../session.js";
 import { send } from "../api.js";
@@ -8,16 +9,23 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
-  id: "workspace-02", tag: "第 02 期",
+  id: "0.1.3.1-2", tag: "0.1.3.1-2",
+  cards: [
+    {art:"glass", title:"逐层校对原文", text:"展开一种标注，只看这一层。双击结果行，直接定位到右侧 JSON。"},
+    {art:"queue", title:"把表关系铺开看", text:"从字段找到表，拖动表卡，沿连线核对外键。",action:"打开画布",target:"erd"},
+    {art:"speed", title:"先处理未完成的任务", text:"进行中、失败和部分失败的任务集中在「待操作」，完成后自动归档。",action:"查看队列",target:"jobs"}
+  ],
+},{
+  id: "workspace-02", tag: "0.1.3.1-1",
   cards: [
     { art: "speed", title: "看清每轮标注的得失", text: "在同一组短文上对照三种模式，查看人名、身份关系与裁判事件的误标和漏标。", action: "查看标注评测", target: "metrics" },
     { art: "queue", title: "从一张表追到关联字段", text: "搜索表名或字段，沿外键查看引用方向，也可以下载到 drawDB 编辑。", action: "查看表关系", target: "erd" },
     { art: "glass", title: "识别另起一行的姓名", text: "称谓和脱敏姓名分行书写时，本地标注会再检查一次姓名边界。" },
   ],
 },{
-  id: "workspace-01", tag: "0.1.3.1 · 第 01 期",
+  id: "workspace-01", tag: "0.1.3.1-0",
   cards: [
-    { art: "glass", title: "两种新风格，随明暗切换", text: "试试通透的液态玻璃，或用钴蓝色的新粗野主义突出按钮和卡片。两种风格都支持深色模式。", action: "选择外观", target: "appearance" },
+    { art: "glass", title: "两种新风格，随明暗切换", text: "试试通透的液态玻璃，或用明黄色的新粗野主义突出按钮和卡片。两种风格都支持深色模式。", action: "选择外观", target: "appearance" },
     { art: "queue", title: "分批看任务，切换更轻快", text: "队列每页显示 25 个任务。筛选或重新排序后，从第一页开始查看。", action: "查看队列", target: "jobs" },
     { art: "speed", title: "工作台加载提速", text: "最近文本、任务与统计合并加载。首次访问后，浏览器可以直接复用未变的脚本和样式。" },
   ],
@@ -49,7 +57,7 @@ defineExpose({ show });
 </script>
 
 <template>
-  <dialog ref="dialog" class="bulletin" aria-labelledby="bulletin-title">
+  <dialog ref="dialog" @click="outsideDialog($event, () => dialog.close())" class="bulletin" aria-labelledby="bulletin-title">
     <header>
       <h2 id="bulletin-title">更新公告</h2>
       <button class="dismiss" aria-label="关闭更新公告" @click="dialog.close()"><AppIcon name="close"/></button>

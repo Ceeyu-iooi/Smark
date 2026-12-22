@@ -20,6 +20,8 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/v1")
 public class WorkspaceController {
+    private static final com.fasterxml.jackson.databind.ObjectWriter exportWriter =
+            new com.fasterxml.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter();
     @org.springframework.beans.factory.annotation.Autowired private io.semanote.service.CollaborationService collaboration;
     private final WorkspaceService workspace;
     private final JobService jobs;
@@ -134,10 +136,10 @@ public class WorkspaceController {
     @PostMapping("/documents/{id}/snapshots") public Object saveSnapshot(@PathVariable String id, @RequestBody JsonNode body) { collaboration.requireWrite(id); return workspace.saveSnapshot(id, body); }
     @GetMapping("/documents/{id}/snapshots/{snapshotId}") public Object snapshot(@PathVariable String id, @PathVariable String snapshotId) { return workspace.snapshot(id, snapshotId); }
     @GetMapping(value="/documents/{id}/exports/{snapshotId}")
-    public ResponseEntity<?> export(@PathVariable String id, @PathVariable String snapshotId, @RequestParam(defaultValue="json") String format) {
+    public ResponseEntity<?> export(@PathVariable String id, @PathVariable String snapshotId, @RequestParam(defaultValue="json") String format) throws com.fasterxml.jackson.core.JsonProcessingException {
         if (List.of("txt", "md").contains(format)) return ResponseEntity.ok().contentType(new MediaType("text", "plain", java.nio.charset.StandardCharsets.UTF_8)).header("Content-Disposition", "attachment; filename=semanote-" + safeIdentity(snapshotId) + "." + format).body(workspace.exportText(id, snapshotId));
         if (!"json".equals(format)) throw new ApiFailure(400, "invalidExportFormat", "请选择 JSON、TXT 或 Markdown。");
-        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=semanote-" + safeIdentity(snapshotId) + ".json").body(workspace.export(id, snapshotId));
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).header("Content-Disposition", "attachment; filename=semanote-" + safeIdentity(snapshotId) + ".json").body(exportWriter.writeValueAsBytes(workspace.export(id, snapshotId)));
     }
     private String safeIdentity(String value) { return value.replaceAll("[^A-Za-z0-9_-]", ""); }
     @GetMapping("/statistics") public Object statistics() { return workspace.statistics(); }

@@ -18,6 +18,8 @@ class ModelLogServiceTest {
         Files.writeString(dir.resolve("00000000-0000-0000-0000-000000000003.json"), "{\"id\":\"c\",\"jobId\":\"job-two\",\"startedAt\":\"2025-12-01\",\"cache\":\"miss\",\"promptTokens\":null,\"completionTokens\":null}");
         Map<?,?> response = (Map<?,?>) new ModelLogService(new ObjectMapper(), root.toString()).list("","","","","",1,1,"time");
         List<?> series = (List<?>) response.get("taskSeries"); assertEquals(2, series.size());
+        assertEquals(100L, ((Map<?,?>) response.get("summary")).get("measuredInput"));
+        assertEquals(40L, ((Map<?,?>) response.get("summary")).get("measuredHits"));
         Map<?,?> first = (Map<?,?>) series.get(0); assertEquals(100L,first.get("promptTokens")); assertEquals(1L,first.get("localHits"));
         Map<?,?> second = (Map<?,?>) series.get(1); assertNull(second.get("promptTokens")); assertNull(second.get("cachedTokens"));
         assertEquals(1, ((List<?>) response.get("rows")).size());

@@ -194,14 +194,14 @@
 
 /* Opt-in materials. Absence of data-material preserves the original Papilot palette. */
 :root[data-material="neo"] {
-  --bg: #fff; --sidebar: #f2f7ff; --canvas: #e4eeff; --raised: #fff;
-  --bg-subtle: #f4f8ff; --bg-muted: #e6efff; --bg-hover: #d0e4ff; --bg-active: #b7d6ff;
+  --bg: #fff; --sidebar: #fffbed; --canvas: #fff7d8; --raised: #fff;
+  --bg-subtle: #fffdf4; --bg-muted: #f7f1db; --bg-hover: #fff0a8; --bg-active: #ffe36a;
   --text: #091c40; --text-2: #2a4264; --text-3: #485e7e;
   --line: #94aacc; --line-strong: #364d73; --line-hover: #101d3a;
-  --accent: #1044d4; --accent-soft: #d4e5ff; --accent-line: #6c96fa;
-  --color-primary: var(--accent); --primary: #1748df; --primary-hover: #1034b9;
-  --ink-action: #103ed1; --on-ink: #fff;
-  --material-edge: #0e1d39; --material-shadow: #0e1d39; --material-sticker: #a8d6ff; --material-sticker-ink: #071738;
+  --accent: #715400; --accent-soft: #fff2b6; --accent-line: #d0a426;
+  --color-primary: var(--accent); --primary: #302811; --primary-hover: #15120b;
+  --ink-action: #28251e; --on-ink: #fff;
+  --material-edge: #0e1d39; --material-shadow: #0e1d39; --material-sticker: #ffdf5b; --material-sticker-ink: #071738;
   --radius-card: 5px; --radius-medium: 4px; --radius-input: 3px;
   --r: 3px; --r-md: 4px; --r-lg: 5px; --paper-edge: var(--material-edge);
   --shadow-xs: inset 0 0 0 1px var(--material-edge), 2px 2px var(--material-shadow);
@@ -210,12 +210,12 @@
   --shadow-card: var(--shadow-sm); --paper-shadow: var(--shadow-sm); --shadow-elevated: var(--float);
 }
 :root[data-material="neo"][data-theme="dark"] {
-  --bg: #152445; --sidebar: #122040; --canvas: #09132b; --raised: #192b50;
-  --bg-subtle: #1a2a4b; --bg-muted: #24395e; --bg-hover: #324d7c; --bg-active: #365991;
+  --bg: #28261f; --sidebar: #24221c; --canvas: #181710; --raised: #302e25;
+  --bg-subtle: #302d21; --bg-muted: #383529; --bg-hover: #4d4632; --bg-active: #69571e;
   --text: #f3f7ff; --text-2: #d2e1ff; --text-3: #b1c7ed; --line: #576f96; --line-strong: #b9d5ff;
-  --line-hover: #d6e8ff; --material-edge: #afceff; --material-shadow: #010614;
-  --accent: #adcfff; --accent-soft: #234885; --accent-line: #759de2;
-  --ink-action: #2453db; --material-sticker: #92c5ff;
+  --line-hover: #d6e8ff; --material-edge: #ecda94; --material-shadow: #010614;
+  --accent: #ffda58; --accent-soft: #544511; --accent-line: #ac9452;
+  --ink-action: #665014; --material-sticker: #ffde58;
 }
 :root[data-material="glass"] {
   --bg: #f9fcff; --canvas: #e9f2fc; --sidebar: #f2f8ff; --raised: #f7fbff;
@@ -224,8 +224,8 @@
   --line: #c2d3e1; --line-strong: #9bb2c7; --line-hover: #7192ac;
   --accent: #146499; --accent-soft: #d8edf9; --accent-line: #99bfd5;
   --primary: #146499; --primary-hover: #0c4e7e; --color-primary: var(--accent);
-  --material-edge: #ffffffbf; --material-sheen: #ffffffed; --material-aura: #9acfdc;
-  --material-warm: #edbd9b; --material-pane: #ffffff94; --material-wash: #ffffff40;
+  --material-edge: #ffffffbf; --material-sheen: #ffffffed; --material-aura: #acd6ff;
+  --material-warm: #c1b9ff; --material-pane: #ffffff94; --material-wash: #ffffff40;
   --material-shadow: #25476231; --material-tint: rgb(239 247 255 / .85);
   --radius-card: 18px; --radius-input: 9px; --r-md: 9px; --r-lg: 16px;
   --shadow-xs: inset 0 1px var(--material-sheen), 0 1px 4px var(--material-shadow);
@@ -240,6 +240,6 @@
   --line: #3b5266; --line-strong: #536e83; --line-hover: #7094ad;
   --accent: #8bcdf4; --accent-soft: #233e54; --accent-line: #4d7996;
   --material-edge: #4b677f; --material-sheen: #c5ebff30; --material-aura: #1c536d;
-  --material-warm: #734838; --material-pane: #132439bf; --material-wash: #9bdaff0c;
+  --material-warm: #423969; --material-pane: #132439bf; --material-wash: #9bdaff0c;
   --material-shadow: #0108138a; --material-tint: rgb(29 48 67 / .88);
 }

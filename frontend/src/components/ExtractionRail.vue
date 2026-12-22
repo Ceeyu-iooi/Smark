@@ -7,7 +7,6 @@ import { extractionLayerState } from "../annotationPresentation.js";
 import { taskNames, entityNames, labelNames } from "../api.js";
 const props = defineProps({
   showReport: Boolean,
-  showTokens: Boolean,
   tasks: Array,
   layers: Object,
   side: String,
@@ -16,7 +15,7 @@ const props = defineProps({
   source: String,
   selectedTasks: Array,
 });
-const emit = defineEmits(["focus", "activate", "report", "toggle-tokens"]);
+const emit = defineEmits(["focus", "activate", "report"]);
 const opened = ref(
   props.tasks?.includes(props.activeTask) ? props.activeTask : props.tasks?.[0],
 );
@@ -28,12 +27,9 @@ function toggle(card) {
   if (next) emit("activate", card.task);
   opened.value = next;
 }
-// POS normally includes tokenization. Independent or partially successful
-// tokenization must remain inspectable when there are no POS results.
-const tasks = computed(() => props.layers?.segmentation?.status === "success" &&
-  props.layers?.pos?.status !== "success" && !props.tasks.includes("segmentation")
-  ? ["segmentation", ...props.tasks] : props.tasks);
-const groupedTasks = ["ner","pos","sentiment","intent"];
+watch(() => props.activeTask, task => { opened.value = props.tasks.includes(task) ? task : null });
+const tasks = computed(() => props.tasks);
+const groupedTasks = ["ner","pos","sentiment","intent","errors"];
 const limit = ref(12);
 watch([opened, () => props.layers?.[opened.value]?.result?.resultId], () => { limit.value=12; });
 const cards = computed(() =>
@@ -149,11 +145,7 @@ function caption(task,item,index) {
         <Transition name="extract" mode="out-in"
           ><div :key="card.key" class="extraction-card-content">
             <template v-if="card.status === 'success' && opened === card.task">
-              <label v-if="['pos','segmentation'].includes(card.task) && layers?.segmentation?.status === 'success'"
-                class="token-toggle">
-                <input type="checkbox" :checked="showTokens" @change="emit('toggle-tokens')" />
-                显示分词边界 · {{ layers.segmentation.result.items.length }} 词
-              </label>
+
               <p v-if="!card.items.length" class="extraction-empty">
                 {{ card.task === "errors" && layers.errors.result?.producerKind === "automatic"
                   ? "已检查，未检出疑似错误。" : "本层暂无标注条目" }}

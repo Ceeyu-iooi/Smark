@@ -28,7 +28,7 @@ test("all history caps at the latest 366 days and retains the newest observation
     false,
   );
 });
-test("missing usage stays unknown and reported zero remains zero", () => {
+test("days without calls and reported zero both plot at zero", () => {
   const rows = dailyUsageRows(
     [{ date: "2026-12-10", promptTokens: 0, completionTokens: 0 }],
     "tokens",
@@ -37,7 +37,7 @@ test("missing usage stays unknown and reported zero remains zero", () => {
   );
   assert.deepEqual(
     rows.map((row) => row.total),
-    [0, null],
+    [0, 0],
   );
 });
 test("cache rate has no denominator for zero or unavailable input usage", () => {
@@ -63,5 +63,12 @@ test("60 Beijing calendar days retain partial totals and distinguish zero from u
     { date: "2026-12-13", knownTokens: 170, completionTokens: null }
   ], "tokens", 60, new Date("2026-12-12T16:01:00Z"));
   assert.equal(days.length, 60);
-  assert.deepEqual(days.slice(-3).map(day => day.total), [null, 0, 170]);
+  assert.deepEqual(days.slice(-3).map(day => day.total), [0, 0, 170]);
+});
+
+test("period bounds and incomplete receipts",()=>{
+  const end=new Date("2026-12-12T05:00:00Z");
+  const data=[{date:"2026-12-11",measuredHits:40,measuredInput:80},{date:"2026-12-12",remoteCalls:1}];
+  assert.deepEqual(dailyUsageRows(data,"rate",7,end,"2026-12-10T16:00:00Z").map(r=>r.total),[50,null]);
+  assert.equal(dailyUsageRows(data,"tokens",1,end)[0].total,null);
 });

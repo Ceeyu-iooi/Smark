@@ -76,6 +76,22 @@ public class ModelLogService {
                 .thenComparing(row -> row.path("id").asText());
     }
 
+    // Weight only comparable receipts. A missing provider field is not a cache miss.
+    private static void addCacheSample(Map<String,Object> target, List<JsonNode> rows) {
+        long input = 0, hits = 0;
+        for (var row : rows) {
+            if ("local".equals(row.path("cache").asText())) continue;
+            var prompt = row.path("promptTokens");
+            var cached = row.path("cachedTokens");
+            if (!prompt.isNumber() || !cached.isNumber() || prompt.asLong() <= 0
+                    || cached.asLong() < 0 || cached.asLong() > prompt.asLong()) continue;
+            input += prompt.asLong();
+            hits += cached.asLong();
+        }
+        target.put("measuredInput", input);
+        target.put("measuredHits", hits);
+    }
+
     public Object list(String provider,String model,String state,String cache,String query,int page,int size,
                        String sort,String dataset,String from,String until) {
         final Instant lower, upper;
@@ -161,6 +177,7 @@ public class ModelLogService {
             if(usageKnown || known>0) point.put("knownTokens",known);
             point.put("promptTokens",usageKnown ? prompt : null); point.put("completionTokens",usageKnown ? completion : null);
             point.put("cachedTokens",usageKnown && cacheKnown ? cached : null); point.put("remoteCalls",remote); point.put("localHits",localHits);
+            addCacheSample(point, day.getValue());
             dailySeries.add(point);
         }
         Map<String,Object> result = new LinkedHashMap<>();
@@ -188,6 +205,7 @@ public class ModelLogService {
             if (value == null) unpriced++;
             else equivalent += value;
         }
+        addCacheSample(summary, filtered);
         summary.put("unpricedCalls", unpriced);
         summary.put("equivalentApiValue", counts.get("calls") > 0 && counts.get("calls") == unpriced ? null : equivalent);
         summary.put("pricingSource", DeepSeekPricing.source);
