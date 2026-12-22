@@ -216,13 +216,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
           type="search"
           placeholder="搜索最近文本"
           aria-label="搜索最近文本" /></label
-      ><button
-        class="icon-button"
-        aria-label="自动标注队列"
-        @click="navigate('jobs')"
       >
-        <AppIcon name="jobs" :size="18" />
-      </button>
     </div>
     <div class="task-list" aria-label="最近进行的文本标注">
       <p class="sidebar-section-title">{{ query ? "搜索结果" : "最近文本" }}<span>{{ recent.length }}</span></p>
@@ -239,7 +233,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
             expanded = false;
           "
         >
-          <AppIcon name="file" :size="18"/>
+          <i class="sheet-icon" aria-hidden="true"/>
           <span :title="item.title">{{ item.title }}</span>
           <small :data-status="item.status">{{ item.status }}</small>
         </button>
@@ -268,7 +262,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
         <button @click="$refs.memberMenu.hidePopover();settings()"><AppIcon name="settings"/>设置</button>
         <button @click="$refs.memberMenu.hidePopover();expanded=false;emit('updates')"><AppIcon name="bell"/>更新公告</button>
         <a href="/developer"><AppIcon name="code"/>开发者中心</a>
-        <button @click="$refs.memberMenu.hidePopover();emit('exit')"><AppIcon name="logout"/>{{sessionUser?.authEnabled?'退出登录':'退出工作区'}}</button>
+        <button class="sign-out" @click="$refs.memberMenu.hidePopover();emit('exit')"><AppIcon name="logout"/>{{sessionUser?.authEnabled?'退出登录':'退出工作区'}}</button>
       </div>
     </footer>
   </aside>

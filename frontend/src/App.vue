@@ -1,4 +1,5 @@
 <script setup>
+import { outsideDialog } from './backdrop.js';
 import {version} from "../package.json";
 import {
   computed,
@@ -299,6 +300,7 @@ const activeCount = computed(
 const runningJobs = computed(() =>
   jobs.value.filter((job) => ["queued", "running"].includes(job.state)),
 );
+const inJobTab = (job, tab) => tab === 'all' || (job.state === 'success') === (tab === 'completed');
 const jobTab = ref("pending");
 const jobOrder = ref("createdAt"), jobDirection = ref(-1);
 function sortJobs(field) {
@@ -312,7 +314,7 @@ watch([jobTab, jobOrder, jobDirection], () => { jobPage.value = 1; });
 const jobCollator = new Intl.Collator("zh-CN", { numeric: true });
 const visibleJobs = computed(() =>
   batches.value.filter(
-    (job) => (!activeJob(job)) === (jobTab.value === "completed"),
+    (job) => inJobTab(job, jobTab.value),
   ).sort((a,b) => jobDirection.value * jobCollator.compare(a[jobOrder.value], b[jobOrder.value])),
 );
 const jobPages = computed(() => Math.max(1, Math.ceil(visibleJobs.value.length / jobPageSize)));
@@ -465,7 +467,8 @@ function displayDocument(document, restored = null, destination = "workspace") {
   conflictReviewed.value = true;
   allowPartial.value = false;
   selection.value = null;
-  hiddenTags.value = [];
+  inspectLayer("ner");
+  segmented.value = false;
   page.value = destination;
 }
 async function openDocument(id, recover = true, preferredJob = null,destination="workspace",expected=null) {
@@ -572,6 +575,10 @@ function closeEditor() {
 }
 async function saveText() {
   if (editorBusy.value) return;
+  if (sourceEditing.value && editor.title.trim() === editor.originalTitle && editor.text === editor.originalText) {
+    sourceEditing.value = false;
+    return;
+  }
   const trimmedTitle = editor.title.trim();
   if (!trimmedTitle || Array.from(trimmedTitle).length > 200) {
     editorError.value = "标题需为 1–200 个字符。";
@@ -1114,7 +1121,7 @@ function travelHistory(redo) {
   actionError.value = "";
   notice.value = (redo ? "已重做" : "已撤销") + taskNames[edit.task] + "修改";
 }
-const pointMode = ref(true), anchor = ref(null), focusReading = ref(false);
+const pointMode = ref(true), anchor = ref(null), segmented = ref(false);
 const canPick = computed(() => editing.value && !["segmentation", "pos"].includes(activeLayer.value));
 const selectionMapForText = computed(() => selectionMap(displayText.value));
 const picked = computed(() => canPick.value && pointMode.value
@@ -1145,7 +1152,7 @@ function applyEntity(label) {
   useSelection();
 }
 watch([editing, activeLayer, displayRevisionId], () => { anchor.value = null; });
-watch(displayRevisionId, () => { focusReading.value = false; });
+watch(displayRevisionId, () => { segmented.value = false; });
 watch(selection, value => {
   if (!value || !editing.value) return;
   nextTick(() => document.querySelector(".studio-dock")?.scrollIntoView({ block: "nearest" }));
@@ -1173,6 +1180,7 @@ watch(searchText, () => {
 });
 watch(editing, () => { searchText.value = ""; searchRange.value = null; });
 watch(activeLayer, (task, previous) => {
+  if (editing.value) inspectLayer(task);
   // The compact selector can change the meaning of the current range.
   const quick = ["ner", "keywords"];
   if (!quick.includes(previous) || !quick.includes(task)) clearSelection();
@@ -1203,7 +1211,7 @@ function useSelection() {
   const task = activeLayer.value;
   remember(task);
   (draftLayers.value[task] ??= []).push(item);
-  if (!enabledLayers.value.includes(task)) toggleLayer(task);
+  if (!enabledLayers.value.includes(task)) inspectLayer(task);
   clearSelection();
   notice.value = "已添加" + taskNames[task];
 }
@@ -1501,7 +1509,12 @@ const overlayTasks = [
   "paragraphs",
   "errors",
 ];
-const enabledLayers = ref(["ner","pos","sentiment","intent","paragraphs"]);
+const enabledLayers = ref(["ner"]);
+function inspectLayer(task) {
+  activeLayer.value = task;
+  enabledLayers.value = [task];
+  hiddenTags.value = [];
+}
 const defaultPreferences = {
   fontFamily: "system-ui, sans-serif",
   fontSize: 19,
@@ -1626,7 +1639,7 @@ const insightLayers = computed(() =>
 // semantic 是弱边界，只在段落内部做片段高亮（.mark-semantic），不能再并入换行，
 // 否则有语义层时句子会被硬切成半行。
 const visualBreaks = computed(() =>
-  paragraphBreaks(insightLayers.value, enabledLayers.value),
+  segmented.value ? paragraphBreaks(insightLayers.value, ["paragraphs"]) : [],
 );
 function revealAnnotation(task, itemId, start = null) {
   const documentId = current.value?.id;
@@ -1635,7 +1648,7 @@ function revealAnnotation(task, itemId, start = null) {
     overlayTasks.includes(task) &&
     !enabledLayers.value.includes(task)
   )
-    enabledLayers.value.push(task);
+    enabledLayers.value = [task];
   nextTick(() => {
     if (
       current.value?.id !== documentId ||
@@ -1720,11 +1733,7 @@ function removeExtra(index) {
   extraEditIndex.value = null;
   focusedIds.value = [];
 }
-function toggleLayer(task) {
-  enabledLayers.value = enabledLayers.value.includes(task)
-    ? enabledLayers.value.filter((value) => value !== task)
-    : [...enabledLayers.value, task];
-}
+
 function focusAnnotations(ids) {
   if (editing.value && (selection.value || pendingExtraForms.size || unappliedWords.value)) return;
   const match =
@@ -1861,7 +1870,6 @@ const primarySave = computed(() => saveAction({
   document: current.value,
   historical: isHistorical.value,
   sourceEditing: sourceEditing.value,
-  sourceChanged: sourceEditing.value && (editor.title.trim() !== editor.originalTitle || editor.text !== editor.originalText),
   sourceConflict: editorConflict.value,
   editing: editing.value,
   draftCount: draftLayerCount.value,
@@ -2116,7 +2124,7 @@ function discardChanges() {
               </section>
               <div
                 class="annotation-workspace immersive-workspace"
-                :class="{ 'source-editing': sourceEditing, 'manual-mode': editing, 'studio-focus': focusReading && !editing && !sourceEditing }"
+                :class="{ 'source-editing': sourceEditing, 'manual-mode': editing }"
               >
 
                 <section
@@ -2195,8 +2203,8 @@ function discardChanges() {
                       >
                         编辑原文</button
                       ><button v-if="!editing && !sourceEditing" type="button" class="tool-button"
-                        :aria-pressed="focusReading" @click="focusReading = !focusReading">
-                        {{ focusReading ? '退出专注' : '专注阅读' }}</button
+                        :aria-pressed="segmented" @click="segmented = !segmented">
+                        语义分段</button><button v-if="!editing && !sourceEditing && insightLayers.segmentation?.status==='success'" type="button" class="tool-button" :aria-pressed="enabledLayers.includes('segmentation')" @click="inspectLayer('segmentation')">分词</button
                       >
                       <div v-if="editing || (candidate && (saving || primarySave.kind === 'candidate'))"
                         class="save-context">
@@ -2357,12 +2365,11 @@ function discardChanges() {
                   :show-report="!candidate && !editing && Boolean(reportDocument.snapshot)"
                   @report="viewFrequencies"
                   v-if="!sourceEditing"
-                  :tasks="Object.keys(automaticLayers)"
-                  :show-tokens="enabledLayers.includes('segmentation')"
-                  @toggle-tokens="toggleLayer('segmentation')"
+                  :tasks="['ner','pos','sentiment','intent','errors']"
+
                   :layers="insightLayers"
                   side="right"
-                  @activate="activeLayer = $event"
+                  @activate="inspectLayer"
                   :active-task="activeLayer"
                   :job-state="editing ? null : candidate?.state"
                   :selected-tasks="effectiveTasks"
@@ -2604,8 +2611,8 @@ function discardChanges() {
                 >
                   <button
                     v-for="[id, label] in [
-                      ['pending', '进行中'],
-                      ['completed', '已结束'],
+                      ['pending', '待操作'],
+                      ['completed', '已完成'], ['all','全部'],
                     ]"
                     :key="id"
                     class="nav-link"
@@ -2617,7 +2624,7 @@ function discardChanges() {
                     <small>{{
                       batches.filter(
                         (job) =>
-                          (!activeJob(job)) === (id === "completed"),
+                          inJobTab(job, id),
                       ).length
                     }}</small>
                   </button>
@@ -2854,7 +2861,7 @@ function discardChanges() {
       </form>
     </dialog>
     <dialog
-      ref="settingsDialog"
+      ref="settingsDialog" @click="outsideDialog($event, closeSettings)"
       @close="settingsOpen = false"
       class="workspace-dialog settings-dialog"
       @cancel.prevent="closeSettings"

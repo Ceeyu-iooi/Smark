@@ -1,6 +1,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { taskNames, entityNames, labelNames } from '../api.js';
+import ResultEditor from './ResultEditor.vue';
+const editor = ref(null);
 import FrequencyDetails from './FrequencyDetails.vue';
 
 const props=defineProps({doc:Object, initialTask:String});
@@ -58,17 +60,18 @@ function download(){
         <label>图层<select aria-label="筛选图层" v-model="filter"><option value="">全部图层</option><option v-for="[key] in layers" :key="key" :value="key">{{ taskNames[key] }}</option></select></label>
         <label>类别<select aria-label="筛选类别" v-model="category"><option value="">全部类别</option><option v-for="name in categories" :key="name" :value="name">{{ name }}</option></select></label>
       </div>
-      <div class="table-responsive">
+      <div class="result-split"><div class="table-responsive">
         <table class="table results-table" role="table">
           <caption class="visually-hidden">当前筛选的结构化标注，区间使用从零开始、左闭右开的 Unicode 码点</caption>
-          <thead role="rowgroup"><tr role="row"><th scope="col">图层</th><th scope="col">类别</th><th scope="col">内容</th><th scope="col">码点区间</th><th scope="col">结构</th></tr></thead>
-          <tbody role="rowgroup"><tr role="row" v-for="r in visible.slice((page-1)*40,page*40)" :key="r.key+r.item.itemId">
+          <thead role="rowgroup"><tr role="row"><th scope="col">图层</th><th scope="col">类别</th><th scope="col">内容</th><th scope="col">码点区间</th></tr></thead>
+          <tbody role="rowgroup"><tr role="row" v-for="r in visible.slice((page-1)*40,page*40)" :key="r.key+r.item.itemId" tabindex="0" @keydown.enter="editor.locate(r)" @dblclick="editor.locate(r)">
             <td role="cell" class="result-layer">{{ taskNames[r.key] }}</td>
             <td role="cell" class="result-category"><span class="result-label" :style="{'--hue':(r.label.charCodeAt(0)*71+r.label.length*37)%360}">{{ r.label }}</span></td>
             <td role="cell" class="result-body">{{ r.text }}</td><td role="cell" class="result-range"><span aria-hidden="true" class="mobile-range-label">码点 </span>{{ r.range || '—' }}</td>
-            <td role="cell" class="result-json"><details class="result-structure"><summary>JSON</summary><pre>{{ JSON.stringify(r.item,null,2) }}</pre></details></td>
           </tr></tbody>
         </table>
+      </div>
+      <ResultEditor ref="editor" :key="doc.id+':'+doc.currentSnapshotId" :rows="rows"/>
       </div>
       <p v-if="!visible.length" class="muted result-empty" role="status">没有符合条件的标注条目。</p>
       <div class="result-pagination" aria-label="结果分页">
@@ -95,8 +98,6 @@ function download(){
 .results-table .result-label { display:inline-block; max-width:100%; }
 .results-table .result-body { min-width:9rem; }
 .results-table .result-range { color:var(--text-2); font: .8rem/1.65 ui-monospace,monospace; }
-.result-structure summary { cursor:pointer; color:var(--accent); font:600 .75rem/1.7 ui-monospace,monospace; width:fit-content; }
-.result-structure[open] pre { margin:8px 0 0; padding:10px; max-height:15rem; overflow:auto; min-width:0; background:var(--bg-muted); border-radius:var(--r); color:var(--text); }
 .mobile-range-label { display:none; }
 .result-empty { text-align:center; margin:1.5rem 0; }
 .result-pagination { justify-content:flex-end; gap:14px; margin-top:12px; font-size:.8rem; font-variant-numeric:tabular-nums; }
@@ -111,9 +112,6 @@ function download(){
   .result-body { grid-column:1/-1; font-weight:500; }
   .result-range { grid-column:1; }
   .mobile-range-label { display:inline; font-family:system-ui,sans-serif; }
-  .result-json { grid-column:1/-1; }
-  .result-structure:not([open]){ display:inline-block; }
-  .results-table .result-structure[open] pre { max-width:100%; }
   .result-filters { align-items:stretch; gap:8px; }
   .result-filters label { flex:1; display:grid; }
   .result-filters select { max-width:100%; width:100%; }

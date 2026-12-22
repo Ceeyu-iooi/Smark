@@ -4,6 +4,10 @@ import { entityNames, taskNames, labelNames } from "../api.js";
 import AnnotationTip from "./AnnotationTip.vue";
 import { hitCharacter } from "../selectionRange.js";
 import { buildSegments } from "../annotationPresentation.js";
+function entityTag(segment) {
+  const entity = segment.matches.find(item => item.task === 'ner' && item.spans.some(span => span.end === segment.end));
+  return entity ? entityNames[entity.label] || entity.label : undefined;
+}
 const props = defineProps({
   text: { type: String, default: "" },
   items: { type: Array, default: () => [] },
@@ -99,6 +103,7 @@ onUnmounted(() => {
       v-for="(segment, index) in segments"
       :key="`${revealKey}-${segment.start}`"
       :data-start="segment.start"
+      :data-entity="entityTag(segment)"
       :class="[
         segment.classes,
         {

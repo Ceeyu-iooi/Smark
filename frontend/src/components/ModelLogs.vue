@@ -29,7 +29,7 @@ async function load() {
   busy.value = true;
   error.value = "";
   try {
-    const result = await request("/model-logs?" + new URLSearchParams(filters));
+    const result = await request("/model-logs?" + new URLSearchParams({...filters}), {cache:"no-store"});
     if (current === sequence) { data.value = result; options.value = {datasets:result.datasets,models:result.models,providers:result.providers}; }
   } catch (e) {
     if (current === sequence) { data.value = null; error.value = e.message; }
@@ -55,7 +55,7 @@ watch(
       filters.page = 1;
     }
     clearTimeout(timer);
-    timer = setTimeout(load, 180);
+    timer = setTimeout(load, filters.query ? 180 : 0);
   },
 );
 watch(
@@ -117,7 +117,7 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
       <label>文本集<select v-model="filters.dataset" class="form-select"><option value="">全部</option>
         <option v-for="(label,id) in options.datasets" :key="id" :value="id">{{label}}</option></select></label>
     </div>
-    <div v-if="data" class="log-summary">
+    <div v-if="data" class="log-summary" :aria-busy="busy" :style="{opacity:busy ? .55 : 1}">
       <article>
         <span>总 Token（已知）</span><strong><AnimatedNumber :value="summary.promptTokens + summary.completionTokens" /></strong>
       </article>
@@ -128,12 +128,12 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
         <span>输出 Token（已知）</span><strong><AnimatedNumber :value="summary.completionTokens" /></strong>
       </article>
       <article>
-        <span>供应商输入缓存率</span
+        <span>输入缓存率（已上报）</span
         ><strong>{{
-          summary.promptTokens && !summary.unknownCacheUsage && !summary.unknownUsage
-            ? ((summary.cachedTokens / summary.promptTokens) * 100).toFixed(1) +
+          summary.measuredInput > 0
+            ? ((summary.measuredHits / summary.measuredInput) * 100).toFixed(1) +
               "%"
-            : "—"
+            : summary.calls ? "未上报" : "0%"
         }}</strong>
       </article>
       <article>
@@ -147,7 +147,7 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
       <span>远程请求 <b>{{ summary.calls }}</b> 次</span>
 
     </div>
-    <UsageCharts :hours="data.hourlySeries" :until="filters.until" v-if="data" :series="data.dailySeries || []" />
+    <UsageCharts :from="filters.from" :hours="data.hourlySeries" :until="filters.until" v-if="data" :series="data.dailySeries || []" />
     <div v-if="data" class="usage-shares">
       <section v-for="(rows,title) in {'模型用量占比':groups(data.modelTokens),'文本集用量占比':groups(data.setTokens,data.datasets)}" :key="title">
         <h2>{{title}}</h2>

@@ -20,7 +20,7 @@
 
 管理员批量分配文本，成员提交标注快照，验收人核对结果。任务队列按批次分页，展开即可查看每份文本的状态。
 
-点击头像查看「更新公告」。在「设置 → 外观」可选经典、蓝色新粗野主义或液态玻璃，均支持跟随系统切换明暗。
+点击头像查看「更新公告」。在「设置 → 外观」可选经典、明黄色新粗野主义或液态玻璃，均支持跟随系统切换明暗。
 
 ## 标注能力
 
@@ -79,6 +79,8 @@ curl -fsS http://127.0.0.1:8090/api/v1/health
 
 **首次标注**　新建文本，选中词语，添加标签并保存。使用自动标注前，在「设置 → 模型 API」配置接口、模型和密钥。
 
+**逐层核对**　展开标注索引中的图层，勾选要查看的类别。打开「语义分段」可按段阅读。双击结构化结果中的一行，或聚焦后按 Enter，右侧 JSON 会定位到对应条目。编辑后请下载副本，修改不会写回快照。
+
 **核对与导出**　点灵动球查看处理进度，在「关系与事件」核对节点和证据。点「保存 → 导出为」，将快照导出为 Markdown、JSON 或 TXT。
 
 ## 架构与设计
@@ -89,7 +91,7 @@ Spring Boot 调度任务，Node.js 智能体分块处理并校验原文位置，
 
 [系统架构原图](docs/diagrams/system-architecture.html) · [设计规范](docs/design/README.md) · [标注格式](docs/annotation-contract.md) · [Web 接口](docs/web-contract.md) · [协作规则](docs/collaboration-contract.md)
 
-开发者中心提供 [标注评测](https://smark.ceeyuiooi.com/developer?view=metrics) 和 [MySQL 表关系](https://smark.ceeyuiooi.com/developer?view=erd)。可对照三种标注模式，沿外键查看字段，下载 drawDB 文件。[评测方法与复现](docs/field-evaluation.md)
+开发者中心提供 [标注评测](https://smark.ceeyuiooi.com/developer?view=metrics) 和 [MySQL 表关系](https://smark.ceeyuiooi.com/developer?view=erd)。可对照三种标注模式，在侧栏搜索字段，拖动表卡、缩放画布，沿外键查看关联表，也可下载 drawDB 文件。[评测方法与复现](docs/field-evaluation.md)
 
 ## 数据和隐私
 

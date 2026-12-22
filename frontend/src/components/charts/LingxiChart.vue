@@ -51,7 +51,7 @@ async function draw() {
             }
             const row = hit.cell.original;
             tooltip.innerHTML = tooltipMarkup(
-              `${row.date}\n${row.total == null ? "未提供" : row.total.toLocaleString() + " " + props.unit}`,
+              `${row.date}\n${row.excluded ? "筛选范围外" : row.total == null ? "未提供" : row.total.toLocaleString() + " " + props.unit}`,
             );
             tooltip.hidden = false;
             positionTooltip(

@@ -13,7 +13,7 @@ export function draftSignature(layers) {
 }
 
 export function saveAction({
-  document, historical, sourceEditing, sourceChanged, sourceConflict, editing, draftCount,
+  document, historical, sourceEditing, sourceConflict, editing, draftCount,
   conflictReviewed, candidate, completedLayers, busy,
 }) {
   if (busy) return notice("正在保存，请稍候。");
@@ -21,7 +21,7 @@ export function saveAction({
   if (sourceEditing) {
     if (document.permissions?.editSource === false) return notice("没有修改原文的权限。");
     if (sourceConflict) return notice("请先载入最新版本，核对原文后再保存。");
-    return sourceChanged ? { kind: "source" } : notice(alreadySaved);
+    return { kind: "source" };
   }
   if (!editing && !candidate)
     return notice(document.currentSnapshotId || document.currentRevisionId ? alreadySaved : "没有需要保存的修改。");
