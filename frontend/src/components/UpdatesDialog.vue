@@ -9,6 +9,13 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
+  id: "0.1.3.1-3", tag: "0.1.3.1-3",
+  cards: [
+    {art:"glass", title:"在原文里改标签", text:"将鼠标停在标注上，展开类别即可修改。改错了可以撤销，核对后再保存。"},
+    {art:"queue", title:"从表格跳到代码", text:"在表头筛选类别，双击条目定位到 JSON。切换 Tree 查看层级，回到 Code 编辑副本。"},
+    {art:"speed", title:"金额识别，前后两轮对照", text:"查看两份语料的训练曲线与脱敏短句的逐层校验结果。",action:"查看评测",target:"metrics"}
+  ]
+},{
   id: "0.1.3.1-2", tag: "0.1.3.1-2",
   cards: [
     {art:"glass", title:"逐层校对原文", text:"展开一种标注，只看这一层。双击结果行，直接定位到右侧 JSON。"},

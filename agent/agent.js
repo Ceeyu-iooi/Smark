@@ -57,7 +57,7 @@ function cacheVariants(config) {
   return urls.flatMap(baseUrl => modes.map(jsonMode => ({ ...config, baseUrl, jsonMode })));
 }
 
-export const adapterVersion = "2.16.2";
+export const adapterVersion = "2.16.3";
 const unreadableReplies = new Set(["invalidProviderResponse","invalidJson","emptyCompletion","incompleteCompletion"]);
 const unavailableReplies = new Set(["providerUnavailable","providerTimeout","providerHttpError","providerAuthentication","providerRateLimited"]);
 const graphemeSegmenter = new Intl.Segmenter("zh", { granularity: "grapheme" });
@@ -682,7 +682,17 @@ export function paragraphUnits(text, semantic = []) {
  * Semantic evidence can suggest a topic boundary only at a complete source unit.
  */
 export function paragraphs(text, semantic = []) {
-  const units = paragraphUnits(text);
+  const legal = /(?:原告|被告|本院|诉讼请求)/u.test(text);
+  const units = paragraphUnits(text).flatMap(unit=>{
+    if(!legal)return [unit];
+    const parts=unit.itemText.split(/(?<=[：:，,])(?= *(?:事实[和与及]理由|本院经审理|[0-9]{1,2}[、.．](?![0-9])|(?:委托(?:诉讼)?代理人|原告|被告人?)[：:]))/u);
+    let start=unit.spans[0].start;
+    return parts.map(itemText=>{
+      const span={start,end:start+Array.from(itemText).length};
+      start=span.end;
+      return {itemText,spans:[span]};
+    });
+  });
   const source = Array.from(text);
   const topicStarts = new Set(semantic.map(item => item?.spans?.[0]?.start));
   const output = [];
@@ -691,7 +701,8 @@ export function paragraphs(text, semantic = []) {
   for (let index=0; index<units.length; index++) {
     const unit=units[index];
     // An explicit section marker is stronger than a model topic hint.
-    const section = /^(?:第[一二三四五六七八九十百零〇0-9]+[章节篇]|[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）)/u.test(unit.itemText);
+    const heading=unit.itemText.trimStart();
+    const section = legal && /^(?:(?:原告|被告人?|委托(?:诉讼)?代理人|法定代理人)(?:[：:]|.{1,10}[，,]|.{0,18}诉讼请求)|.{0,15}向本院提出诉讼请求|诉讼请求|事实[和与及]理由|本院(?:经审理|认定|查明)|经审理查明|[0-9]{1,2}[、.．](?![0-9]))/u.test(heading) || /^(?:第[一二三四五六七八九十百零〇0-9]+[章节篇]|[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）)/u.test(unit.itemText);
     if (!depth && !doubleQuote && !singleQuote &&
         (section || (size >= 80 && topicStarts.has(unit.spans[0].start)))) flush();
     const chars = Array.from(unit.itemText);

@@ -1,54 +1,77 @@
 <script setup>
-import {ref, computed, nextTick} from 'vue'
-const props = defineProps({rows:Array})
-const original = computed(()=>JSON.stringify(props.rows.map(({key,item})=>({layer:key,...item})),null,2))
-const draft = ref(null), input = ref(null), mirror = ref(null), message = ref('')
-const source = computed(()=>draft.value ?? original.value)
-const tokens = /"(?:\\.|[^"\\])*"(?=\s*:)|"(?:\\.|[^"\\])*"|true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g
-// Render only visible lines. Vue escapes all user-provided strings.
-const offset = ref(0)
-const lines = computed(()=>source.value.split('\n'))
-const start = computed(()=>Math.max(0,Math.floor(offset.value/22)-2))
-const painted = computed(()=>lines.value.slice(start.value,start.value+32).map(line=>{
-  let end=0
-  const parts=[]
-  for(const m of line.matchAll(tokens)){
-    const i=m.index+m[0].length
-    parts.push({text:line.slice(end,m.index)}, {text:m[0],type:m[0][0]!=='"'?'literal':/^\s*:/.test(line.slice(i))?'key':'string'})
-    end=i
-  }
-  return [...parts,{text:line.slice(end)}]
-}))
-function sync(){
-  offset.value=input.value.scrollTop
-  mirror.value.style.transform='translate('+(-input.value.scrollLeft)+'px,'+(start.value*22-offset.value)+'px)'
-}
+import {ref,computed,onMounted,onBeforeUnmount,nextTick} from 'vue'
+import {EditorView,keymap,lineNumbers,highlightActiveLine} from '@codemirror/view'
+import {EditorState} from '@codemirror/state'
+import {json} from '@codemirror/lang-json'
+import {foldGutter,foldKeymap,syntaxHighlighting,defaultHighlightStyle,unfoldAll} from '@codemirror/language'
+import {history,historyKeymap,defaultKeymap} from '@codemirror/commands'
+import JsonBranch from './JsonBranch.vue'
+
+const props=defineProps({rows:Array})
+const host=ref(), tree=ref(false), message=ref(''), selected=ref(-1)
+let view, target
+const initial=computed(()=>props.rows.map(({key,item})=>({...item,layer:key})))
+const nodes=ref([])
+onMounted(()=>{
+  view=new EditorView({parent:host.value,state:EditorState.create({
+    doc:JSON.stringify(initial.value,null,2),
+    extensions:[lineNumbers(),foldGutter(),history(),highlightActiveLine(),json(),
+      syntaxHighlighting(defaultHighlightStyle),keymap.of([...historyKeymap,...foldKeymap,...defaultKeymap]),
+      EditorView.contentAttributes.of({'aria-label':'JSON 编辑副本'}),
+      EditorView.updateListener.of(e=>{if(e.docChanged)message.value=''})]
+  })})
+})
+onBeforeUnmount(()=>view?.destroy())
 function parse(){
-  message.value=''
   try{
-    const data=JSON.parse(source.value)
-    if(Array.isArray(data) && data.every(item=>item && typeof item==="object" && !Array.isArray(item)))return data
+    const data=JSON.parse(view.state.doc.toString())
+    if(Array.isArray(data)&&data.every(x=>x&&typeof x==='object'&&!Array.isArray(x))){
+      message.value=''
+      return data
+    }
   }catch{}
-  message.value='请检查 JSON，顶层应为对象数组'
+  message.value='请检查 JSON 格式，顶层应为对象数组'
+}
+function switchView(value){
+  if(value){
+    const data=parse()
+    if(!data)return
+    nodes.value=data
+  }
+  tree.value=value
+  nextTick(()=>{if(!value)view.requestMeasure();if(target)locate(target)})
 }
 async function locate(row){
-  const entries=parse()
-  if(!entries)return
-  const index=entries.findIndex(e=>e?.layer===row.key && e.itemId===row.item.itemId)
-  if(index<0){message.value='编辑副本里找不到这条标注';return}
-  if(draft.value!==null)draft.value=JSON.stringify(entries,null,2)
-  await nextTick()
-  const line=lines.value.reduce((a,l,i)=>{if(l==='  {')a.push(i);return a},[])[index]
-  if(line==null)return
-  const el=input.value
-  const pos=lines.value.slice(0,line).join('\n').length+1
-  el.focus({preventScroll:true})
-  el.setSelectionRange(pos,pos)
-  el.scrollTop=Math.max(0,line*22-88)
-  el.scrollLeft=0
-  sync()
-  await nextTick()
-  mirror.value.children[line-start.value]?.animate([{background:'var(--accent-soft)'},{background:'transparent'}],{duration:1300})
+  const data=parse()
+  if(!data)return
+  target=row
+  selected.value=-1
+  const index=data.findIndex(x=>x.layer===row.key&&x.itemId===row.item.itemId)
+  if(index<0){message.value='副本中找不到这条标注';return}
+  selected.value=index
+  if(tree.value){
+    await nextTick()
+    const el=host.value.nextElementSibling?.querySelector('[data-index="'+index+'"]')
+    if(el){el.open=true;el.parentElement.scrollTop=el.offsetTop-el.parentElement.offsetTop}
+    return
+  }
+  // Scan the original buffer, retaining whitespace, escaped quotes and numeric precision.
+  let depth=0,quoted=false,count=-1,pos=0
+  const text=view.state.doc.toString()
+  for(let i=0;i<text.length;i++){
+    const c=text[i]
+    if(quoted&&c==='\\'){i++;continue}
+    if(c==='"')quoted=!quoted
+    if(quoted)continue
+    if(c==='{'&&depth===1&&++count===index){pos=i;break}
+    if(c==='{'||c==='[')depth++
+    if(c==='}'||c===']')depth--
+  }
+  unfoldAll(view)
+  view.dispatch({selection:{anchor:pos},effects:EditorView.scrollIntoView(pos,{y:'center'})})
+  view.contentDOM.focus({preventScroll:true})
+  requestAnimationFrame(()=>view.dom.querySelector('.cm-content .cm-activeLine')?.animate(
+    [{background:'#bfdbfe'},{background:'transparent'}],{duration:1100}))
 }
 function save(){
   const data=parse()
@@ -63,25 +86,31 @@ defineExpose({locate})
 </script>
 <template>
 <section class="json-panel">
-  <header><b>JSON · 全部条目</b><button @click="save">下载副本</button></header>
+  <header><b>annotations.json</b><div class="json-modes">
+    <button v-for="mode in ['Code','Tree']" :key="mode" :aria-pressed="tree===(mode==='Tree')" @click="switchView(mode==='Tree')">{{mode}}</button>
+  </div><button @click="save">下载副本</button></header>
   <p v-if="message" role="alert">{{message}}</p>
-  <div class="code-box">
-    <div ref="mirror" aria-hidden="true"><div v-for="(parts,i) in painted" :key="start+i"><small>{{start+i+1}}</small><span v-for="part in parts" :class="part.type">{{part.text}}</span></div></div>
-    <textarea ref="input" wrap="off" aria-label="编辑 JSON 副本" spellcheck="false" :value="source" @scroll="sync" @input="draft=$event.target.value;message='';sync()"/>
+  <div v-show="!tree" ref="host" class="code-host"></div>
+  <div v-if="tree" class="json-tree">
+    <JsonBranch v-for="(node,i) in nodes" :key="i" :name="i" :value="node" :data-index="i" :class="{chosen:i===selected}"/>
   </div>
 </section>
 </template>
 <style scoped>
-.json-panel{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg-subtle);min-width:0;display:flex;flex-direction:column;height:480px}
-header{padding:10px 16px;display:flex;justify-content:space-between;border-bottom:1px solid var(--line)}
-button{border:0;background:none;color:var(--accent)}
-p{color:var(--bs-danger);margin:4px 12px}
-.code-box{position:relative;flex:1;overflow:hidden}
-.code-box>div,.code-box textarea{position:absolute;inset:0;margin:0;padding:10px 8px 10px 62px;border:0;white-space:pre;tab-size:2;font:13px/22px Consolas,monospace;letter-spacing:0;font-variant-ligatures:none}
-.code-box>div>div{height:22px;position:relative}
-.code-box textarea{width:100%;height:100%;background:transparent!important;color:transparent!important;caret-color:var(--text);resize:none}
-textarea::selection{background:#6095eb42}
-small{position:absolute;right:calc(100% + 14px);color:var(--text-3)}
-.key{color:var(--accent)}.string{color:#117449}.literal{color:#a85626}
-[data-theme=dark] .string{color:#80daa3}[data-theme=dark] .literal{color:#ffc184}
+.json-panel{min-width:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff;color:#213653}
+header,.json-modes{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+header{padding:8px 12px;border-bottom:1px solid #e7ebf2;justify-content:space-between;font-size:13px}
+button{background:none;color:#1855bd;padding:6px 9px;border:0}
+.json-modes{background:#f2f5fb;padding:2px;border-radius:20px}
+.json-modes{position:relative;isolation:isolate;display:grid;grid-template-columns:1fr 1fr}
+.json-modes:before{content:'';position:absolute;inset:2px auto 2px 2px;width:calc(50% - 4px);border-radius:18px;background:#265fdc;z-index:-1;transition:transform .18s}
+.json-modes:has(button:last-child[aria-pressed=true]):before{transform:translateX(calc(100% + 4px))}
+.json-modes button[aria-pressed=true]{color:white}
+.json-tree,.code-host :deep(.cm-editor){height:460px;overflow:auto;font:13px/1.75 Consolas,monospace}
+.json-tree{position:relative;padding:8px 16px}
+.json-tree :deep(.chosen){background:#eef6ff}
+.code-host :deep(.cm-scroller){overflow:auto}
+.code-host :deep(.cm-gutters){background:white;color:#718096;border-color:#edf1f5}
+.code-host :deep(.cm-activeLine){background:#edf5ff}
+p{color:#bc233b;padding:8px}
 </style>

@@ -76,7 +76,7 @@ export const labelNames = {
 };
 export const entityNames = {
   PERSON: "人名",
-  LOCATION: "地名",
+  LOCATION: "地点",
   ORGANIZATION: "机构",
   TIME: "时间",
   MONEY: "金额",

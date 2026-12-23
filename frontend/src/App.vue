@@ -1093,8 +1093,8 @@ const wordInput = computed(() =>
   (draftLayers.value.segmentation || []).map(item => item.itemText).join("\n"));
 const unappliedWords = computed(() =>
   segmentationInput.value.split("\n").filter(Boolean).join("\n") !== wordInput.value);
-const historyLocked = computed(() => saving.value || pendingExtraForms.size > 0 ||
-  unappliedWords.value || Object.values(extraEditIndices).some(index => index != null));
+const historyLocked = computed(() => saving.value || (editing.value && (pendingExtraForms.size > 0 ||
+  unappliedWords.value || Object.values(extraEditIndices).some(index => index != null))));
 const selectionInfo = computed(() => selection.value && ["ner", "keywords"].includes(activeLayer.value)
   ? selectedItem(displayText.value, selection.value, activeLayer.value,
       chosenLabel.value, draftLayers.value[activeLayer.value])
@@ -1186,6 +1186,15 @@ watch(activeLayer, (task, previous) => {
   const quick = ["ner", "keywords"];
   if (!quick.includes(previous) || !quick.includes(task)) clearSelection();
 });
+function relabel(item,label){
+  if(historyLocked.value || isHistorical.value || !canAnnotate.value || processing.value)return
+  if(!combinedItems.value.some(i=>i.task===item.task&&i.itemId===item.itemId))return
+  if(!editing.value)beginEditing(item.task)
+  if(!editing.value)return
+  const index=draftItems(item.task).findIndex(i=>i.label===item.label && i.spans.some(s=>s.start===item.spans[0].start && s.end===item.spans[0].end))
+  if(index<0){actionError.value="条目已变化，请重新选择";return}
+  changeLabel(item.task,index,label)
+}
 function changeLabel(task, index, label) {
   const item = draftLayers.value[task][index];
   if (task === "ner" && draftLayers.value.ner.some((other, i) => i !== index &&
@@ -2028,9 +2037,7 @@ function discardChanges() {
                     <button v-else-if="candidateLink" class="revision-entry" @click="openCandidate(candidateLink.id)">查看自动候选 <small class="draft-pill">{{activeJob(candidateLink) ? stateNames[candidateLink.state] : "待保存"}}</small></button>
                     <DocumentHistory :document-id="current.id" external-preview @revision="viewRevision" @snapshot="viewHistory" />
                   </HoverCard>
-                  <button v-if="!editing && !sourceEditing && canAnnotate && !current.archived"
-                    class="utility-button studio-manual" :disabled="saving || processing || isHistorical"
-                    @click="beginEditing()">人工标注</button>
+
                   <button
                     v-if="!current.archived && canAnnotate && !editing && !sourceEditing"
                     class="btn btn-primary"
@@ -2145,9 +2152,9 @@ function discardChanges() {
                         </select>
                       </label>
                       <button class="tool-button" :disabled="historyLocked || !past.length"
-                        aria-keyshortcuts="Control+z Meta+z" @click="travelHistory(false)">撤销</button>
+                        aria-keyshortcuts="Control+z Meta+z" title="撤销" aria-label="撤销" @click="travelHistory(false)"><AppIcon name="undo"/></button>
                       <button class="tool-button" :disabled="historyLocked || !future.length"
-                        aria-keyshortcuts="Control+Shift+z Meta+Shift+z" @click="travelHistory(true)">重做</button>
+                        aria-keyshortcuts="Control+Shift+z Meta+Shift+z" title="重做" aria-label="重做" @click="travelHistory(true)"><AppIcon name="redo"/></button>
                     </div>
                     <div v-else class="tool-group">
                       <label class="sr-only" for="readingFont">字体</label
@@ -2202,12 +2209,13 @@ function discardChanges() {
                           current.archived ||
                           current.permissions?.editSource === false
                         "
-                        @click="startSourceEditing"
+                        title="编辑原文" aria-label="编辑原文" @click="startSourceEditing"
                       >
-                        编辑原文</button
+                        <AppIcon name="pen" :size="18"/></button
                       ><button v-if="!editing && !sourceEditing" type="button" class="tool-button"
-                        :aria-pressed="segmented" @click="segmented = !segmented">
-                        语义分段</button><button v-if="!editing && !sourceEditing && insightLayers.segmentation?.status==='success'" type="button" class="tool-button" :aria-pressed="enabledLayers.includes('segmentation')" @click="inspectLayer('segmentation')">分词</button
+                        title="语义分段" aria-label="语义分段" :aria-pressed="segmented" @click="segmented = !segmented">
+                        <AppIcon name="paragraphs" :size="18"/></button>
+                      <button v-if="!editing && !sourceEditing && canAnnotate && !current.archived" :disabled="saving || processing || isHistorical" class="tool-button" aria-label="新增标注" title="新增标注" @click="beginEditing(activeLayer || 'ner')"><AppIcon name="plus"/></button
                       >
                       <div v-if="editing || (candidate && (saving || primarySave.kind === 'candidate'))"
                         class="save-context">
@@ -2318,6 +2326,7 @@ function discardChanges() {
                     </details>
                     <AnnotationCanvas
                       :text="displayText"
+                      :editable="canAnnotate && !historyLocked && !isHistorical && !current.archived && !processing" @relabel="relabel"
                       :items="combinedItems"
                       :breaks="visualBreaks"
                       :selectable="canPick && !saving"

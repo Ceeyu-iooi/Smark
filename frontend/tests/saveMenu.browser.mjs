@@ -140,7 +140,8 @@ try {
   assert.equal(tags.length, 4);
   assert.ok(tags.every(([text, radius, height]) => /^\p{Script=Han}+ · 1$/u.test(text) && radius >= height / 2));
 
-  await button("人工标注").click();
+  await button("新增标注").click();
+  await page.getByLabel("当前标注层").selectOption("ner");
   const entity = page.locator(".inline-entity").first();
   await entity.selectOption("LOCATION");
   await button("撤销").click();
