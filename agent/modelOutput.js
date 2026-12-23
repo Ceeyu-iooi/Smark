@@ -2,7 +2,7 @@ import { canonicalEntityMatcher } from "./unicodeEvidence.js";
 import { explicitModelSymbol } from "./modelSymbolPos.js";
 import { contradictedBareMoney } from "./moneyEvidence.js";
 import { resolveEntity } from "./hybrid.js";
-import { entityLabels, positions, requireValue } from "./contract.js";
+import { entityLabels, labels as layerLabels, positions, requireValue } from "./contract.js";
 
 /** JSON object keys are strings. Do not coerce blanks, signs or fractions to indexes. */
 export function indexValue(value) {
@@ -14,6 +14,32 @@ export function indexValue(value) {
 export function orderedLabels(task, payload, units, modelOnly = false) {
   const value = payload[task];
   let labels = payload[task + "Labels"] ?? payload[task + "_labels"];
+  // Some pure-model sentence replies echo both the sentence ID and its entire
+  // literal row: [id, source sentence, label, source occurrence]. Never strip
+  // an arbitrary column or reinterpret an evidence dictionary as sentence IDs.
+  // Check the whole block before accepting any label. sourceSentences computed
+  // occurrence from every literal match in the block (including substrings).
+  if (modelOnly && (task==="sentiment" || task==="intent") && Array.isArray(value) &&
+      value.some(row=>Array.isArray(row) && row.length===4 && typeof row[1]==="string" &&
+        typeof row[2]==="string" && Number.isSafeInteger(indexValue(row[0])) &&
+        // Preserve legacy evidence tuples whose middle fields already are a
+        // canonical label and a quoted occurrence (not a source echo + label).
+        !(layerLabels[task].includes(row[1]) && Number.isSafeInteger(indexValue(row[2]))))) {
+    requireValue(!Object.hasOwn(payload,"evidence") && units.length>0 && value.length===units.length &&
+      value.every((row,i)=>Array.isArray(row) && row.length===4 && row[0]===i &&
+        row[1]===units[i].itemText && layerLabels[task].includes(row[2]) &&
+        Number.isSafeInteger(row[3]) && row[3]>=0 && row[3]===units[i].occurrence), "invalidEvidenceReference");
+    const direct=value.map(row=>row[2]);
+    // A second complete named representation must independently agree in order.
+    for (const k of [task+"Labels",task+"_labels"]) if (Object.hasOwn(payload,k)) {
+      const other=payload[k];
+      // Only a complete plain parallel array or an exact index→label object.
+      // Do not ignore extra fields, including contradictory literal evidence.
+      requireValue(other && typeof other==="object" && Object.keys(other).length===direct.length &&
+        direct.every((label,i)=>Object.hasOwn(other,i) && other[i]===label),"invalidEvidenceReference");
+    }
+    return direct;
+  }
   // Some pure-model replies use the ordinary layer key for indexed records.
   // Only exact {index,label} pairs qualify, never a literal/evidence tuple.
   // If both representations are present they must independently agree.

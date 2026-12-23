@@ -1596,13 +1596,26 @@ export async function annotate(
       return items.length ? items : null;
     } catch { return null; }
   };
+  // Apply the same final source-only NER corrections wherever an entire
+  // accepted layer came from local evidence. Never rewrite valid model rows,
+  // mixed recovery, previous receipts, or review-only candidates this way.
+  function finalizeLocalNer(items) {
+    return excludeLocalTitleTimes(request.text,mergeLocalDateClocks(request.text,items,localNlp));
+  }
+  const concreteLocalNer = items => {
+    if (!items?.length) return null;
+    const ready = finalizeLocalNer(items);
+    return ready.length ? ready : null;
+  };
   // Empty/omitted NER is weaker evidence than a provider outage. Require
   // matching Java offsets and the pure-local converter, not prompt hints alone.
   const anchoredLocalEntities = () => {
     if (mode !== "hybrid" || !javaEntityRows || previousResponse?.entityReview ||
         rejectedEntities || parts.ner?.some(part => part.items.length)) return null;
     const anchors = new Set(javaEntityRows.filter(Array.isArray).map(row => JSON.stringify(row)));
-    const items = localResult("ner")?.filter(item => item.spans.every(({start,end}) =>
+    // A readable empty/missing layer needs exact Java coordinates in the
+    // final output, not just an anchor that a later correction moves/removes.
+    const items = concreteLocalNer(localResult("ner"))?.filter(item => item.spans.every(({start,end}) =>
       anchors.has(JSON.stringify([start,end,item.label]))));
     return items?.length ? items : null;
   };
@@ -1617,9 +1630,9 @@ export async function annotate(
         !completed.every(block => !block.receivedPayload && !block.valid.ner &&
           (unreadableReplies.has(block.failures.ner) || unavailableReplies.has(block.failures.ner)))) return null;
     try {
-      const local = localEntityItems(localNlp, true);
+      const local = concreteLocalNer(localEntityItems(localNlp, true));
       const anchors = new Set(javaEntityRows.map(row => JSON.stringify(row)));
-      return local.some(item => item.spans.some(({start,end}) =>
+      return local?.some(item => item.spans.some(({start,end}) =>
         anchors.has(JSON.stringify([start,end,item.label])))) ? local : null;
     } catch { return null; }
   }
@@ -1705,10 +1718,7 @@ export async function annotate(
       }
       // Apply after all local NLP, date and record reconciliation
       // so a title candidate cannot be restored by another evidence path.
-      if (mode === "local" && task === "ner") {
-        layerItems = mergeLocalDateClocks(request.text,layerItems,localNlp);
-        layerItems = excludeLocalTitleTimes(request.text,layerItems);
-      }
+      if (mode === "local" && task === "ner") layerItems = finalizeLocalNer(layerItems);
       if (align && task === "keywords") {
         const local = mode === "local" || fromLocal ? layerItems : localResult("keywords");
         if (local?.length) layerItems = recordKeywords(request.text,local,
@@ -1838,12 +1848,16 @@ export async function annotate(
       // visible for review. Never relabel it as a positive transaction.
       const conflict = conflicts.has(task) || error.code === "unsupportedJudgmentAssertion";
       const restored = task === "ner" && !conflict && (missingNer || unavailable) && recoverMissingBlocks();
-      const alternative = conflict ? null : restored || (task === "ner" && recoverUnreadableNer()) || (missingNer ? anchoredLocalEntities() :
+      const unreadable = task === "ner" && !conflict && !restored && recoverUnreadableNer();
+      let alternative = conflict ? null : restored || unreadable || (missingNer ? anchoredLocalEntities() :
         task === "ner" && (!(unavailable || allLabelsRejected) || parts.ner?.some(part => part.items.length > 0))
         ? null : localResult(task,layers.segmentation.result?.items,evidence,
           task === "errors" && hanlpStageUsable(localNlp,"rows") &&
           scanFailures.size > 0 && [...scanFailures].every(code => isUnavailable(code) || code === "missingLayer") &&
           !parts.errors?.some(p => p.items.length)));
+      if (alternative && task === "ner" && !restored && !unreadable && !missingNer && !previousResponse?.entityReview &&
+          !parts.ner?.some(part => part.items.length))
+        alternative = concreteLocalNer(alternative);
       const coversRejected = !allLabelsRejected || (() => {
         if (task !== "ner" || !alternative) return true;
         const emitted = new Set(alternative.flatMap(row=>row.spans.map(({start,end})=>`${start}:${end}`)));
