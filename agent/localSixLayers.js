@@ -1,16 +1,43 @@
-import {assertions} from "./taxonomy.js";
-import {requireValue, validateCoverage} from "./contract.js";
+import {assertions as taxonomyAssertions} from "./taxonomy.js";
+import {convertItems, requireValue, validateCoverage} from "./contract.js";
+import {sourceSentences} from "./grounding.js";
 import {localAssertionItems} from "./localAssertionItems.js";
 import {localErrorsItems} from "./localErrors.js";
 import {localIntentItems} from "./localIntent.js";
 import {localSemanticItems} from "./localSemantic.js";
 import {localSentimentItems} from "./localSentiment.js";
+import {structuralItems} from "./localStructure.js";
+
+function assertions(task,text,nlp) {
+  try {
+    return localAssertionItems(task,text,nlp);
+  } catch (error) {
+    if (error.code !== "localEvidenceInsufficient" || !nlp?.frames) throw error;
+    return structuralItems(task,text,nlp.frames);
+  }
+}
+
+// Resolve only entire neutral statements. One unsupported sentence, an
+// embedded opinion, attribution or incomplete predicate defeats this proof.
+function speechLayer(task,text,nlp,analyzer) {
+  try {
+    return analyzer(text,nlp);
+  } catch (error) {
+    if (!nlp?.localOnly || !["localSentimentUncertain","localIntentUncertain"].includes(error.code) ||
+        text.length>1024 || /[？！?!；;，,：:“”‘’]|表达|声称|表示|要求|委托|感觉|请|怀疑|认为|恐怕|遗憾|满意|喜欢|失望|反对|赞同|感到|糟糕|友好|优秀|开心|感谢|讨厌|希望|批评|表扬|谴责|恶意|愤怒/u.test(text)) throw error;
+    const sentences=sourceSentences(text);
+    const events=assertions("events",text,nlp);
+    if (events.length!==sentences.length || events.some((e,i)=>e.itemText!==sentences[i].itemText ||
+        !/^(?:交给|转交给|送给|送交|移交|交付|递交|提交|转交|归还|返还|支付|收购|签署|签订|收到|修复|制作|研发|购买|发布|参加|举办|出席|召开)$/u.test(e.label))) throw error;
+    return convertItems(task,sentences.map(s=>({...s,label:task==="intent"?"INFORM":"NEUTRAL"})),text);
+  }
+}
 
 const analyzers = new Map([
-  ["relations", (text, nlp) => localAssertionItems("relations", text, nlp)],
-  ["events", (text, nlp) => localAssertionItems("events", text, nlp)],
-  ["sentiment", localSentimentItems],
-  ["intent", localIntentItems],
+  ["relations", (text, nlp) => assertions("relations", text, nlp)],
+  ["events", (text, nlp) => assertions("events", text, nlp)],
+  ["sentiment", (text,nlp)=>speechLayer("sentiment",text,nlp,localSentimentItems)],
+  ["intent", (text,nlp)=>speechLayer("intent",text,nlp,localIntentItems)],
   ["semantic", localSemanticItems],
   ["errors", localErrorsItems],
 ]);
@@ -32,7 +59,7 @@ export function localSixItems(task, text, nlp, judgment = null, expand = false) 
       items = judgment(task, []);
       if (!items.length) items = judgment(task, analyze(text, nlp));
     } else if(expand && (task==="relations" || task==="events")){
-      items=assertions(task,text)
+      items=taxonomyAssertions(task,text)
       if(!items.length)items=analyze(text,nlp)
     } else items = analyze(text, nlp);
     requireValue(Array.isArray(items), "invalidAnnotation");

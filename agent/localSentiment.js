@@ -1,5 +1,5 @@
 import { speechEvidence } from "./speechEvidence.js";
-import { documentarySentences, isCaseRecord, recordAct } from "./localRecord.js";
+import { contactReport, documentarySentences, isCaseRecord, recordAct } from "./localRecord.js";
 import { convertItems, requireValue, validateCoverage } from "./contract.js";
 import { sourceSentences } from "./grounding.js";
 
@@ -137,14 +137,35 @@ export function objectiveCaseNarrative(text) {
     [null, "NEUTRAL"].includes(sentenceLabel(text));
 }
 
-export function localSentimentItems(text) {
+// Apply to both lexical votes and worker assistance. A mention of an
+// evaluation, an incentive policy or reported speech is not a direct vote.
+export function mentionsOpinion(sentence) {
+  return /^(?:今天|昨天|刚才|当时|随后)?[，,]?(?:他|她|他们|她们|同事|同学|老师|客服|邻居|对方|顾客|客户|用户|商家|店员|朋友|负责人)(?:曾经|刚刚|曾|还|刚|又)?(?:说(?:过|道)?(?!话|明|法|服)|声称|表示|提到|转述|宣称|反馈称)/u.test(sentence) ||
+    /(?:主题|标题|题目|课题|关键词|范例|例句|示例|术语|词语|字样|含义|定义|教程|研究对象).{0,20}(?:好评|差评|满意|失望|喜欢|讨厌)|(?:好评|差评)(?:分析|统计|管理|分类|样本|数据|字样|标签|示例|识别|数量|总数|数量占比|指标|标准)/u.test(sentence) ||
+    /(?:禁止|不得|严禁|不允许|避免|要求|诱导|鼓励|索要|收集).{0,14}(?:好评|差评)|(?:好评|差评)(?:返现|有奖|换取|赠送|奖励|返利)/u.test(sentence);
+}
+
+export function localSentimentItems(text, evidence) {
   const record = isCaseRecord(text);
   const sentences = sourceSentences(text);
   const documents = documentarySentences(text, sentences);
   const raw = sentences.map(sentence => {
     const { itemText, occurrence } = sentence;
     let label = sentenceLabel(itemText);
-    const report = record && (documents.has(sentence) || recordAct(itemText));
+    // Information seeking and basic service requests do not imply
+    // dissatisfaction. Require both speech form and a neutral object.
+    if (!label && evidence?.localOnly && !record &&
+        /^(?:(?:请问[，,]?)?[\p{Script=Han}]{0,14}(?:有|支持|包含|提供)(?:哪些|什么)?(?:地铁站|公交站|停车场|选项|功能|文件格式|接口|课程|座位|班次|服务)(?:吗|么)?[？?]|(?:请|麻烦您?|烦请|可以|能否)(?:帮我|为我|给我|替我)?(?:把|将)?(?:一份)?(?:修改|确认|查询|核实|更改|提供|发送|打印|取消|补发)?(?:收货地址|地址|订单|发票|车票|课表|课程表|时间表|清单|编号)(?:发给我|寄给我|给我)?(?:吗|么)?[。？?]?)$/u.test(itemText) &&
+        !/为什么|怎么|难道|假如|假设|如果|据说|说|问过|怀疑|竟然|不|没|太|故障|糟|差|真|坏|取消不了/u.test(itemText))
+      label="NEUTRAL";
+    if (!label && evidence?.localOnly && !record && evidence.opinions instanceof Map) {
+      const opinion=evidence.opinions.get(itemText);
+      if (opinion==="POSITIVE" || opinion==="NEGATIVE") label=opinion;
+    }
+    if (evidence?.localOnly && !record && (label==="POSITIVE" || label==="NEGATIVE"))
+      requireValue(!mentionsOpinion(itemText), "localSentimentUncertain", "转述或评价用语缺乏直接态度，请核对。");
+    const report = record && (documents.has(sentence) || recordAct(itemText) ||
+      evidence?.localOnly && contactReport(itemText));
     // In a financial record these refer to elapsed time, knowledge or a
     // delayed payment. Do not suppress any independent evaluative phrase.
     const view = report && /借|款|到期|债|催|还钱|利息|利率|本金|辩称|被告/u.test(itemText)

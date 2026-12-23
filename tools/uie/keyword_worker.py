@@ -1,5 +1,5 @@
 """Isolated loopback prototype: locally re-rank, never produce model-generated text."""
-from concurrent.futures import Future, TimeoutError as FutureTimeout
+from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -16,6 +16,9 @@ coalesce = True
 request_slots = BoundedSemaphore(12)
 flight_lock = Lock()
 flights = {}
+# Keep ranker tensor allocations on one reusable thread. Only the current
+# gate holder submits; the executor cannot build an unbounded request queue.
+executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="keywords")
 
 def compute(body):
     if queue_enabled and not slots.acquire(blocking=False):
@@ -25,7 +28,7 @@ def compute(body):
         if not locked:
             return 503, {"error":"busy"}
         try:
-            return 200, ranked(body)
+            return 200, executor.submit(ranked, body).result()
         except Exception:
             return 503, {"error":"unavailable"}
         finally:

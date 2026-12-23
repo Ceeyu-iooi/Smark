@@ -21,23 +21,35 @@ const brackets = new Map([['“','”'],['‘','’'],['「','」'],['『','』'
 const strong = /[。！？!?；;]/u;
 const comma = /[，,]/u;
 const sc = /\s/u;
-function frame(body) {
+// Paired connective evidence needs both sides in the same unquoted unit.
+const discourse = [
+  ['TOPIC', /^(?:本研究|本报告|本文|本项目|本课题|本次实验|本章|本节)(?:的目的(?:是|在于)|旨在|主要关注|重点考察|聚焦于|着眼于)/u],
+  ['EXPLANATION', /^(?:(?:之所以|[^，,。！？]{1,18}之所以)[^，,。！？]{1,36}[，,]?\s*(?:是因为|是由于|在于)|所谓[^，,。！？]{1,22}[，,]?\s*(?:就是指|是指(?!挥)|指的是))/u],
+  ['CONCLUSION', /^(?:由此(?:可以|可)(?:推断|推知|得出|判断)|据此(?:可以|可)(?:推断|得出|认定)|这(?:一结果|些结果|一现象)?(?:表明|说明)(?!书|文|材料|了什么))[，,：:]?/u],
+];
+function frame(body,localOnly) {
   const s=body.replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u,'').trim();
   if (!/[\p{L}\p{N}]/u.test(s) || guess.test(s) || meta.test(s) || /[？?]$/u.test(s)) return null;
-  for (const [label,re] of frames) {
+  const supplemental=localOnly && !/[“”‘’「」『』\x60]|并非|不代表|不足以|是否|假设|据说|待验证/u.test(s);
+  for (const [label,re] of supplemental?[...frames,...discourse]:frames) {
     const m=re.exec(s); if (!m) continue;
     const tail=s.slice(m[0].length).trim();
     if (/[\p{L}\p{N}]/u.test(tail) && !missing.test(tail) && !guess.test(tail)) return label;
   }
   return null;
 }
-function ordinal(body) {
+function numericOrdinal(body) {
+  const m=/^(?:([1-9]\d?)([、.．])|[（(]([1-9]\d?)[）)])\s*(?=[\p{Script=Han}A-Za-z])/u.exec(body);
+  return m ? [m[2]??"bracket",Number(m[1]??m[3])] : null;
+}
+function ordinal(body,localOnly) {
+  if(localOnly && numericOrdinal(body))return numericOrdinal(body);
   const m=inlineOrdinal.exec(body); if (!m||!/[\p{L}\p{N}]/u.test(body.slice(m[0].length))) return null;
   if (m[1]) return ['steps',order.indexOf(m[1])+1];
   if (m[2]) return [m[3],han.indexOf(m[2])+1];
   return ['circled',m[4].codePointAt(0)-0x245f];
 }
-function prose(chars,row,record) {
+function prose(chars,row,record,localOnly) {
   const out=[],stack=[]; let from=row.start;
   const emit=(at)=>{
     let l=from,r=at;from=at;
@@ -68,16 +80,31 @@ function prose(chars,row,record) {
   }
   emit(row.end);
   if(stack.length||code)return [{start:row.start,end:row.end,label:'OTHER'}];
+  if(localOnly){
+    // Split a heading from its first item only after a matching second
+    // item was observed outside all paired delimiters. Never split dates.
+    for(let i=0;i+1<out.length;i++){
+      const p=out[i],next=numericOrdinal(out[i+1].body);
+      if(!next||next[1]!==2)continue;
+      const prefix=/^[^：:。；;“”「」『』《》\x60]{1,80}[：:]\s*/u.exec(p.body)?.[0];
+      if(!prefix||guess.test(prefix)||meta.test(prefix))continue;
+      const body=p.body.slice(prefix.length),first=numericOrdinal(body);
+      if(!first||first[1]!==1||first[0]!==next[0])continue;
+      const start=p.start+Array.from(prefix).length;
+      out.splice(i,1,{start:p.start,end:start,body:prefix},{start,end:p.end,body});
+      i++;
+    }
+  }
   return out.map((p,i)=>{
-    const m=ordinal(p.body);
+    const m=ordinal(p.body,localOnly);
     const adjacent=[[-1,out[i-1]], [1,out[i+1]]].some(([d,b])=>{
       if(!m||!b||guess.test(b.body)||meta.test(b.body)||/[?？]$/u.test(b.body))return false;
-      const q=ordinal(b.body);
+      const q=ordinal(b.body,localOnly);
       return q&&q[0]===m[0]&&(q[1]===m[1]+d||
         (m[0]==='steps' && (d>0?m[1]===2&&q[1]===4:m[1]===4&&q[1]===2)));
     });
     const list=adjacent&&!guess.test(p.body)&&!meta.test(p.body)&&!/[?？]$/u.test(p.body);
-    return {start:p.start,end:p.end,label:list?'LIST_ITEM':frame(p.body)??(record ? recordStructure(p.body) : null)??'OTHER'};
+    return {start:p.start,end:p.end,label:list?'LIST_ITEM':frame(p.body,localOnly)??(record ? recordStructure(p.body) : null)??'OTHER'};
   });
 }
 
@@ -85,7 +112,7 @@ function prose(chars,row,record) {
  * all-OTHER result as a successful semantic detection (no structural evidence).
  * OTHER outside supported evidence is a residual category, not high confidence.
  */
-export function localSemanticItems(text) {
+export function localSemanticItems(text,options) {
   requireValue(typeof text==='string'&&text.isWellFormed(),'invalidText');
   const chars=Array.from(text);
   requireValue(chars.length>0&&chars.length<=10000&&text.trim(),'invalidText');
@@ -98,7 +125,7 @@ export function localSemanticItems(text) {
     if(e&&e.fullSpan.start===row.start){
       ranges.push({...e.fullSpan,label:e.label});consumed=e.fullSpan.end;j++;continue;
     }
-    if(row.kind==='source') ranges.push(...prose(chars,row,record));
+    if(row.kind==='source') ranges.push(...prose(chars,row,record,options?.localOnly));
     else ranges.push({start:row.start,end:row.end,label:'OTHER'});
   }
   requireValue(ranges.some(r=>r.label!=='OTHER'),'localEvidenceInsufficient','未识别到有明确依据的语义结构，请人工复核。');

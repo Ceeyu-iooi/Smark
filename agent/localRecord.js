@@ -6,6 +6,15 @@ const parties = /(?:原告|被告|上诉人|申请人|公诉机关)/u;
 const proceeding = /本院|法院|审理|诉讼|开庭|裁定|判决|诉称|辩称|诉请|诉状|起诉|指控|审判/u;
 export const isCaseRecord = text => parties.test(text) && proceeding.test(text);
 
+// Reported contact attempts are evidence of communication only. Quoted
+// content cannot supply the participant, action or narrator's intention.
+export function contactReport(text) {
+  if (text.length>420 || /[?？!！]|假如|如果|请求|希望|计划|威胁|建议|命令|(?<!的)承诺|例句|要求|应当|可能|也许|声称|请问/u.test(text)) return false;
+  const view=text.replace(/“[^“”\r\n。！？]{1,90}”|「[^「」\r\n。！？]{1,90}」/gu,"□");
+  return !blocked.test(view) && parties.test(view) &&
+    /(?:未能|未曾|没有|不再|拒绝|未|不)(?:接听|接收|接|回复|回拨)(?:其|对方|原告|被告)?的?(?:电话|来电|短信|消息)|(?:拨打|回拨).{0,18}(?:电话|号码).{0,10}(?:未接通|无人接听|已停机|关机)|(?:电话|手机|号码)(?:已|已经|一直)?(?:停机|关机|无人接听|无法接通)/u.test(view);
+}
+
 const metadata = /^(?:原告|被告|上诉人|被上诉人|申请人|被申请人|公诉机关|第三人|委托(?:诉讼)?代理人|法定代表人|负责人|住所地?|住址|统一社会信用代码|组织机构代码|审判长|审判员|书记员|辩护人|执行人|经营者|原审原告|原审被告|案号|民事判决书|刑事判决书)/u;
 const procedure = /本院|人民法院|诉讼请求|诉讼费|案件受理费|审理|立案|开庭|到庭|答辩|缺席|审判|质证|举证|证据|辩称|诉称|查明|公诉|判决|裁定|调解|起诉|诉至|上诉|执行费|仲裁|人民检察院|事实[与和及]理由|予以支持|予以采信|不予支持|依法|判令|诉请|诉讼代理人/u;
 const transaction = /利率|月息|还清|付清|到期|结息|本息|保证责任|借款|借贷|借据|欠条|借条|欠款|出借|借给|利息|本金|还款|偿还|归还|担保|清偿|支付|给付|货款|合同|签订|签署|转账|收款|收据|转款|汇款|违约金|赔偿|欠付|拖欠|交付|贷款|债务|债权|履行|逾期|约定|结算|催讨|催收|返还|收取|结清|欠下|欠原告|欠被告/u;

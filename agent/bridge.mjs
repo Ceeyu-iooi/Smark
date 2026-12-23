@@ -6,6 +6,9 @@ import { parseStrictJson } from "./json.js";
 import { runtimeRoot } from "./provider.js";
 import { enrichKeywordHints } from "./keywordHints.js";
 import { enrichUieHints } from "./uieHints.js";
+import { enrichLocalStructure } from "./localStructure.js";
+import { enrichLocalOpinion } from "./localOpinion.js";
+import { enrichSpelling } from "./localSpelling.js";
 
 try {
   const buffers = [];
@@ -44,7 +47,12 @@ try {
         (item) => item.id === (envelope.provider || settings.provider),
       );
     }
-    const enrichedNlp = mode === "model" ? null : await enrichUieHints(envelope.request, envelope.localNlp, {previousResponse:envelope.previousResponse});
+    let enrichedNlp = mode === "model" ? null : await enrichUieHints(envelope.request, envelope.localNlp, {previousResponse:envelope.previousResponse});
+    if (mode === "local") {
+      enrichedNlp = await enrichLocalStructure(envelope.request, enrichedNlp, envelope.previousResponse);
+      enrichedNlp = await enrichLocalOpinion(envelope.request, enrichedNlp, envelope.previousResponse);
+      enrichedNlp = await enrichSpelling(envelope.request, enrichedNlp, envelope.previousResponse);
+    }
     result = await annotate(envelope.request, config, {
       mode,
       previousResponse: envelope.previousResponse,
