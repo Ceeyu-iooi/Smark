@@ -10,6 +10,8 @@ const paths = {
   panel: 'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2z M9 3v18',
   down: 'M6 9l6 6 6-6',
   overview: 'M3 3h7v8H3z M14 3h7v5h-7z M3 15h7v6H3z M14 12h7v9h-7z',
+  undo:'M8 4L3 9l5 5M3 9h12a6 6 0 0 1 0 12',
+  redo:'M16 4l5 5-5 5m5-5H9a6 6 0 0 0 0 12',
   pen: 'M4 16L17 3l4 4L8 20l-5 1z M14 6l4 4',
   keyboard: 'M2 5h20v14H2z M6 9h.01 M10 9h.01 M14 9h.01 M18 9h.01 M6 13h.01 M10 13h8',
   bell: 'M5 17h14l-2-3V9a5 5 0 0 0-10 0v5z M10 21h4',

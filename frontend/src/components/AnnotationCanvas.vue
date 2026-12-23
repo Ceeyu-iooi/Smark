@@ -11,7 +11,7 @@ function entityTag(segment) {
 const props = defineProps({
   text: { type: String, default: "" },
   items: { type: Array, default: () => [] },
-  selectable: Boolean,
+  selectable: Boolean, editable:Boolean,
   pointMode: Boolean,
   picked: Object,
   focusedItem: String,
@@ -20,15 +20,11 @@ const props = defineProps({
   revealKey: String,
   breaks: { type: Array, default: () => [] },
 });
-const emit = defineEmits(["select", "focus", "point"]);
+const emit = defineEmits(["relabel","select", "focus", "point"]);
 const canvas = ref(null),
   tip = ref(null);
 const segments = computed(() => buildSegments(props.text, props.items, props.breaks,
   [props.focusRange, props.picked].filter(Boolean).flatMap(r => [r.start, r.end])));
-const tipHeight = computed(() => {
-  const maxRows = segments.value.reduce((max, entry) => Math.max(max, entry.matches.length), 0);
-  return Math.min(320, 90 + maxRows * 29);
-});
 function selectText() {
   if (!props.selectable) return;
   const selection = window.getSelection();
@@ -92,11 +88,11 @@ onUnmounted(() => {
     :style="{
       fontFamily: preferences?.fontFamily,
       fontSize: `${preferences?.fontSize || 19}px`,
-      lineHeight: preferences?.lineHeight || 2.1,
+      lineHeight: items.some(i=>i.task==='ner') ? Math.max(2,preferences?.lineHeight || 2.1) : preferences?.lineHeight || 2.1,
     }"
     @pointerdown="startGesture"
     @keyup="selectText"
-    @pointerleave="tip?.hide()"
+    @pointerleave="tip?.leave()"
     @wheel="tip?.hide()"
   >
     <span
@@ -105,7 +101,7 @@ onUnmounted(() => {
       :data-start="segment.start"
       :data-entity="entityTag(segment)"
       :class="[
-        segment.classes,
+        segment.classes, entityTag(segment) ? 'tag-'+segment.matches.find(i=>i.task==='ner').label : '',
         {
           'semantic-break': segment.breakBefore,
           'studio-picked': picked && segment.start >= picked.start && segment.end <= picked.end,
@@ -135,9 +131,9 @@ onUnmounted(() => {
               .join('；')
           : undefined
       "
-      @pointermove="tip?.show(segment, $event)"
+      @pointerenter="tip?.show(segment, $event)" @pointerleave="tip?.leave()" @pointerup="!selectable && tip?.show(segment,$event,true)"
       @focus="tip?.show(segment, $event)"
-      @blur="tip?.hide()"
+      @blur="tip?.leave()"
       @click="
         !pointMode && segment.matches.length &&
         emit(
@@ -154,5 +150,5 @@ onUnmounted(() => {
       >{{ segment.text }}</span
     >
   </div>
-  <AnnotationTip v-if="!selectable" ref="tip" :key="revealKey" :tip-height="tipHeight"/>
+  <AnnotationTip ref="tip" :key="revealKey" :editable="editable" @relabel="(item,label)=>emit('relabel',item,label)"/>
 </template>

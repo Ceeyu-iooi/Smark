@@ -151,11 +151,10 @@ function caption(task,item,index) {
                   ? "已检查，未检出疑似错误。" : "本层暂无标注条目" }}
               </p>
               <div v-else-if="groupedTasks.includes(card.task)" class="extraction-groups">
+                <div class="tag-actions"><button @click="hidden=[]">全选</button><button @click="hidden=clusters(card).map(g=>g.key)">全不选</button></div>
                 <section v-for="(group, i) in clusters(card)" :key="group.key" class="tag-group"
                   :style="{ '--hue': (216 + i * 79) % 360 }" :data-label="group.code">
-                  <input :aria-label="'显示' + group.name" type="checkbox"
-                    :checked="!hidden.includes(group.key)" @change="toggleTag(group.key)" />
-                  <HoverCard :label="group.name + ' · ' + group.count">
+                  <HoverCard toggle :pressed="!hidden.includes(group.key)" @choose="toggleTag(group.key)" :label="group.name + ' · ' + group.count">
                     <template #default="{ close }">
                       <strong>{{ group.name }} · {{ group.count }} 项</strong>
                       <button v-for="entry in group.entries" :key="entry.text" class="extraction-chip"

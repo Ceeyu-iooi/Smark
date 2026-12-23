@@ -1,5 +1,6 @@
 <script setup>
 import {ref,computed} from 'vue'
+import Dual from './Dual.vue'
 import Plot from './Plot.vue'
 import training from './boundaries.json'
 import runs from './comparison.json'
@@ -55,8 +56,9 @@ const output={xAxis:{type:'value',max:corpus.documents},yAxis:{...category(label
 </script>
 <template>
 <div class="field-studio">
-  <header><div><h1>标注评测</h1><p>姓名边界训练 · 真实语料覆盖 · 原创短文对照</p></div>
+  <header><div><h1>标注评测</h1><p>金额与姓名边界训练 · 分组抽样 · 逐层对照</p></div>
     <a href="#routes">比较三种模式 ↓</a></header>
+  <Dual/>
   <div class="duo">
     <section><header><h2>姓名边界学习曲线</h2><select aria-label="训练指标" v-model="signal"><option value="loss">交叉熵损失</option><option value="score">弱标签 F1</option></select></header>
       <p>横轴为训练轮次，拖动下方滑块查看局部变化</p><Plot :option="line"/></section>

@@ -15,12 +15,19 @@ const rows=computed(()=>layers.value.flatMap(([key,layer])=>(layer.result?.items
   text:item.itemText||[item.subject?.itemText,item.object?.itemText].filter(Boolean).join(' → ')||JSON.stringify(item.roles||item),
   range:(item.spans||[]).map(span=>'['+span.start+', '+span.end+')').join(' ')
 }))));
+const list=ref()
+function placeList(event){
+  const rect=event.currentTarget.getBoundingClientRect()
+  Object.assign(list.value.style,{left:Math.max(6,Math.min(rect.left,innerWidth-200))+'px',
+    top:rect.bottom+260<innerHeight?rect.bottom+4+'px':'auto',
+    bottom:rect.bottom+260<innerHeight?'auto':innerHeight-rect.top+4+'px'})
+}
 const category=ref('');
 const filtered=computed(()=>rows.value.filter(row=>!filter.value||filter.value===row.key));
 const categories=computed(()=>[...new Set(filtered.value.map(row=>row.label))]);
 const visible=computed(()=>filtered.value.filter(row=>!category.value||category.value===row.label));
 watch([filter,()=>props.doc.id],()=>category.value='');
-watch([category,()=>props.doc.id],()=>page.value=1);
+watch([category,filter,()=>props.doc.id],()=>page.value=1);
 const types=computed(()=>['keywords','pos','ner','sentiment','intent','errors'].filter(key=>rows.value.some(row=>row.key===key)));
 watch(types,keys=>{if(!keys.includes(task.value))task.value=keys[0]}, {immediate:true});
 const details=computed(()=>rows.value.filter(row=>row.key===task.value).map(({item},index)=>({item,index})));
@@ -56,14 +63,18 @@ function download(){
           </div>
         </details>
       </header>
-      <div class="result-filters">
-        <label>图层<select aria-label="筛选图层" v-model="filter"><option value="">全部图层</option><option v-for="[key] in layers" :key="key" :value="key">{{ taskNames[key] }}</option></select></label>
-        <label>类别<select aria-label="筛选类别" v-model="category"><option value="">全部类别</option><option v-for="name in categories" :key="name" :value="name">{{ name }}</option></select></label>
-      </div>
       <div class="result-split"><div class="table-responsive">
         <table class="table results-table" role="table">
           <caption class="visually-hidden">当前筛选的结构化标注，区间使用从零开始、左闭右开的 Unicode 码点</caption>
-          <thead role="rowgroup"><tr role="row"><th scope="col">图层</th><th scope="col">类别</th><th scope="col">内容</th><th scope="col">码点区间</th></tr></thead>
+          <thead role="rowgroup"><tr role="row"><th scope="col"><select aria-label="筛选图层" v-model="filter"><option value="">全部图层</option><option v-for="[key] in layers" :key="key" :value="key">{{ taskNames[key] }}</option></select></th>
+          <th scope="col"><button aria-label="筛选类别" popovertarget="label-list" @click="placeList">{{category||'全部类别'}} ⌄</button>
+            <div id="label-list" ref="list" popover>
+              <button @click="category='';list.hidePopover()">全部类别</button>
+              <button v-for="name in categories" :key="name" @click="category=name;list.hidePopover()">
+                <span class="result-label" :style="{'--hue':(name.charCodeAt(0)*71+name.length*37)%360}">{{ name }}</span>
+              </button>
+            </div>
+          </th><th scope="col">内容</th><th scope="col">码点区间</th></tr></thead>
           <tbody role="rowgroup"><tr role="row" v-for="r in visible.slice((page-1)*40,page*40)" :key="r.key+r.item.itemId" tabindex="0" @keydown.enter="editor.locate(r)" @dblclick="editor.locate(r)">
             <td role="cell" class="result-layer">{{ taskNames[r.key] }}</td>
             <td role="cell" class="result-category"><span class="result-label" :style="{'--hue':(r.label.charCodeAt(0)*71+r.label.length*37)%360}">{{ r.label }}</span></td>
@@ -104,7 +115,8 @@ function download(){
 .results-panel :is(select,summary,button,a):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media(max-width:640px) {
   .results-panel .results-table, .results-table tbody { display:block; width:100%; min-width:0; position:relative; }
-  .results-table thead { position:absolute; width:1px; height:1px; margin:-1px; clip-path:inset(50%); overflow:hidden; }
+  .results-table thead tr {display:flex;gap:8px}
+  .results-table thead th:nth-child(n+3){display:none}
   .results-table tbody tr { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:6px 10px; padding:12px 0; border-top:1px solid var(--line); }
   .results-panel .results-table td { min-width:0; max-width:none; border:0; padding:0; background:none; }
   .result-layer { color:var(--text-2); font-size:.8rem; align-self:center; }
@@ -117,4 +129,11 @@ function download(){
   .result-filters select { max-width:100%; width:100%; }
   .result-pagination { justify-content:space-between; }
 }
+
+.results-heading{margin-bottom:14px}
+.results-table th{position:sticky;top:0;z-index:2;background:var(--raised)}
+.results-table th :is(button,select){border:0;background:var(--bg-muted);color:var(--text);border-radius:8px;padding:7px;white-space:nowrap}
+#label-list{inset:auto;margin:0;background:var(--raised);border:1px solid var(--line);padding:6px;border-radius:12px;width:190px;max-height:248px;box-shadow:var(--paper-shadow)}
+#label-list button{display:block;text-align:left;background:transparent;width:100%}
+#label-list button:hover{background:var(--bg-muted)}
 </style>

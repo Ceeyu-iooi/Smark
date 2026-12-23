@@ -1,0 +1,440 @@
+[
+  {
+    "source": "csv",
+    "split": 0,
+    "n": 40,
+    "layers": [
+      {
+        "key": "segmentation",
+        "ok": 40,
+        "items": 16292,
+        "nonempty": 40
+      },
+      {
+        "key": "keywords",
+        "ok": 40,
+        "items": 399,
+        "nonempty": 40
+      },
+      {
+        "key": "pos",
+        "ok": 40,
+        "items": 16292,
+        "nonempty": 40
+      },
+      {
+        "key": "ner",
+        "ok": 40,
+        "items": 1683,
+        "nonempty": 40
+      },
+      {
+        "key": "paragraphs",
+        "ok": 40,
+        "items": 357,
+        "nonempty": 40
+      },
+      {
+        "key": "relations",
+        "ok": 39,
+        "items": 206,
+        "nonempty": 39
+      },
+      {
+        "key": "events",
+        "ok": 39,
+        "items": 137,
+        "nonempty": 39
+      },
+      {
+        "key": "sentiment",
+        "ok": 33,
+        "items": 471,
+        "nonempty": 33
+      },
+      {
+        "key": "intent",
+        "ok": 34,
+        "items": 483,
+        "nonempty": 34
+      },
+      {
+        "key": "semantic",
+        "ok": 40,
+        "items": 622,
+        "nonempty": 40
+      },
+      {
+        "key": "errors",
+        "ok": 40,
+        "items": 0,
+        "nonempty": 0
+      }
+    ]
+  },
+  {
+    "source": "csv",
+    "split": 1,
+    "n": 40,
+    "layers": [
+      {
+        "key": "segmentation",
+        "ok": 40,
+        "items": 16743,
+        "nonempty": 40
+      },
+      {
+        "key": "keywords",
+        "ok": 40,
+        "items": 397,
+        "nonempty": 40
+      },
+      {
+        "key": "pos",
+        "ok": 40,
+        "items": 16743,
+        "nonempty": 40
+      },
+      {
+        "key": "ner",
+        "ok": 40,
+        "items": 1799,
+        "nonempty": 40
+      },
+      {
+        "key": "paragraphs",
+        "ok": 40,
+        "items": 344,
+        "nonempty": 40
+      },
+      {
+        "key": "relations",
+        "ok": 40,
+        "items": 227,
+        "nonempty": 40
+      },
+      {
+        "key": "events",
+        "ok": 39,
+        "items": 144,
+        "nonempty": 39
+      },
+      {
+        "key": "sentiment",
+        "ok": 30,
+        "items": 440,
+        "nonempty": 30
+      },
+      {
+        "key": "intent",
+        "ok": 33,
+        "items": 485,
+        "nonempty": 33
+      },
+      {
+        "key": "semantic",
+        "ok": 40,
+        "items": 628,
+        "nonempty": 40
+      },
+      {
+        "key": "errors",
+        "ok": 40,
+        "items": 0,
+        "nonempty": 0
+      }
+    ]
+  },
+  {
+    "source": "csv",
+    "split": 2,
+    "n": 40,
+    "layers": [
+      {
+        "key": "segmentation",
+        "ok": 40,
+        "items": 16452,
+        "nonempty": 40
+      },
+      {
+        "key": "keywords",
+        "ok": 40,
+        "items": 399,
+        "nonempty": 40
+      },
+      {
+        "key": "pos",
+        "ok": 40,
+        "items": 16452,
+        "nonempty": 40
+      },
+      {
+        "key": "ner",
+        "ok": 40,
+        "items": 1708,
+        "nonempty": 40
+      },
+      {
+        "key": "paragraphs",
+        "ok": 40,
+        "items": 349,
+        "nonempty": 40
+      },
+      {
+        "key": "relations",
+        "ok": 40,
+        "items": 241,
+        "nonempty": 40
+      },
+      {
+        "key": "events",
+        "ok": 40,
+        "items": 148,
+        "nonempty": 40
+      },
+      {
+        "key": "sentiment",
+        "ok": 30,
+        "items": 428,
+        "nonempty": 30
+      },
+      {
+        "key": "intent",
+        "ok": 31,
+        "items": 443,
+        "nonempty": 31
+      },
+      {
+        "key": "semantic",
+        "ok": 40,
+        "items": 620,
+        "nonempty": 40
+      },
+      {
+        "key": "errors",
+        "ok": 40,
+        "items": 4,
+        "nonempty": 2
+      }
+    ]
+  },
+  {
+    "source": "json",
+    "split": 0,
+    "n": 40,
+    "layers": [
+      {
+        "key": "segmentation",
+        "ok": 40,
+        "items": 8348,
+        "nonempty": 40
+      },
+      {
+        "key": "keywords",
+        "ok": 40,
+        "items": 385,
+        "nonempty": 40
+      },
+      {
+        "key": "pos",
+        "ok": 40,
+        "items": 8348,
+        "nonempty": 40
+      },
+      {
+        "key": "ner",
+        "ok": 40,
+        "items": 1000,
+        "nonempty": 39
+      },
+      {
+        "key": "paragraphs",
+        "ok": 40,
+        "items": 118,
+        "nonempty": 40
+      },
+      {
+        "key": "relations",
+        "ok": 6,
+        "items": 11,
+        "nonempty": 6
+      },
+      {
+        "key": "events",
+        "ok": 7,
+        "items": 7,
+        "nonempty": 7
+      },
+      {
+        "key": "sentiment",
+        "ok": 12,
+        "items": 44,
+        "nonempty": 12
+      },
+      {
+        "key": "intent",
+        "ok": 15,
+        "items": 66,
+        "nonempty": 15
+      },
+      {
+        "key": "semantic",
+        "ok": 8,
+        "items": 89,
+        "nonempty": 8
+      },
+      {
+        "key": "errors",
+        "ok": 40,
+        "items": 0,
+        "nonempty": 0
+      }
+    ]
+  },
+  {
+    "source": "json",
+    "split": 1,
+    "n": 40,
+    "layers": [
+      {
+        "key": "segmentation",
+        "ok": 40,
+        "items": 7399,
+        "nonempty": 40
+      },
+      {
+        "key": "keywords",
+        "ok": 40,
+        "items": 390,
+        "nonempty": 40
+      },
+      {
+        "key": "pos",
+        "ok": 40,
+        "items": 7399,
+        "nonempty": 40
+      },
+      {
+        "key": "ner",
+        "ok": 40,
+        "items": 845,
+        "nonempty": 40
+      },
+      {
+        "key": "paragraphs",
+        "ok": 40,
+        "items": 123,
+        "nonempty": 40
+      },
+      {
+        "key": "relations",
+        "ok": 4,
+        "items": 4,
+        "nonempty": 4
+      },
+      {
+        "key": "events",
+        "ok": 9,
+        "items": 11,
+        "nonempty": 9
+      },
+      {
+        "key": "sentiment",
+        "ok": 19,
+        "items": 74,
+        "nonempty": 19
+      },
+      {
+        "key": "intent",
+        "ok": 23,
+        "items": 90,
+        "nonempty": 23
+      },
+      {
+        "key": "semantic",
+        "ok": 12,
+        "items": 79,
+        "nonempty": 12
+      },
+      {
+        "key": "errors",
+        "ok": 40,
+        "items": 0,
+        "nonempty": 0
+      }
+    ]
+  },
+  {
+    "source": "json",
+    "split": 2,
+    "n": 40,
+    "layers": [
+      {
+        "key": "segmentation",
+        "ok": 40,
+        "items": 7965,
+        "nonempty": 40
+      },
+      {
+        "key": "keywords",
+        "ok": 40,
+        "items": 384,
+        "nonempty": 40
+      },
+      {
+        "key": "pos",
+        "ok": 40,
+        "items": 7965,
+        "nonempty": 40
+      },
+      {
+        "key": "ner",
+        "ok": 40,
+        "items": 945,
+        "nonempty": 40
+      },
+      {
+        "key": "paragraphs",
+        "ok": 40,
+        "items": 121,
+        "nonempty": 40
+      },
+      {
+        "key": "relations",
+        "ok": 2,
+        "items": 3,
+        "nonempty": 2
+      },
+      {
+        "key": "events",
+        "ok": 12,
+        "items": 16,
+        "nonempty": 12
+      },
+      {
+        "key": "sentiment",
+        "ok": 12,
+        "items": 40,
+        "nonempty": 12
+      },
+      {
+        "key": "intent",
+        "ok": 15,
+        "items": 53,
+        "nonempty": 15
+      },
+      {
+        "key": "semantic",
+        "ok": 13,
+        "items": 90,
+        "nonempty": 13
+      },
+      {
+        "key": "errors",
+        "ok": 40,
+        "items": 0,
+        "nonempty": 0
+      }
+    ]
+  }
+]

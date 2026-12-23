@@ -79,7 +79,9 @@ curl -fsS http://127.0.0.1:8090/api/v1/health
 
 **首次标注**　新建文本，选中词语，添加标签并保存。使用自动标注前，在「设置 → 模型 API」配置接口、模型和密钥。
 
-**逐层核对**　展开标注索引中的图层，勾选要查看的类别。打开「语义分段」可按段阅读。双击结构化结果中的一行，或聚焦后按 Enter，右侧 JSON 会定位到对应条目。编辑后请下载副本，修改不会写回快照。
+**逐层核对**　展开图层，点按彩色标签切换可见性，也可全选或全不选。悬停标注，在浮窗中修改类别。用工具栏撤销或重做，确认后保存。段落图标切换分段阅读。
+
+**查看结构化结果**　在表头筛选图层和类别，双击一行或聚焦后按 Enter 定位条目。切换 Tree 展开层级，在 Code 中折叠和编辑 JSON。下载副本不会修改快照。
 
 **核对与导出**　点灵动球查看处理进度，在「关系与事件」核对节点和证据。点「保存 → 导出为」，将快照导出为 Markdown、JSON 或 TXT。
 
@@ -91,7 +93,7 @@ Spring Boot 调度任务，Node.js 智能体分块处理并校验原文位置，
 
 [系统架构原图](docs/diagrams/system-architecture.html) · [设计规范](docs/design/README.md) · [标注格式](docs/annotation-contract.md) · [Web 接口](docs/web-contract.md) · [协作规则](docs/collaboration-contract.md)
 
-开发者中心提供 [标注评测](https://smark.ceeyuiooi.com/developer?view=metrics) 和 [MySQL 表关系](https://smark.ceeyuiooi.com/developer?view=erd)。可对照三种标注模式，在侧栏搜索字段，拖动表卡、缩放画布，沿外键查看关联表，也可下载 drawDB 文件。[评测方法与复现](docs/field-evaluation.md)
+开发者中心提供 [标注评测](https://smark.ceeyuiooi.com/developer?view=metrics) 和 [MySQL 表关系](https://smark.ceeyuiooi.com/developer?view=erd)。评测页新增金额候选的 120 轮弱监督训练曲线、240 篇本地分组抽样和两轮脱敏短句对照。各层的返回数量与格式校验结果不能代替人工准确率。可对照三种标注模式，在侧栏搜索字段，拖动表卡、缩放画布，沿外键查看关联表，也可下载 drawDB 文件。[评测方法与复现](docs/field-evaluation.md)
 
 ## 数据和隐私
 

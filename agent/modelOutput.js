@@ -552,6 +552,7 @@ export function normalizePos(word, tag, preserveModelSymbols = false) {
   return posAliases.get(label) ?? label;
 }
 const posAliases = new Map([
+  ["名词","NOUN"], ["专有名词","PROPN"], ["动词","VERB"], ["介词","ADP"], ["代词","PRON"], ["数词","NUM"], ["副词","ADV"], ["形容词","ADJ"],
   ["NN", "NOUN"], ["NR", "PROPN"], ["VV", "VERB"], ["JJ", "ADJ"],
   ["AD", "ADV"], ["PN", "PRON"], ["CD", "NUM"], ["PROPER_NOUN", "PROPN"],
 ]);

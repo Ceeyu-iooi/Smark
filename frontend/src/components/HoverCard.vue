@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onUnmounted, useId } from "vue";
-const props=defineProps({label:String,center:Boolean});
-const emit=defineEmits(["opened"]);
+const props=defineProps({label:String,center:Boolean, pressed:Boolean, toggle:Boolean});
+const emit=defineEmits(["opened","choose"]);
 defineExpose({show,close});
 const trigger = ref(), panel = ref(), open = ref(false), id = useId();
 const pinned = ref(false);
@@ -64,9 +64,15 @@ function detach() {
 onUnmounted(detach);
 </script>
 <template>
-  <button ref="trigger" :aria-label="label" class="utility-button" :aria-expanded="open" :aria-controls="id"
-    @pointerenter="preview" @pointerleave="leave" @click="pinned ? close() : show(true)"><slot name="trigger">{{label}}</slot></button>
+  <button ref="trigger" :aria-label="label" class="utility-button" :aria-pressed="toggle ? pressed : undefined" :aria-expanded="open" :aria-controls="id"
+    @pointerenter="preview" @pointerleave="leave" @click="toggle ? emit('choose') : pinned ? close() : show(true)" @keydown.down.prevent="show(true)"><slot name="trigger">{{label}}</slot></button>
+  <button v-if="toggle" class="touch-details" :aria-label="'查看'+label+'详情'" @click="show(true)">…</button>
   <div :id="id" ref="panel" popover="manual" class="history-flyout" :class="{speech:center}" @pointerenter="cancel" @pointerleave="leave" @focusin="pinned=true">
     <slot v-if="open" :close="close"/>
   </div>
 </template>
+
+<style scoped>
+.touch-details{display:none}
+@media(any-pointer:coarse){.touch-details{display:block;background:none;border:0;color:var(--text);min-width:36px;min-height:44px}}
+</style>
