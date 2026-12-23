@@ -90,6 +90,7 @@ class RetryBaselineTest {
     }
     @Test void submittedChildLinksToImmediateParentButBridgeCarriesAncestorEvidenceAndFreshBudget() throws Exception {
         var jdbc=mock(JdbcTemplate.class);var repository=new WorkspaceRepository(jdbc,om);
+        when(jdbc.update(startsWith("UPDATE annotationJob SET state='running'"),any(Object[].class))).thenReturn(1);
         var workspace=mock(WorkspaceService.class);var bridge=mock(AgentBridge.class);var settings=mock(ModelSettingsService.class);
         var parent=row("mid","origin",om.nullNode()); var origin=row("origin",null,receipt());
         ((ObjectNode)parent.get("request")).put("mode","model");
@@ -122,6 +123,7 @@ class RetryBaselineTest {
 
     @Test void interruptedParagraphOnlyPreviewAndAllThreeRoutesUseSameReceiptWithoutVendor() throws Exception {
         var jdbc=mock(JdbcTemplate.class);var repository=new WorkspaceRepository(jdbc,om);
+        when(jdbc.update(startsWith("UPDATE annotationJob SET state='running'"),any(Object[].class))).thenReturn(1);
         var workspace=mock(WorkspaceService.class);var bridge=mock(AgentBridge.class);var settings=mock(ModelSettingsService.class);
         var parent=row("mid","origin",om.nullNode()); var origin=row("origin",null,receipt());
         var ancestor=(ObjectNode) origin.get("response");

@@ -1,3 +1,5 @@
+import { firstSourceGraphemes } from "./modelGraphemeHints.js";
+import { readModelPos, modelPosSurfaceCompatible } from "./modelPosEvidence.js";
 import { hanlpRows, hanlpStageUsable } from "./localEvidence.js";
 import { assertionLabel, assertionSignature, convertAssertions } from "./assertionEvidence.js";
 import { mergeLocalDateClocks } from "./localDateClock.js";
@@ -230,6 +232,41 @@ function caseClauses(text) {
   return Object.fromEntries(clauses.map((entry,i) => ["C" + i,entry]));
 }
 
+// A legacy process can retain unknown cache metadata while rewriting the
+// token/POS rows. Check the stamp against the exact stored pair.
+function modelPosRowsDigest(entry) {
+  if (!Array.isArray(entry.segmentation) || !Array.isArray(entry.pos)) return null;
+  return hash(JSON.stringify(["model-pos-rows-v1",entry.segmentation,entry.pos]));
+}
+function hasModelPosEvidence(entry) {
+  return entry.posEvidenceVersion === 1 && typeof entry.posEvidenceRows === "string" &&
+    entry.posEvidenceRows === modelPosRowsDigest(entry) &&
+    entry.pos.every(row => modelPosSurfaceCompatible(entry.segmentation[row?.tokenIndex]?.itemText,row?.label));
+}
+function stampModelPosEvidence(entry) {
+  const digest = modelPosRowsDigest(entry);
+  if (!digest) {
+    delete entry.posEvidenceVersion;
+    delete entry.posEvidenceRows;
+    return;
+  }
+  entry.posEvidenceVersion = 1;
+  entry.posEvidenceRows = digest;
+}
+
+function posCandidate(payload, preserveModelSymbols, modelOnly = false) {
+  return (payload.tokens || []).map(([itemText, label], tokenIndex) => {
+    const normalized = normalizePos(itemText,label,preserveModelSymbols);
+    if (modelOnly) requireValue(modelPosSurfaceCompatible(itemText,normalized), "invalidPos");
+    return { tokenIndex, label: normalized };
+  });
+}
+
+function hasSingleModelPosStream(payload) {
+  const compact = ["posLabels","pos_labels","pos"].filter(key=>Object.hasOwn(payload,key)).length;
+  return compact===0 || (compact===1 && !Object.hasOwn(payload,"tokens"));
+}
+
 function candidate(task, payload, sentences, semanticSegments, legacySemantic = null, clauses = null, modelOnly = false) {
   const value = payload[task];
   const evidence = (reference) => {
@@ -248,10 +285,6 @@ function candidate(task, payload, sentences, semanticSegments, legacySemantic = 
   };
   if (task === "segmentation")
     return (payload.tokens || []).map((tuple) => ({ itemText: tuple[0] }));
-  if (task === "pos")
-    return (payload.tokens || []).map(([itemText, label], tokenIndex) => {
-      return { tokenIndex, label: normalizePos(itemText, label) };
-    });
   if (["intent", "sentiment", "semantic"].includes(task)) {
     let source = task === "semantic" ? semanticSegments : sentences, labels;
     try {
@@ -872,6 +905,65 @@ export async function annotate(
     if (log?.providerRequestId) requestIds.add(log.providerRequestId);
     if (log?.resolvedModel) resolvedModels.add(log.resolvedModel);
   }
+  // Whole-source map, built at most once and only when a pure-model token
+  // layer needs validation. Previously a byte-for-byte match could still cut
+  // an extended grapheme (e + combining mark, or pieces of one ZWJ emoji).
+  let modelTokenEdges, modelSource;
+  function ensureModelTokenEdges() {
+    if (!modelTokenEdges) {
+      modelSource=Array.from(request.text);
+      modelTokenEdges=new Uint8Array(modelSource.length+1);
+      modelTokenEdges[0]=1;
+      let edge=0;
+      for(const {segment} of graphemeSegmenter.segment(request.text)) {
+        edge+=Array.from(segment).length;
+        modelTokenEdges[edge]=1;
+      }
+    }
+  }
+  function initialGraphemes(chunk) {
+    return firstSourceGraphemes(chunk.text,graphemeSegmenter,(start,end,source)=>{
+      ensureModelTokenEdges();
+      // A trimmed/deduplicated chunk may occur at different global offsets.
+      // Each copy must contain exactly this one complete source grapheme.
+      return chunk.starts.every(base=>modelTokenEdges[base+start]===1 &&
+        modelTokenEdges[base+end]===1 && !modelTokenEdges.subarray(base+start+1,base+end).includes(1) &&
+        modelSource.slice(base+start,base+end).join("")===source);
+    });
+  }
+  function modelTokenEdgesValid(items, starts=[0], collect) {
+    if (mode !== "model") return true;
+    ensureModelTokenEdges();
+    let ok=true;
+    for(const base of starts) for(const item of items) for(const {start,end} of item.spans) {
+      for(const offset of [start,end]) {
+        if(modelTokenEdges[base+offset]===1) continue;
+        if(!collect) return false;
+        ok=false;
+        // Only source-derived, literal and position-bound data, never the bad
+        // model surface, a guessed tag or replacement tokenization.
+        if(collect.units.length>=3) return false;
+        let lo=base+offset,hi=lo;
+        if(lo<0 || hi>=modelTokenEdges.length) continue;
+        while(lo>0 && !modelTokenEdges[lo] && hi-lo<=32) lo--;
+        while(hi<modelTokenEdges.length && !modelTokenEdges[hi] && hi-lo<=32) hi++;
+        if(hi-lo<=32 && lo>=base) {
+          const a=lo-base,z=hi-base,grapheme=modelSource.slice(lo,hi).join("");
+          const src=collect.src??=Array.from(collect.text);
+          if(z<=src.length && src.slice(a,z).join("")===grapheme &&
+              !collect.units.some(u=>u.start===a && u.end===z) &&
+              starts.every(s=>modelTokenEdges[s+a] && modelTokenEdges[s+z] &&
+                !modelTokenEdges.subarray(s+a+1,s+z).includes(1)))
+            collect.units.push({start:a,end:z,source:grapheme});
+        }
+      }
+    }
+    return ok;
+  }
+  // History is immutable. An old partial-grapheme segmentation cannot become
+  // a valid POS dependency just because the model echoes a matching tag count.
+  const badFixedModelPos = mode==="model" && pending.includes("pos") &&
+    layers.segmentation.result && !modelTokenEdgesValid(layers.segmentation.result.items);
   const startedAt = new Date().toISOString(),
     start = performance.now(),
     // Bound dense joint output before a request is made. Truncated calls
@@ -1006,9 +1098,13 @@ export async function annotate(
       missing = [];
     const { previousTokens } = chunk;
     for (const task of remoteTasks) {
+      if (task==="pos" && badFixedModelPos) { failures.pos="retainedSegmentationMismatch"; continue; }
       for (const path of cachePaths) {
         const entry = await readEntry(path);
         if (!Array.isArray(entry[task])) continue;
+        // Old normalized POS rows cannot show whether a newly recognized,
+        // exactly grounded alternate representation agreed. Only recheck model POS.
+        if (mode === "model" && task === "pos" && !hasModelPosEvidence(entry)) continue;
         // Pre-consensus normalized semantic rows no longer expose whether the
         // original model payload contained a second conflicting classification.
         if (task === "semantic" &&
@@ -1032,6 +1128,8 @@ export async function annotate(
             if (expected) requireValue(isDeepStrictEqual(tokens.map(item => item.itemText), expected));
           }
           let { items, raw } = convertAutomatic(task, entry[task], chunk.text, tokens);
+          if (mode==="model" && (task==="segmentation" || task==="pos"))
+            requireValue(modelTokenEdgesValid(items,chunk.starts),"tokenMismatch");
           if (!cacheable(task, items)) continue;
           validateCoverage(task, items, chunk.text);
           if (task === "semantic") {
@@ -1048,10 +1146,18 @@ export async function annotate(
             promote = true;
             if (task === "segmentation") {
               delete stored.pos;
-              if (Array.isArray(entry.pos)) {
+              if (mode === "model") {
+                delete stored.posEvidenceVersion;
+                delete stored.posEvidenceRows;
+              }
+              if (Array.isArray(entry.pos) && (mode !== "model" || hasModelPosEvidence(entry))) {
                 try {
                   convertItems("pos", entry.pos, chunk.text, items);
                   stored.pos = entry.pos;
+                  if (mode === "model") {
+                    stored.segmentation = raw;
+                    stampModelPosEvidence(stored);
+                  }
                 } catch { /* A bad companion cannot invalidate good words. */ }
               }
             }
@@ -1061,7 +1167,10 @@ export async function annotate(
           if (mode === "hybrid" && task === "semantic") stored.hybridSemanticConsensusVersion = 1;
           if (mode === "model" && assertionTasks.has(task)) stored[task+"QuoteVersion"] = 2;
           if (mode === "hybrid" && assertionTasks.has(task)) stored[task+"HybridMirrorVersion"] = 1;
-          if (task === "pos") stored.segmentation = entry.segmentation;
+          if (task === "pos") {
+            stored.segmentation = entry.segmentation;
+            if (mode === "model") stampModelPosEvidence(stored);
+          }
           break;
         } catch { /* Revalidate the next exact source variant before a remote call. */ }
       }
@@ -1079,6 +1188,7 @@ export async function annotate(
         );
     }
     let receivedPayload = false;
+    const brokenGraphemes=[];
     const initialConflicts = new Map();
     for (let attempted = missing, repair = false; attempted.length;) {
       const retainedTokens =
@@ -1110,8 +1220,16 @@ export async function annotate(
           if (counters.localNlp?.uie && mentions.length)
             counters.localNlp.uie.offered += hints.filter(h=>h.source==="uie").length;
           const semanticSegments = modelTasks.includes("semantic") ? semanticView.segments : [];
+          // Only an original pure-model call that needs new token boundaries.
+          // Fixed-word, previous-job and repair requests keep their old wire.
+          const sourceGraphemes=!repair && !previousResponse && mode==="model" &&
+            !retainedTokens?.length && modelTasks.includes("segmentation") ? initialGraphemes(chunk) : undefined;
           reply = await providerCall(config, chunk.text, modelTasks, {
             jobId: request.requestId,
+            ...(sourceGraphemes ? {sourceGraphemes} : {}),
+            ...(repair && mode==="model" && brokenGraphemes.length &&
+                modelTasks.some(task=>task==="segmentation" || task==="pos")
+              ? {graphemeFeedback:{units:brokenGraphemes}} : {}),
             ...(mentions.length ? { mentions } : {}),
             ...(clauses && modelTasks.some(task => assertionTasks.has(task)) ?
               {caseClauses:Object.fromEntries(Object.entries(clauses).map(([id,row])=>[id,row.itemText]))} : {}),
@@ -1123,33 +1241,48 @@ export async function annotate(
           });
           receivedPayload = true;
           accountUsage(reply.log);
+          // Checking a companion does not change a segmentation-only response.
+          const optionalModelPos = mode === "model" && modelTasks.includes("segmentation") &&
+            !remoteTasks.includes("pos") && useCache ? readModelPos(reply.payload,chunk.text) : null;
+          // Without independently bound agreement, leave an unparsed redundant
+          // reply on its legacy punctuation path rather than promoting SYM.
+          let preserveModelSymbols = mode === "model" &&
+            (hasSingleModelPosStream(reply.payload) || Boolean(optionalModelPos && !optionalModelPos.error));
           let chunkTokens = [];
           if (modelTasks.includes("segmentation") || modelTasks.includes("pos")) {
             try {
-              const labels = reply.payload.posLabels;
-              if (retainedTokens?.length && reply.payload.segmentation !== undefined)
-                requireValue(isDeepStrictEqual(reply.payload.segmentation, retainedTokens), "retainedSegmentationMismatch");
-              if (retainedTokens?.length && Array.isArray(labels)) {
-                requireValue(labels.length === retainedTokens.length, "posCountMismatch");
-                // A matching count alone does not prove the same word boundaries.
-                // Check any echoed words and tags before replacing them with the fixed words.
-                const echoed = reply.payload.tokens;
-                if (echoed !== undefined) {
-                  requireValue(Array.isArray(echoed) && echoed.length === retainedTokens.length &&
-                    echoed.every((pair, i) => Array.isArray(pair) && pair[0] === retainedTokens[i]),
-                    "retainedSegmentationMismatch");
-                  requireValue(echoed.every(([word, label], i) =>
-                    label === undefined || normalizePos(word, label) === normalizePos(word, labels[i])), "invalidPos");
-                }
-                reply.payload.tokens = retainedTokens.map((word, index) => [word, labels[index]]);
+              const adapted = mode === "model" && attempted.includes("pos")
+                ? readModelPos(reply.payload, chunk.text, retainedTokens) : null;
+              if (adapted) {
+                reply.payload.tokens = adapted.tokens;
+                if (adapted.error) failures.pos = adapted.error;
+                else preserveModelSymbols = true;
               } else {
-                const separateWords = reply.payload.segmentation;
-                const tuples = reply.payload.tokens ?? (Array.isArray(separateWords) && separateWords.every((word) => typeof word === "string")
-                  ? separateWords.map((word, index) => [word, Array.isArray(labels) && labels.length === separateWords.length ? labels[index] : undefined])
-                  : undefined);
-                reply.payload.tokens = groundTokens(tuples, chunk.text, {
-                  canonical: !retainedTokens?.length,
-                });
+                const labels = reply.payload.posLabels;
+                if (retainedTokens?.length && reply.payload.segmentation !== undefined)
+                  requireValue(isDeepStrictEqual(reply.payload.segmentation, retainedTokens), "retainedSegmentationMismatch");
+                if (retainedTokens?.length && Array.isArray(labels)) {
+                  requireValue(labels.length === retainedTokens.length, "posCountMismatch");
+                  // A matching count alone does not prove the same word boundaries.
+                  // Check any echoed words and tags before replacing them with the fixed words.
+                  const echoed = reply.payload.tokens;
+                  if (echoed !== undefined) {
+                    requireValue(Array.isArray(echoed) && echoed.length === retainedTokens.length &&
+                      echoed.every((pair, i) => Array.isArray(pair) && pair[0] === retainedTokens[i]),
+                      "retainedSegmentationMismatch");
+                    requireValue(echoed.every(([word, label], i) =>
+                      label === undefined || normalizePos(word, label) === normalizePos(word, labels[i])), "invalidPos");
+                  }
+                  reply.payload.tokens = retainedTokens.map((word, index) => [word, labels[index]]);
+                } else {
+                  const separateWords = reply.payload.segmentation;
+                  const tuples = reply.payload.tokens ?? (Array.isArray(separateWords) && separateWords.every((word) => typeof word === "string")
+                    ? separateWords.map((word, index) => [word, Array.isArray(labels) && labels.length === separateWords.length ? labels[index] : undefined])
+                    : undefined);
+                  reply.payload.tokens = groundTokens(tuples, chunk.text, {
+                    canonical: !retainedTokens?.length, preserveModelSymbols,
+                  });
+                }
               }
               if (attempted.includes("pos") && retainedTokens?.length)
                 requireValue(
@@ -1206,7 +1339,8 @@ export async function annotate(
                 }
               } else if (task === "semantic") {
                 raw = semanticCandidate(reply.payload,chunk.text,sentences,semanticView,clauses,mode === "model");
-              } else raw = candidate(task, reply.payload, sentences, semanticSegments, semanticView?.numeric.length ? semanticView.legacy : null, clauses, mode === "model");
+              } else if (task === "pos") raw = posCandidate(reply.payload,preserveModelSymbols,mode === "model");
+              else raw = candidate(task, reply.payload, sentences, semanticSegments, semanticView?.numeric.length ? semanticView.legacy : null, clauses, mode === "model");
               if (task === "keywords") raw = groundKeywords(raw, chunk.text, matchCanonical);
               if (["sentiment", "intent", "semantic"].includes(task))
                 raw = groundOrdered(raw, chunk.text);
@@ -1256,6 +1390,12 @@ export async function annotate(
               counters.discardedNegatedAssertions += excluded;
               counters.discardedConditionalAssertions += hypothetical;
               counters.discardedDocumentAssertions += documentary;
+              if (mode==="model" && (task==="segmentation" || task==="pos")) {
+                const collect=!repair && repairBudget>0 ? {text:chunk.text,units:brokenGraphemes} : null;
+                if (!modelTokenEdgesValid(items,chunk.starts,collect)) {
+                  requireValue(false,"tokenMismatch");
+                }
+              }
               if (task === "segmentation") {
                 chunkTokens = items;
                 stored.segmentation = raw;
@@ -1268,6 +1408,7 @@ export async function annotate(
               valid[task] = items;
               if (!locallyRepaired && !discarded && (!useCache || cacheable(task, items))) {
                 stored[task] = validated;
+                if (mode === "model" && task === "pos") stampModelPosEvidence(stored);
                 if (mode === "model" && task === "semantic") stored.semanticConsensusVersion = 1;
                 if (mode === "hybrid" && task === "semantic") stored.hybridSemanticConsensusVersion = 1;
                 if (mode === "model" && assertionTasks.has(task)) stored[task+"QuoteVersion"] = 2;
@@ -1288,9 +1429,13 @@ export async function annotate(
             // do not expose unrequested POS in this response or reuse stale tags.
             delete stored.pos;
             try {
-              const tags = candidate("pos", reply.payload);
+              requireValue(!optionalModelPos?.error, optionalModelPos?.error || "invalidPos");
+              if (optionalModelPos) requireValue(isDeepStrictEqual(optionalModelPos.tokens.map(row=>row[0]),
+                valid.segmentation.map(item=>item.itemText)), "retainedSegmentationMismatch");
+              const tags = posCandidate(optionalModelPos ? {tokens:optionalModelPos.tokens} : reply.payload,preserveModelSymbols,mode === "model");
               convertItems("pos", tags, chunk.text, valid.segmentation);
               stored.pos = tags;
+              if (mode === "model") stampModelPosEvidence(stored);
             } catch {
               // Missing/invalid optional tags must not invalidate correct segmentation.
             }
@@ -1334,6 +1479,10 @@ export async function annotate(
     }
     if (valid.ner && pinnedWords.size) stored.nerPinned = 1;
     if (useCache && (promote || receivedPayload)) {
+      if (mode === "model" && !hasModelPosEvidence(stored)) {
+        delete stored.posEvidenceVersion;
+        delete stored.posEvidenceRows;
+      }
       try { await atomicJson(cachePath, stored); }
       catch { counters.cacheWriteFailures = (counters.cacheWriteFailures || 0) + 1; }
     }

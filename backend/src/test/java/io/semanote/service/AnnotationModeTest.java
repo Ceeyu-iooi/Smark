@@ -112,6 +112,9 @@ class AnnotationModeTest {
     @Test void linkedRetryQueuesSelectedRouteAndPreviousReceiptWithoutCallingAVendor() throws Exception {
         for (String to : new String[]{"local","hybrid","model"}) {
             var jdbc = mock(JdbcTemplate.class);
+            // This existing route test models a successful claim; a real JDBC update returns one changed row.
+            when(jdbc.update(org.mockito.ArgumentMatchers.startsWith("UPDATE annotationJob SET state='running'"),
+                    any(Object[].class))).thenReturn(1);
             var repository = new WorkspaceRepository(jdbc,mapper);
             var workspace = mock(WorkspaceService.class);
             var bridge = mock(AgentBridge.class);
@@ -156,5 +159,35 @@ class AnnotationModeTest {
                 else verify(settings).executionConfig("fixture");
             } finally { service.stop(); }
         }
+    }
+
+    @Test void lostClaimNeverRunsTheBridgeOrOverwritesTerminalState() throws Exception {
+        var jdbc = mock(JdbcTemplate.class);
+        var repository = new WorkspaceRepository(jdbc,mapper);
+        var workspace = mock(WorkspaceService.class);
+        var bridge = mock(AgentBridge.class);
+        var settings = mock(ModelSettingsService.class);
+        var lost = new CompletableFuture<Boolean>();
+        when(jdbc.update(eq("UPDATE annotationJob SET state='running',updatedAt=? WHERE id=? AND documentId=? AND revisionId=? AND createdAt=? AND state=?"),
+                org.mockito.ArgumentMatchers.anyString(),eq("child"),eq("doc"),eq("rev"),org.mockito.ArgumentMatchers.anyString(),eq("queued")))
+                .thenAnswer(call -> {lost.complete(true);return 0;});
+        var prev = mapper.createObjectNode().put("mode","local").put("revisionId","rev").put("requestId","origin").put("text","风铃响。");
+        prev.putArray("tasks").add("paragraphs");
+        var svc = new JobService(repository,workspace,bridge,settings) {
+            @Override public Map<String,Object> job(String id) {
+                if(!"origin".equals(id)) return Map.of("id",id);
+                return Map.of("documentId","doc","revisionId","rev","state","interrupted","request",prev,"provider","local");
+            }
+        };
+        when(workspace.document("doc")).thenReturn(Map.of("archived",false,"currentRevisionId","rev"));
+        try {
+            svc.retry("origin",mapper.createObjectNode().put("requestId","child").put("mode","local"));
+            assertTrue(lost.get(5,TimeUnit.SECONDS));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (svc.busy() && System.nanoTime()<deadline) Thread.sleep(5);
+            assertFalse(svc.busy());
+            verifyNoInteractions(bridge,settings);
+            verify(jdbc,never()).update(org.mockito.ArgumentMatchers.contains("responseJson=?"),any(Object[].class));
+        } finally {svc.stop();}
     }
 }

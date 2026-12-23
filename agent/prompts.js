@@ -70,6 +70,8 @@ export function promptForTasks() {
  */
 export function buildUserMessage(text, tasks, context = {}) {
   const payload = { text };
+  if (context.graphemeFeedback) payload.graphemeFeedback=context.graphemeFeedback;
+  else if (context.sourceGraphemes) payload.sourceGraphemes=context.sourceGraphemes;
   if (context.sentences) payload.sentences = { ...context.sentences };
   if (context.semanticSegments) payload.semanticSegments = { ...context.semanticSegments };
   if (context.segmentation) payload.segmentation = context.segmentation;

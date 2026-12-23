@@ -25,7 +25,7 @@ public class JobService {
     private final WorkspaceService workspace;
     private final AgentBridge bridge;
     private final ModelSettingsService modelSettings;
-    private final Map<String, JsonNode> progress = new ConcurrentHashMap<>();
+    private final Map<Attempt, JsonNode> progress = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicInteger scheduled = new java.util.concurrent.atomic.AtomicInteger();
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(500));
     @org.springframework.beans.factory.annotation.Value("${semanote.job-workers:1}") private int workers = 1;
@@ -56,7 +56,7 @@ public class JobService {
             String.join(",", java.util.Collections.nCopies(keys.length, "?")) + ")";
         var rows = repository.jdbc().queryForList("SELECT j.id,j.requestJson->>'$.batchId' AS batchId,j.documentId,j.revisionId,j.previousJobId,j.provider,j.state,j.errorMessage,j.createdAt,j.updatedAt,d.title FROM annotationJob j JOIN textDocument d ON d.id=j.documentId WHERE " + (collaboration == null ? "1=1" : collaboration.scope("d")) + predicate + " ORDER BY j.createdAt DESC,j.id", (Object[]) keys);
         for (var row : rows) {
-            var checkpoint = progress.get(row.get("id"));
+            var checkpoint = runningProgress(row);
             if (checkpoint != null && checkpoint.has("totalChunks"))
                 row.put("progress", Map.of("totalChunks", checkpoint.path("totalChunks").asInt(),
                         "completedChunks", checkpoint.path("completedChunks").asInt()));
@@ -69,8 +69,15 @@ public class JobService {
         if (collaboration != null) collaboration.requireRead(job.get("documentId").toString());
         job.put("request", repository.parse(job.remove("requestJson")));
         job.put("response", repository.parse(job.remove("responseJson")));
-        job.put("progress", progress.get(jobId));
+        job.put("progress", runningProgress(job));
         return job;
+    }
+
+    private JsonNode runningProgress(Map<String, Object> row) {
+        if (!"running".equals(row.get("state"))) return null;
+        // Both the job-detail and list queries already return all four immutable columns.
+        return progress.get(new Attempt((String) row.get("id"), (String) row.get("documentId"),
+                (String) row.get("revisionId"), (String) row.get("createdAt")));
     }
 
     public synchronized Map<String, Object> start(JsonNode body) {
@@ -247,26 +254,41 @@ public class JobService {
             envelope.put("previousResponse", baseline.response());
             envelope.put("previousMode", baseline.mode());
         }
+        var attempt = new Attempt(id, documentId, revisionId, timestamp);
         scheduled.incrementAndGet();
         try {
             executor.execute(() -> {
-                try { execute(id, envelope); }
+                try { execute(attempt, envelope); }
                 finally { scheduled.decrementAndGet(); }
             });
         } catch (java.util.concurrent.RejectedExecutionException rejected) {
             scheduled.decrementAndGet();
-            repository.jdbc().update("UPDATE annotationJob SET state='interrupted',updatedAt=? WHERE id=?", WorkspaceService.now(), id);
+            attempt.update(repository, "queued", "state='interrupted',updatedAt=?", WorkspaceService.now());
             throw new ApiFailure(503, "queueUnavailable", "任务队列暂不可用，请稍后重试。");
         }
         return job(id);
     }
 
-    private void execute(String jobId, Map<String, Object> envelope) {
-        repository.jdbc().update("UPDATE annotationJob SET state='running',updatedAt=? WHERE id=?", WorkspaceService.now(), jobId);
+    // Retries insert a new row. A terminal row never re-enters the queue.
+    // Include immutable provenance: a purged document no longer owns a reused request ID.
+    private record Attempt(String id, String documentId, String revisionId, String createdAt) {
+        int update(WorkspaceRepository repository, String expectedState, String assignments, Object... values) {
+            // Only hard-coded assignments from the transitions below; all values are bound.
+            var args = new java.util.ArrayList<Object>(java.util.Arrays.asList(values));
+            args.addAll(List.of(id, documentId, revisionId, createdAt, expectedState));
+            return repository.jdbc().update("UPDATE annotationJob SET " + assignments +
+                    " WHERE id=? AND documentId=? AND revisionId=? AND createdAt=? AND state=?", args.toArray());
+        }
+    }
+
+    private void execute(Attempt attempt, Map<String, Object> envelope) {
+        // One atomic claim per stored attempt. Do not invoke any provider if another
+        // worker or startup recovery already moved the row out of queued.
+        if (attempt.update(repository, "queued", "state='running',updatedAt=?", WorkspaceService.now()) != 1) return;
         try {
             JsonNode response = bridge.invoke(envelope, true, event -> {
                 ObjectNode checkpoint = (ObjectNode) repository.parse("{}");
-                JsonNode previous = progress.get(jobId);
+                JsonNode previous = progress.get(attempt);
                 ObjectNode layers = previous == null ? (ObjectNode) repository.parse("{}") : (ObjectNode) previous.path("layers").deepCopy();
                 if (List.of("success", "failed").contains(event.path("status").asText())) layers.set(event.path("taskType").asText(), event.path("layer"));
                 checkpoint.put("taskType", event.path("taskType").asText()); checkpoint.put("status", event.path("status").asText());
@@ -276,13 +298,13 @@ public class JobService {
                     if (event.has(field)) checkpoint.set(field, event.get(field));
                     else if (previous != null && previous.has(field)) checkpoint.set(field, previous.get(field));
                 }
-                progress.put(jobId, checkpoint);
+                progress.put(attempt, checkpoint);
             });
-            repository.jdbc().update("UPDATE annotationJob SET state=?,responseJson=?,updatedAt=? WHERE id=?", response.path("status").asText("failed"), repository.json(response), WorkspaceService.now(), jobId);
+            attempt.update(repository, "running", "state=?,responseJson=?,updatedAt=?", response.path("status").asText("failed"), repository.json(response), WorkspaceService.now());
         } catch (ApiFailure failure) {
-            repository.jdbc().update("UPDATE annotationJob SET state='failed',errorMessage=?,updatedAt=? WHERE id=?", failure.getMessage(), WorkspaceService.now(), jobId);
+            attempt.update(repository, "running", "state='failed',errorMessage=?,updatedAt=?", failure.getMessage(), WorkspaceService.now());
         } catch (Exception exception) {
-            repository.jdbc().update("UPDATE annotationJob SET state='failed',errorMessage=?,updatedAt=? WHERE id=?", "调用未完成，未自动重发。", WorkspaceService.now(), jobId);
-        } finally { progress.remove(jobId); }
+            attempt.update(repository, "running", "state='failed',errorMessage=?,updatedAt=?", "调用未完成，未自动重发。", WorkspaceService.now());
+        } finally { progress.remove(attempt); }
     }
 }

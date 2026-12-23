@@ -405,3 +405,59 @@ export function buildSegments(text, items, breaks = [], extraBoundaries = []) {
     };
   });
 }
+
+// Only this view interprets pure-model POS failure codes. Never use free text
+// from layer.error (or from an attempt) as the current diagnostic here.
+const modelPosFailureGeneric = "词性未通过校验。";
+const modelPosFailureCopy = new Map([
+  ["invalidPos", "模型返回的词性标签未通过校验，可能不受支持或前后不一致。"],
+  ["posCountMismatch", "词性标签数量与分词词数不一致。"],
+  ["retainedSegmentationMismatch", "模型返回的词面或词界与当前分词结果对不上。"],
+  ["posDependencyMismatch", "词性无法与本次分词结果逐项对应。"],
+  ["tokenMismatch", "模型返回的分词与原文对不上，无法校验词性。"],
+  ["incompleteTokens", "模型返回的分词没有覆盖完整原文，无法校验词性。"],
+  ["missingTokens", "模型没有返回可核对的分词，无法校验词性。"],
+  ["incompleteCompletion", "模型没有完整返回结果，无法校验词性。"],
+  ["providerTimeout", "等待模型响应超时，未收到可校验的词性结果。"],
+  ["invalidJson", "模型返回的 JSON 无法解析，无法校验词性。"],
+  ["emptyCompletion", "模型没有返回内容，无法校验词性。"],
+  ["invalidProviderResponse", "模型服务返回的格式不符合要求，无法校验词性。"],
+  ["providerRateLimited", "供应商限流，已暂停后续请求。"],
+  ["providerAuthentication", "供应商认证未通过，请先核对配置。"],
+  ["providerRefusal", "模型拒绝返回标注，未得到可校验的词性结果。"],
+  ["providerUnavailable", "模型服务不可用，未得到可校验的词性结果。"],
+  ["providerHttpError", "模型服务请求失败，未得到可校验的词性结果。"],
+]);
+
+export function modelPosFailureReason(document, job, historical = false) {
+  const request = job?.request, response = job?.response, layer = response?.layers?.pos;
+  if (request?.mode !== "model" || response?.execution?.mode !== "model" || layer?.status !== "failed")
+    return null;
+  const revisionId = document?.currentRevisionId;
+  if (historical || !revisionId || !job.id || job.previousJobId === job.id ||
+      job.documentId !== document.id || job.revisionId !== revisionId ||
+      request.revisionId !== revisionId || response.revisionId !== revisionId ||
+      typeof document.revision?.textBody !== "string" || request.text !== document.revision.textBody ||
+      !request.requestId || response.requestId !== request.requestId ||
+      (!job.previousJobId && job.id !== request.requestId) ||
+      !["partialFailure", "failed"].includes(job.state) || job.state !== response.status ||
+      !Array.isArray(request.tasks) || !request.tasks.includes("pos") ||
+      !Array.isArray(response.effectiveTasks) || !response.effectiveTasks.includes("pos") ||
+      layer.result !== null) return modelPosFailureGeneric;
+  // The stored terminal job owns the receipt. A linked retry keeps the original
+  // agent requestId, but appends its own layer attempt last.
+  const attempts = layer.attempts;
+  const last = Array.isArray(attempts) ? attempts.at(-1) : null;
+  const code = layer.error?.code;
+  if (typeof code !== "string" || typeof last?.attemptId !== "string" || !last.attemptId ||
+      attempts.filter(attempt => attempt?.attemptId === last.attemptId).length !== 1 ||
+      last.status !== "failed" || last.error?.code !== code ||
+      typeof job.provider !== "string" || !job.provider || job.provider === "local" ||
+      last.provider !== job.provider) return modelPosFailureGeneric;
+  if (code === "dependencyFailed") {
+    const segmentation = response.layers?.segmentation;
+    return segmentation?.status === "failed" && segmentation.result === null
+      ? "分词未通过，本次词性无法与分词逐项对应。" : modelPosFailureGeneric;
+  }
+  return modelPosFailureCopy.get(code) ?? modelPosFailureGeneric;
+}

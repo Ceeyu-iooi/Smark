@@ -59,6 +59,7 @@ import {
   makeRetryChoice,
   isLocalNoEvidence,
   localNoEvidenceReason,
+  modelPosFailureReason,
   selectableAnnotationLayers,
   effectiveAnnotationTasks,
   sameHistoryView,
@@ -1600,6 +1601,8 @@ const failureHints = {
 const failedLayers = computed(() => Object.entries(candidate.value?.response?.layers || {})
   .filter(([, layer]) => layer.status === "failed")
   .map(([task, layer]) => {
+    const modelPosReason = task === "pos" ? modelPosFailureReason(current.value, candidate.value, isHistorical.value) : null;
+    if (modelPosReason !== null) return { task, reason: modelPosReason };
     if (isLocalNoEvidence(layer)) return { task, reason: localNoEvidenceReason(task) };
     const counts = Object.entries(layer.error?.issues || {}).map(([code, count]) =>
       (failureHints[code] || "未通过校验") + " " + count + " 条");
