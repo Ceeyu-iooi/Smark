@@ -1,4 +1,5 @@
 <script setup>
+import VersionDiff from "./VersionDiff.vue";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { request } from "../api.js";
 const props = defineProps({ documentId: String, externalPreview: Boolean });
@@ -140,8 +141,7 @@ const diff = computed(() => {
     </div>
     <p v-if="previewBusy" role="status">正在读取快照…</p>
     <div v-if="snapshot" class="revision-diff">
-      <h3>快照对应的原文</h3>
-      <pre>{{ snapshot.revision?.textBody }}</pre>
+      <VersionDiff :document-id="documentId" :snapshot="snapshot"/>
     </div>
   </section>
 </template>

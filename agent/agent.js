@@ -1,3 +1,4 @@
+import {enrichEntities} from "./taxonomy.js";
 import { firstSourceGraphemes } from "./modelGraphemeHints.js";
 import { readModelPos, modelPosSurfaceCompatible } from "./modelPosEvidence.js";
 import { hanlpRows, hanlpStageUsable } from "./localEvidence.js";
@@ -57,7 +58,7 @@ function cacheVariants(config) {
   return urls.flatMap(baseUrl => modes.map(jsonMode => ({ ...config, baseUrl, jsonMode })));
 }
 
-export const adapterVersion = "2.16.3";
+export const adapterVersion = "2.17.0";
 const unreadableReplies = new Set(["invalidProviderResponse","invalidJson","emptyCompletion","incompleteCompletion"]);
 const unavailableReplies = new Set(["providerUnavailable","providerTimeout","providerHttpError","providerAuthentication","providerRateLimited"]);
 const graphemeSegmenter = new Intl.Segmenter("zh", { granularity: "grapheme" });
@@ -1730,6 +1731,7 @@ export async function annotate(
       // Apply after all local NLP, date and record reconciliation
       // so a title candidate cannot be restored by another evidence path.
       if (mode === "local" && task === "ner") layerItems = finalizeLocalNer(layerItems);
+      if (task === "ner" && (mode === "local" || mode === "hybrid" && (align || fromLocal))) layerItems=enrichEntities(request.text,layerItems);
       if (align && task === "keywords") {
         const local = mode === "local" || fromLocal ? layerItems : localResult("keywords");
         if (local?.length) layerItems = recordKeywords(request.text,local,
@@ -1768,7 +1770,7 @@ export async function annotate(
             request.text,
           );
         else if (mode === "local" && hasLocalSixLayer(task))
-          items = localSixItems(task, request.text, localNlp, judgment);
+          items = localSixItems(task, request.text, localNlp, judgment, true);
         else if (mode === "local") items = localItems(task, request.text, localNlp, layers.segmentation.result?.items);
         else items = mergeItems(task, parts[task], request.text);
         if (counters.discardedClauseCandidates?.[task]) requireValue(items.length, "invalidEvidenceReference");

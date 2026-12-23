@@ -80,7 +80,7 @@ test("local POS treats 汉族 as one noun and does not label the noun or either 
   validateResponse(request,result);
   assert.deepEqual(result.layers.segmentation.result.items.slice(0,3).map(x=>x.itemText),["🌿","汉族","居民"]);
   assert.equal(result.layers.pos.result.items[1].label,"NOUN");
-  assert.deepEqual(result.layers.ner.result.items.map(x=>x.itemText),["北京"]);
+  assert.deepEqual(result.layers.ner.result.items.map(x=>x.itemText),["汉族","北京"]);
   assert.equal(result.execution.networkCalls,0);
 });
 

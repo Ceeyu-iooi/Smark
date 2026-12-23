@@ -1,3 +1,4 @@
+import {assertions} from "./taxonomy.js";
 import {requireValue, validateCoverage} from "./contract.js";
 import {localAssertionItems} from "./localAssertionItems.js";
 import {localErrorsItems} from "./localErrors.js";
@@ -20,7 +21,7 @@ const insufficient = new Set(["localEvidenceInsufficient", "localIntentUncertain
 
 // Both local and hybrid recovery run the same full-document checks. An
 // abstention is never a valid replacement for a failed provider layer.
-export function localSixItems(task, text, nlp, judgment = null) {
+export function localSixItems(task, text, nlp, judgment = null, expand = false) {
   const analyze = analyzers.get(task);
   requireValue(analyze, "localTaskUnsupported");
   try {
@@ -30,6 +31,9 @@ export function localSixItems(task, text, nlp, judgment = null) {
       // denial and offsets. A failed short-sentence parser must not veto it.
       items = judgment(task, []);
       if (!items.length) items = judgment(task, analyze(text, nlp));
+    } else if(expand && (task==="relations" || task==="events")){
+      items=assertions(task,text)
+      if(!items.length)items=analyze(text,nlp)
     } else items = analyze(text, nlp);
     requireValue(Array.isArray(items), "invalidAnnotation");
     // localErrorsItems rejects uninspectable text before scanning. A completed

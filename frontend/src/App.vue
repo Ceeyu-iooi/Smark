@@ -1,4 +1,5 @@
 <script setup>
+import VersionDiff from "./components/VersionDiff.vue";
 import { outsideDialog } from './backdrop.js';
 import {version} from "../package.json";
 import {
@@ -12,16 +13,14 @@ import {
   ref,
   watch,
 } from "vue";
-import { selectionMap } from "./selectionRange.js";
 import AnnotationCanvas from "./components/AnnotationCanvas.vue";
-import { rawFromLayers, captureEdit, restoreEdit, parseWords, selectedItem, sourceDraftChanged } from "./manualDraft.js";
+import { rawFromLayers, captureEdit, restoreEdit, sourceDraftChanged } from "./manualDraft.js";
 import AppIcon from "./components/AppIcon.vue";
 import Hint from "./components/Hint.vue";
 const StatisticsView = defineAsyncComponent(() => import("./components/StatisticsView.vue"));
 import DocumentInsights from "./components/DocumentInsights.vue";
 const ModelLogs = defineAsyncComponent(() => import("./components/ModelLogs.vue"));
 import ModelProviders from "./components/ModelProviders.vue";
-import ExtraLayerEditor from "./components/ExtraLayerEditor.vue";
 import TextLibrary from "./components/TextLibrary.vue";
 import MaterialChooser from "./components/MaterialChooser.vue";
 import ThemeToggle from "./components/ThemeToggle.vue";
@@ -143,18 +142,6 @@ async function switchAccount() {
   }
 }
 function shortcut(event) {
-  if (editing.value && !saving.value && !event.repeat && !event.isComposing && !event.ctrlKey && !event.metaKey &&
-      !event.altKey && !document.querySelector("dialog[open]") &&
-      !event.target.closest('input,textarea,select,[contenteditable="true"]')) {
-    if (event.key === "Escape" && (anchor.value !== null || selection.value)) {
-      event.preventDefault();
-      return clearSelection();
-    }
-    if (selection.value && activeLayer.value === "ner" && /^[1-5]$/.test(event.key)) {
-      event.preventDefault();
-      return applyEntity(Object.keys(entityNames)[Number(event.key) - 1]);
-    }
-  }
   if (editing.value && !event.isComposing && !event.altKey &&
       (event.ctrlKey || event.metaKey) && !document.querySelector("dialog[open]") &&
       !event.target.closest('input,textarea,select,[contenteditable="true"]') &&
@@ -188,9 +175,6 @@ const activeLayer = ref("ner"),
   focusedIds = ref([]),
   editing = ref(false),
   draftLayers = ref({}),
-  selection = ref(null);
-const chosenLabel = ref("PERSON"),
-  segmentationInput = ref(""),
   allowPartial = ref(false);
 const savingDocumentIds = reactive(new Set());
 const saving = computed(() => savingDocumentIds.has(current.value?.id));
@@ -256,35 +240,8 @@ function changeAnnotationMode(mode) {
 }
 const annotationModeLabels={local:"仅本地 NLP",hybrid:"本地 NLP + 第三方大模型",model:"仅第三方大模型"};
 const submission=ref(null), recentImports=ref([]);
-const extraEditIndices = reactive({}),
-  pendingExtraForms = reactive(new Set());
-const extraEditIndex = computed({
-  get: () => extraEditIndices[activeLayer.value] ?? null,
-  set: (value) => {
-    extraEditIndices[activeLayer.value] = value;
-  },
-});
-const frequencyMap = computed(() =>
-  displayItems.value.reduce((map, item) => {
-    const key = JSON.stringify([item.itemText, item.label]);
-    map.set(key, (map.get(key) || 0) + (item.spans?.length || 0));
-    return map;
-  }, new Map()),
-);
-const itemFrequency = (item) =>
-  frequencyMap.value.get(JSON.stringify([item.itemText, item.label])) || 0;
-const rowQuery = ref("");
-watch([editing, activeLayer], () => { rowQuery.value = ""; });
-const detailRows = computed(() => {
-  const rows = displayItems.value.map((item, index) => ({ item, index }));
-  const query = rowQuery.value.trim().toLowerCase();
-  if (!editing.value || !query) return rows;
-  return rows.filter(({ item }) => [item.itemText, item.label, entityNames[item.label], labelNames[item.label]]
-    .some(value => value?.toLowerCase().includes(query)));
-});
 watch(editing, (value) => {
   if (!value) {
-    pendingExtraForms.clear();
     resetHistory();
   }
 });
@@ -348,7 +305,6 @@ const visibleLayers = computed(() =>
     current.value?.snapshot,
   ),
 );
-const displayItems = computed(() => editing.value ? draftItems(activeLayer.value) : []);
 const displayRevisionNumber = computed(
   () =>
     historicalSnapshot.value?.revision.revisionNumber ??
@@ -454,7 +410,6 @@ function navigate(destination) {
   preview.value=null;
   page.value = destination;
   actionError.value = "";
-  selection.value = null;
   if (destination === "statistics") refresh();
 }
 function displayDocument(document, restored = null, destination = "workspace") {
@@ -467,7 +422,6 @@ function displayDocument(document, restored = null, destination = "workspace") {
   conflictPending.value = false;
   conflictReviewed.value = true;
   allowPartial.value = false;
-  selection.value = null;
   inspectLayer("ner");
   segmented.value = false;
   page.value = destination;
@@ -974,7 +928,9 @@ async function locateBlockEntity(row) {
   await nextTick();
   if (!editing.value || editSession!==session || candidate.value?.id!==job ||
       !localBlockEntities.value.includes(row)) return;
-  selectAnnotationRange(range);
+  adding.value=true;
+  searchRange.value=range;
+  revealAnnotation("ner",null,range.start);
   notice.value = "已定位本地候选。请检查原文和类别，手动添加后才能保存。";
 }
 function importEntityReview() {
@@ -1003,9 +959,6 @@ function beginEditing(task = "ner", {preferSavedSnapshot=false} = {}) {
     saving.value
   )
     return;
-  for (const task of Object.keys(extraEditIndices))
-    delete extraEditIndices[task];
-  pendingExtraForms.clear();
   resetHistory();
   activeLayer.value = task;
   focusedIds.value = [];
@@ -1018,11 +971,7 @@ function beginEditing(task = "ner", {preferSavedSnapshot=false} = {}) {
   savedDraft = saved && (preferSavedSnapshot || !candidate.value || candidate.value.id === saved.jobId)
     ? draftSignature(draft) : null;
   draftLayers.value = draft;
-  segmentationInput.value = (draftLayers.value.segmentation || [])
-    .map((item) => item.itemText)
-    .join("\n");
   editing.value = true;
-  selection.value = null;
   actionError.value = "";
   allowPartial.value = false;
 }
@@ -1057,7 +1006,7 @@ function draftItems(task) {
         surfaceText: item.itemText,
       }));
     }
-    const result = { ...item, itemId: `${task}-${index}`, spans };
+    const result = { ...item, ...(task==="keywords"?{rank:index+1}:{}), itemId: `${task}-${index}`, spans };
     const roleItem = (value) => {
       const word = typeof value === "string" ? value : value.itemText;
       let starts = positions(displayText.value, word);
@@ -1089,17 +1038,7 @@ function draftItems(task) {
   });
 }
 const past = ref([]), future = ref([]);
-const wordInput = computed(() =>
-  (draftLayers.value.segmentation || []).map(item => item.itemText).join("\n"));
-const unappliedWords = computed(() =>
-  segmentationInput.value.split("\n").filter(Boolean).join("\n") !== wordInput.value);
-const historyLocked = computed(() => saving.value || (editing.value && (pendingExtraForms.size > 0 ||
-  unappliedWords.value || Object.values(extraEditIndices).some(index => index != null))));
-const selectionInfo = computed(() => selection.value && ["ner", "keywords"].includes(activeLayer.value)
-  ? selectedItem(displayText.value, selection.value, activeLayer.value,
-      chosenLabel.value, draftLayers.value[activeLayer.value])
-  : null);
-
+const historyLocked=saving;
 function resetHistory() {
   past.value = [];
   future.value = [];
@@ -1116,76 +1055,23 @@ function travelHistory(redo) {
   if (!edit) return;
   (redo ? past : future).value.push(restoreEdit(draftLayers.value, edit));
   activeLayer.value = edit.task;
-  segmentationInput.value = wordInput.value;
+
   focusedIds.value = [];
   clearSelection();
   actionError.value = "";
   notice.value = (redo ? "已重做" : "已撤销") + taskNames[edit.task] + "修改";
 }
-const pointMode = ref(true), anchor = ref(null), segmented = ref(false);
-const canPick = computed(() => editing.value && !["segmentation", "pos"].includes(activeLayer.value));
-const selectionMapForText = computed(() => selectionMap(displayText.value));
-const picked = computed(() => canPick.value && pointMode.value
-  ? (anchor.value == null ? selection.value : selectionMapForText.value.character(anchor.value)) : null);
-const edges = [
-  ["start", -1, "向左扩展开头"], ["start", 1, "向右收缩开头"],
-  ["end", -1, "向左收缩结尾"], ["end", 1, "向右扩展结尾"],
-];
-function pickCharacter(index) {
-  if (!canPick.value || saving.value) return;
-  if (anchor.value == null) {
-    clearSelection();
-    focusedIds.value = [];
-    anchor.value = index;
-  } else {
-    const value = selectionMapForText.value.between(anchor.value, index);
-    if (value) selectAnnotationRange(value);
-    else clearSelection();
-  }
+const segmented=ref(false),searchRange=ref(null)
+function clearSelection(){
+  searchRange.value=null
+  window.getSelection()?.removeAllRanges()
 }
-function adjustSelection(edge, step) {
-  const next = selectionMapForText.value.adjust(selection.value, edge, step);
-  window.getSelection()?.removeAllRanges();
-  if (next) selectAnnotationRange(next);
-}
-function applyEntity(label) {
-  chosenLabel.value = label;
-  useSelection();
-}
-watch([editing, activeLayer, displayRevisionId], () => { anchor.value = null; });
-watch(displayRevisionId, () => { segmented.value = false; });
-watch(selection, value => {
-  if (!value || !editing.value) return;
-  nextTick(() => document.querySelector(".studio-dock")?.scrollIntoView({ block: "nearest" }));
-});
-function clearSelection() {
-  anchor.value = null;
-  selection.value = null;
-  searchRange.value = null;
-  searchText.value = "";
-  window.getSelection()?.removeAllRanges();
-}
-const searchText = ref(""), searchRange = ref(null);
-const hits = computed(() => searchText.value.trim() ? positions(displayText.value, searchText.value) : []);
-function locateMatch(index = 0) {
-  const start = hits.value[index];
-  if (start == null) return;
-  const range = { start, end: start + Array.from(searchText.value).length, text: searchText.value };
-  selectAnnotationRange(range);
-  searchRange.value = range;
-  revealAnnotation(activeLayer.value, null, start);
-}
-watch(searchText, () => {
-  if (searchRange.value) selection.value = null;
-  searchRange.value = null;
-});
-watch(editing, () => { searchText.value = ""; searchRange.value = null; });
-watch(activeLayer, (task, previous) => {
-  if (editing.value) inspectLayer(task);
-  // The compact selector can change the meaning of the current range.
-  const quick = ["ner", "keywords"];
-  if (!quick.includes(previous) || !quick.includes(task)) clearSelection();
-});
+watch([editing,displayRevisionId],clearSelection)
+watch(activeLayer, task=>{
+  if(!inlineTasks.includes(task))enabledLayers.value=[]
+  else if(!enabledLayers.value.includes(task))inspectLayer(task)
+  clearSelection()
+})
 function relabel(item,label){
   if(historyLocked.value || isHistorical.value || !canAnnotate.value || processing.value)return
   if(!combinedItems.value.some(i=>i.task===item.task&&i.itemId===item.itemId))return
@@ -1193,7 +1079,13 @@ function relabel(item,label){
   if(!editing.value)return
   const index=draftItems(item.task).findIndex(i=>i.label===item.label && i.spans.some(s=>s.start===item.spans[0].start && s.end===item.spans[0].end))
   if(index<0){actionError.value="条目已变化，请重新选择";return}
+  if(!label && ['ner','errors'].includes(item.task)){
+    remember(item.task)
+    draftLayers.value[item.task].splice(index,1)
+    return
+  }
   changeLabel(item.task,index,label)
+  if(item.task==='errors')Object.assign(draftLayers.value.errors[index],{suggestion:item.suggestion,explanation:item.explanation})
 }
 function changeLabel(task, index, label) {
   const item = draftLayers.value[task][index];
@@ -1214,54 +1106,8 @@ function cancelDraft() {
   focusedIds.value = [];
   actionError.value = "";
 }
-function useSelection() {
-  const item = selectionInfo.value?.item;
-  if (!item || saving.value) return;
-  rowQuery.value = "";
-  const task = activeLayer.value;
-  remember(task);
-  (draftLayers.value[task] ??= []).push(item);
-  if (!enabledLayers.value.includes(task)) inspectLayer(task);
-  clearSelection();
-  notice.value = "已添加" + taskNames[task];
-}
-function applySegmentation() {
-  const { words, error } = parseWords(displayText.value, segmentationInput.value);
-  if (error) {
-    actionError.value = error;
-    return;
-  }
-  const normalized = words.map(item => item.itemText).join("\n");
-  actionError.value = "";
-  segmentationInput.value = normalized;
-  if (normalized === wordInput.value) return;
-  remember("segmentation");
-  draftLayers.value.segmentation = words;
-  delete draftLayers.value.pos;
-  notice.value = "已更新分词草稿；词性依赖已清除，可按新分词重新填写。";
-}
-function createPos() {
-  remember("pos");
-  draftLayers.value.pos = (draftLayers.value.segmentation || []).map(
-    (item, tokenIndex) => ({ tokenIndex, label: "" }),
-  );
-}
 async function saveAnnotation(automatic = false) {
   if (!current.value || primarySave.value.kind !== (automatic ? "candidate" : "manual")) return;
-  if (!automatic && (anchor.value !== null || (selection.value && ["ner","keywords"].includes(activeLayer.value)))) {
-    actionError.value = "当前选区尚未添加。请先添加标注或取消选区。";
-    return;
-  }
-  if (!automatic && pendingExtraForms.size) {
-    activeLayer.value = [...pendingExtraForms][0];
-    actionError.value = `请先应用或取消未完成的条目编辑：${[...pendingExtraForms].map((task) => taskNames[task]).join("、")}。`;
-    return;
-  }
-  if (!automatic && unappliedWords.value) {
-    activeLayer.value = "segmentation";
-    actionError.value = "分词输入尚未应用，请先应用分词或还原输入。";
-    return;
-  }
   if (!automatic && draftLayers.value.pos?.some(item => !item.label)) {
     actionError.value = "请补全词性，或撤销建立词性的操作。";
     activeLayer.value = "pos";
@@ -1351,7 +1197,6 @@ async function viewHistory(snapshotId) {
   editing.value = false;
   sourceEditing.value = false;
   editorSession++;
-  extraEditIndex.value = null;
   historySequence++;
   const owner = historyView();
   if (!owner) return;
@@ -1384,7 +1229,6 @@ async function reloadKeepingDraft() {
       resetHistory();
       candidate.value = null;
       historicalSnapshot.value = null;
-      selection.value = null;
       draftBaseSnapshotId.value = null;
       conflictReviewed.value = false;
     }
@@ -1424,7 +1268,6 @@ function viewRevision(revision) {
   editing.value = false;
   sourceEditing.value = false;
   editorSession++;
-  extraEditIndex.value = null;
   candidate.value = null;
   historicalSnapshot.value = {
     id: null,
@@ -1511,18 +1354,49 @@ const sourceEditing = ref(false),
   settingsError = ref(""),
   settingsBusy = ref(false),
   settingsLoading = ref(false);
-const overlayTasks = [
-  "segmentation",
-  "keywords",
-  "pos",
-  "ner",
-  "paragraphs",
-  "errors",
-];
+const overlayTasks = ['ner','pos','sentiment','intent','errors'];
+const inlineTasks=overlayTasks
+const adding = ref(false);
+watch([displayRevisionId, current, sourceEditing, isHistorical], () => { adding.value=false; });
+function toggleAdding(){
+  adding.value=!adding.value
+  if(adding.value && !inlineTasks.includes(activeLayer.value))inspectLayer('ner')
+}
+function addInline(range,label){
+  const task=activeLayer.value
+  if(!adding.value || !task || historyLocked.value || processing.value || !canAnnotate.value || isHistorical.value)return
+  const occurrence=positions(displayText.value,range.text).indexOf(range.start)
+  if(occurrence<0||range.task!==task)return
+  if(insightLayers.value[task]?.result?.items?.some(i=>i.label && i.spans.some(s=>s.start<range.end && range.start<s.end))){
+    notice.value="选区内已有标注，请先显示对应的类别。"
+    return
+  }
+  if(!editing.value)beginEditing(task)
+  if(!editing.value)return
+  const same=i=>i.spans.some(s=>s.start===range.start && s.end===range.end)
+  const existing=draftItems(task).findIndex(same)
+  if(existing>=0)changeLabel(task,existing,label)
+  else if(task==='pos'){
+    const index=draftItems('segmentation').findIndex(same)
+    if(index<0){actionError.value='词性需选中一个完整的分词。';return}
+    remember(task)
+    draftLayers.value.pos ??= draftLayers.value.segmentation.map((_,tokenIndex)=>({tokenIndex,label:''}))
+    draftLayers.value.pos[index].label=label
+  }else{
+    remember(task)
+    const item={itemText:range.text,occurrence,label}
+    if(task==='errors')Object.assign(item,{suggestion:range.suggestion,explanation:range.explanation})
+    const rows=draftLayers.value[task]??=[]
+    rows.push(item)
+    if(task==='sentiment'||task==='intent')rows.sort((a,b)=>positions(displayText.value,a.itemText)[a.occurrence]-positions(displayText.value,b.itemText)[b.occurrence])
+  }
+  hiddenTags.value=[]
+  clearSelection()
+}
 const enabledLayers = ref(["ner"]);
 function inspectLayer(task) {
   activeLayer.value = task;
-  enabledLayers.value = [task];
+  enabledLayers.value = task ? [task] : [];
   hiddenTags.value = [];
 }
 const defaultPreferences = {
@@ -1571,7 +1445,7 @@ watch(
 const combinedItems = computed(() =>
   enabledLayers.value.filter(task => task !== "paragraphs").flatMap((task) =>
     (insightLayers.value[task]?.result?.items || [])
-      .filter((item) => item?.spans?.length && !hiddenTags.value.includes(task+":"+item.label))
+      .filter((item) => item?.spans?.length && (task!=="pos"||item.label) && !hiddenTags.value.includes(task+":"+item.label))
       .map((item) => ({ ...item, task })),
   ),
 );
@@ -1677,7 +1551,7 @@ function revealAnnotation(task, itemId, start = null) {
               ? ".evidence-explorer"
               : ["paragraphs", "semantic"].includes(task)
                 ? ".annotation-canvas"
-                : ".annotation-inspector",
+                : ".annotation-canvas",
       )
       ?.scrollIntoView({
         block: "center",
@@ -1710,64 +1584,15 @@ function focusInsight({ task, itemId, locateSource = false, focusStart = null })
   focusedIds.value = itemId ? [itemId] : [];
   revealAnnotation(task, itemId, focusStart ?? sourceEvidence.value?.start ?? null);
 }
-function focusInspector(item) {
-  if (focusedIds.value.includes(item.itemId) && item.focusStart === undefined) {
-    focusedIds.value = [];
-    return;
-  }
-  focusedIds.value = [item.itemId];
-  revealAnnotation(activeLayer.value, item.itemId, item.focusStart ?? null);
-}
-function addExtra(item) {
-  remember(activeLayer.value);
-  if (!draftLayers.value[activeLayer.value])
-    draftLayers.value[activeLayer.value] = [];
-  if (extraEditIndex.value === null)
-    draftLayers.value[activeLayer.value].push(item);
-  else
-    draftLayers.value[activeLayer.value].splice(extraEditIndex.value, 1, item);
-  extraEditIndex.value = null;
-  clearSelection();
-}
-function canReplaceExtraForm() {
-  if (!pendingExtraForms.has(activeLayer.value)) return true;
-  actionError.value =
-    "请先更新、添加或取消当前条目编辑，再切换编辑对象或移除标注。";
-  return false;
-}
-function editExtra(index) {
-  if (canReplaceExtraForm()) extraEditIndex.value = index;
-}
-function removeExtra(index) {
-  if (!canReplaceExtraForm()) return;
-  remember(activeLayer.value);
-  draftLayers.value[activeLayer.value].splice(index, 1);
-  extraEditIndex.value = null;
-  focusedIds.value = [];
-}
-
 function focusAnnotations(ids) {
-  if (editing.value && (selection.value || pendingExtraForms.size || unappliedWords.value)) return;
   const match =
     combinedItems.value.find(
       (item) => item.task === activeLayer.value && ids.includes(item.itemId),
     ) || (!editing.value && combinedItems.value.find((item) => ids.includes(item.itemId)));
   if (match) {
-    rowQuery.value = "";
     activeLayer.value = match.task;
     focusedIds.value = focusedIds.value[0] === match.itemId ? [] : [match.itemId];
   } else focusedIds.value = [];
-}
-function pendingExtra({ task, dirty }) {
-  if (dirty) pendingExtraForms.add(task);
-  else pendingExtraForms.delete(task);
-}
-function selectAnnotationRange(range) {
-  anchor.value = null;
-  searchRange.value = null;
-  focusedIds.value = [];
-  if (!["segmentation", "pos"].includes(activeLayer.value))
-    selection.value = range;
 }
 function startSourceEditing() {
   if (editing.value || saving.value || editorBusy.value || archiveBusy.value ||
@@ -2025,9 +1850,7 @@ function discardChanges() {
                   </button>
                   <h1>{{ current.title }}</h1>
                   <div class="workspace-meta">
-                    <span class="quiet-badge">{{ currentState }}</span
-                    ><span>{{ Array.from(displayText).length }} 字符</span
-                    ><span>修订 {{ displayRevisionNumber }}</span>
+                    <VersionDiff popup :job="!editing&&!isHistorical?candidate:null" :document-id="current.id" :snapshot="reportDocument.snapshot" :draft="editing || candidate && !isHistorical ? insightLayers : null"/>
                   </div>
                 </div>
                 <div class="button-row">
@@ -2120,8 +1943,8 @@ function discardChanges() {
                     <summary>{{ failedLayers.map(({ task }) => taskNames[task]).join('、') }}{{ candidate.request?.mode === 'local' ? '待处理' : '未通过' }} · 查看原因</summary>
                     <div v-for="{ task, reason } in failedLayers" :key="task">
                       <span>{{ taskNames[task] }} · {{ reason }}</span>
-                      <button v-if="canAnnotate && !isHistorical && !current.archived" class="text-action"
-                        @click="beginEditing(task)">人工补标{{ taskNames[task] }}</button>
+                      <button v-if="inlineTasks.includes(task) && canAnnotate && !isHistorical && !current.archived" class="text-action"
+                        @click="inspectLayer(task);adding=true">选词补标{{ taskNames[task] }}</button>
                     </div>
                   </details>
                   <button v-if="!isHistorical && !current.archived && canAnnotate"
@@ -2134,7 +1957,7 @@ function discardChanges() {
               </section>
               <div
                 class="annotation-workspace immersive-workspace"
-                :class="{ 'source-editing': sourceEditing, 'manual-mode': editing }"
+                :class="{ 'source-editing': sourceEditing }"
               >
 
                 <section
@@ -2144,19 +1967,13 @@ function discardChanges() {
                   }"
                 >
                   <div class="editor-toolbar">
-                    <div v-if="editing" class="draft-tools">
-                      <label>标注层
-                        <select v-model="activeLayer" aria-label="当前标注层"
-                          :disabled="saving" @change="focusedIds = []">
-                          <option v-for="(name, task) in taskNames" :key="task" :value="task">{{ name }}</option>
-                        </select>
-                      </label>
+                    <div v-if="editing" class="tool-group">
                       <button class="tool-button" :disabled="historyLocked || !past.length"
                         aria-keyshortcuts="Control+z Meta+z" title="撤销" aria-label="撤销" @click="travelHistory(false)"><AppIcon name="undo"/></button>
                       <button class="tool-button" :disabled="historyLocked || !future.length"
                         aria-keyshortcuts="Control+Shift+z Meta+Shift+z" title="重做" aria-label="重做" @click="travelHistory(true)"><AppIcon name="redo"/></button>
                     </div>
-                    <div v-else class="tool-group">
+                    <div class="tool-group">
                       <label class="sr-only" for="readingFont">字体</label
                       ><select
                         id="readingFont"
@@ -2212,10 +2029,10 @@ function discardChanges() {
                         title="编辑原文" aria-label="编辑原文" @click="startSourceEditing"
                       >
                         <AppIcon name="pen" :size="18"/></button
-                      ><button v-if="!editing && !sourceEditing" type="button" class="tool-button"
+                      ><button v-if="!sourceEditing" type="button" class="tool-button"
                         title="语义分段" aria-label="语义分段" :aria-pressed="segmented" @click="segmented = !segmented">
                         <AppIcon name="paragraphs" :size="18"/></button>
-                      <button v-if="!editing && !sourceEditing && canAnnotate && !current.archived" :disabled="saving || processing || isHistorical" class="tool-button" aria-label="新增标注" title="新增标注" @click="beginEditing(activeLayer || 'ner')"><AppIcon name="plus"/></button
+                      <button v-if="!sourceEditing && canAnnotate && !current.archived" :disabled="saving || processing || isHistorical" class="tool-button" aria-label="新增标注" title="新增标注" :aria-pressed="adding" @click="toggleAdding"><AppIcon name="plus"/></button
                       >
                       <div v-if="editing || (candidate && (saving || primarySave.kind === 'candidate'))"
                         class="save-context">
@@ -2284,22 +2101,6 @@ function discardChanges() {
                       <span class="loading-indicator"></span>正在分析 ·
                       已返回图层实时呈现
                     </div>
-                    <div v-if="editing" class="draft-guide">
-                      <div v-if="canPick" class="pick-switch" role="group" aria-label="选取方式">
-                        <button v-for="mode in [true,false]" :key="String(mode)" type="button"
-                          :aria-pressed="pointMode === mode" @click="pointMode = mode; clearSelection()">
-                          {{ mode ? '首尾点选' : '拖选' }}
-                        </button>
-                      </div>
-                      <span role="status">{{ !canPick
-                        ? activeLayer === 'segmentation' ? '每行一个词，按原文顺序分词。' : '应用分词后，为每个词选择词性。'
-                        : anchor !== null ? '再点末字完成选取'
-                        : pointMode ? '依次点首字和末字，也可拖选' : '拖选正文，点击高亮定位条目' }}</span>
-                      <button v-if="anchor !== null" class="text-action cancel-anchor" @click="clearSelection">取消起点</button>
-                      <button v-show="anchor === null" class="text-action guide-jump" @click="$refs.inspector.scrollIntoView({block:'start'})">
-                        编辑条目 · {{ displayItems.length }}
-                      </button>
-                    </div>
                     <p v-else class="document-page-label">
                       {{
                         current.source.kind === "corpus"
@@ -2307,32 +2108,12 @@ function discardChanges() {
                           : "DOCUMENT / 原始文本"
                       }}
                     </p>
-                    <details v-if="editing && ['ner','keywords'].includes(activeLayer)" class="source-lookup">
-                      <summary>查找原文并标注</summary>
-                      <form @submit.prevent="locateMatch()">
-                        <input v-model="searchText" class="form-control" aria-label="查找原文"
-                          placeholder="输入原文中的词语" :disabled="saving" />
-                        <button class="tool-button" :disabled="saving || !hits.length">定位</button>
-                        <small v-if="searchText && !hits.length" role="status">原文中未找到该词语</small>
-                        <select v-if="hits.length > 1 && activeLayer === 'ner'" class="form-select"
-                          aria-label="选择出现位置" :value="hits.indexOf(searchRange?.start)"
-                          @change="locateMatch(Number($event.target.value))">
-                          <option disabled value="-1">选择出现位置</option>
-                          <option v-for="(start,index) in hits" :key="start" :value="index">
-                            第 {{ index + 1 }} 处 · 第 {{ start + 1 }} 字起
-                          </option>
-                        </select>
-                      </form>
-                    </details>
                     <AnnotationCanvas
                       :text="displayText"
                       :editable="canAnnotate && !historyLocked && !isHistorical && !current.archived && !processing" @relabel="relabel"
                       :items="combinedItems"
                       :breaks="visualBreaks"
-                      :selectable="canPick && !saving"
-                      :point-mode="canPick && pointMode"
-                      :picked="picked || (editing && !pointMode && selection ? selection : null)"
-                      @point="pickCharacter"
+                      :selectable="adding && !!activeLayer && !saving" :task="activeLayer" @add="addInline"
                       :focused-item="focusedIds[0]"
                       :focus-range="searchRange || sourceEvidence"
                       :preferences="preferences"
@@ -2341,43 +2122,19 @@ function discardChanges() {
                           ? ''
                           : `${current.id}-${displayRevisionId}`
                       "
-                      @select="selectAnnotationRange"
+
                       @focus="focusAnnotations"
                     />
                   </div>
                   <div class="annotation-actions" v-if="editing || sourceEditing || (candidate && !processing && !isHistorical && completedLayers)">
                   <p v-if="actionError" class="inline-error mb-0 px-3" role="status">{{ actionError }}</p>
-                  <div v-if="canPick && selection" class="studio-dock">
-                    <fieldset :disabled="saving" class="selection-fields">
-                      <span class="draft-excerpt" :title="selection.text">{{ selection.text }}</span>
-                      <small role="status">{{ selectionInfo?.error || selectionInfo?.scope || (selection.end - selection.start) + ' 字符' }}</small>
-                      <div class="edge-tools">
-                        <button v-for="([edge,step,title],i) in edges" :key="title"
-                          :aria-label="title" :title="title" type="button"
-                          :disabled="!selectionMapForText.adjust(selection,edge,step)"
-                          @click="adjustSelection(edge,step)">{{ ['←始','始→','←末','末→'][i] }}</button>
-                      </div>
-                      <button class="text-action" @click="clearSelection">取消选区</button>
-                    </fieldset>
-                    <div v-if="activeLayer === 'ner'" class="label-palette" aria-label="添加实体">
-                      <button v-for="(name,label,i) in entityNames" :key="label"
-                        type="button" :class="'tag-' + label" :disabled="saving"
-                        :aria-keyshortcuts="String(i + 1)" @click="applyEntity(label)">
-                        <i aria-hidden="true"></i>{{ name }}<kbd>{{ i + 1 }}</kbd>
-                      </button>
-                    </div>
-                    <button v-else-if="activeLayer === 'keywords'" class="btn btn-primary"
-                      :disabled="saving || !selectionInfo.item" @click="useSelection">添加关键词</button>
-                    <button v-else class="text-action" @click="$refs.inspector.scrollIntoView({block:'start'})">填写{{ taskNames[activeLayer] }}条目 →</button>
-                  </div>
-
                   </div>
                 </section>
                 <ExtractionRail v-model:hidden="hiddenTags"
                   :show-report="!candidate && !editing && Boolean(reportDocument.snapshot)"
                   @report="viewFrequencies"
                   v-if="!sourceEditing"
-                  :tasks="['ner','pos','sentiment','intent','errors']"
+                  :tasks="inlineTasks"
 
                   :layers="insightLayers"
                   side="right"
@@ -2397,198 +2154,6 @@ function discardChanges() {
                   :active-task="activeLayer"
                   @focus="focusInsight"
                 />
-                <aside v-if="editing" ref="inspector" class="annotation-inspector">
-                  <fieldset :disabled="saving" class="inspector-controls">
-                    <header>
-                      <h2>{{ taskNames[activeLayer] }} · 条目<span>{{ displayItems.length }}</span></h2>
-                    </header>
-                    <button v-if="editing && activeLayer === 'ner' && entityReview && !draftLayers.ner && !selection"
-                      type="button" class="text-action" @click="importEntityReview">
-                      带入 {{ entityReview.rows.length }} 条{{ entityReview.retainedFromPreviousAttempt ? '上次候选（待核对）' : entityReview.source === 'local' ? '本地候选（待核对）' : '已定位实体' }}
-                    </button>
-                    <button v-if="editing && activeLayer === 'ner' && !draftLayers.ner && !selection"
-                      type="button" class="text-action" @click="remember('ner'); draftLayers.ner = []">
-                      确认本文无实体
-                    </button>
-                    <KeepAlive v-if="editing"
-                      ><ExtraLayerEditor
-                        :key="activeLayer"
-                        v-if="
-                          !['segmentation', 'keywords', 'pos', 'ner'].includes(
-                            activeLayer,
-                          )
-                        "
-                        :task="activeLayer"
-                        :text="displayText"
-                        :selection="selection"
-                        :existing="
-                          extraEditIndex === null
-                            ? null
-                            : draftLayers[activeLayer]?.[extraEditIndex]
-                        "
-                        @add="addExtra"
-                        @cancel="extraEditIndex = null; clearSelection()"
-                        @pending="pendingExtra"
-                    /></KeepAlive>
-                    <template v-if="editing && activeLayer === 'segmentation'"
-                      ><label class="caption" for="segmentationEditor"
-                        >每行一个词，按原文顺序</label
-                      ><textarea
-                        id="segmentationEditor"
-                        v-model="segmentationInput"
-                        class="form-control segmentation-editor"
-                        rows="12"
-                      ></textarea>
-                      <button v-if="unappliedWords" class="text-action me-3"
-                        @click="segmentationInput = wordInput; actionError = ''">还原输入</button>
-                      <button
-                        class="btn btn-outline-primary mt-3"
-                        :disabled="!unappliedWords"
-                        @click="applySegmentation"
-                      >
-                        应用分词
-                      </button></template
-                    >
-                    <template v-else-if="editing && activeLayer === 'pos'"
-                      ><button
-                        v-if="!draftLayers.pos"
-                        class="btn btn-outline-primary"
-                        :disabled="!draftLayers.segmentation"
-                        @click="createPos"
-                      >
-                        按分词建立词性</button
-                      ><label
-                        v-for="(item, index) in draftLayers.pos || []"
-                        :key="index"
-                        class="pos-editor-row"
-                        ><span>{{
-                          draftLayers.segmentation?.[index]?.itemText
-                        }}</span
-                        ><select
-                          :value="item.label"
-                          @change="changeLabel('pos', index, $event.target.value)"
-                          class="form-select"
-                          :aria-label="`词性 ${index + 1}`"
-                        >
-                          <option disabled value="">选择词性</option>
-                          <option v-for="label in meta?.posLabels" :key="label" :value="label">
-                            {{ labelNames[label] || label }}
-                          </option>
-                        </select></label
-                      ></template
-                    >
-                    <template v-else
-                      ><div v-if="!displayItems.length" class="inspector-empty">
-                        <AppIcon name="layers" /><strong>还没有标注</strong>
-                        <span>{{ ['ner','keywords'].includes(activeLayer)
-                          ? "在正文选取文字，添加实体或关键词。" : "选择原文证据，填写上方条目。" }}</span>
-                      </div>
-                      <div v-if="editing && (displayItems.length > 3 || rowQuery)" class="row-search">
-                        <input v-model="rowQuery" type="search" class="form-control form-control-sm"
-                          aria-label="筛选标注条目" placeholder="按词语或标签筛选" />
-                        <small v-if="rowQuery" role="status">{{ detailRows.length }} 条匹配</small>
-                      </div>
-                      <div v-if="editing" class="annotation-items">
-                        <article
-                          v-for="{ item, index } in detailRows"
-                          :key="item.itemId"
-                          class="annotation-item"
-                          :class="{ focused: focusedIds.includes(item.itemId) }"
-                        >
-                          <button
-                            class="annotation-item-main"
-                            @click="focusInspector(item)"
-                          >
-                            <span class="item-index">{{ index + 1 }}</span
-                            ><span
-                              ><strong>{{ item.itemText }}</strong
-                              ><small v-if="item.label && activeLayer !== 'ner'">{{
-                                entityNames[item.label] ||
-                                labelNames[item.label] ||
-                                item.label
-                              }}</small
-                              ><small
-                                >{{
-                                  activeLayer === "ner"
-                                    ? item.spans.length
-                                      ? "第 " + (item.spans[0].start + 1) + " 字起"
-                                      : "原文未找到"
-                                    : itemFrequency(item) + " 次出现"
-                                }}</small
-                              ></span>
-                            ><span
-                              v-if="activeLayer !== 'ner'" class="annotation-tag"
-                              :class="`tag-${item.label || activeLayer}`"
-                              >{{
-                                item.label ||
-                                (activeLayer === "keywords"
-                                  ? `#${index + 1}`
-                                  : "词")
-                              }}</span
-                            >
-                          </button>
-                          <select v-if="activeLayer === 'ner'" :value="draftLayers.ner[index].label"
-                            class="form-select inline-entity" title="直接修改实体类别" :class="'tag-' + item.label"
-                            aria-label="修改实体标签"
-                            @change="changeLabel('ner', index, $event.target.value); $event.target.value = draftLayers.ner[index].label">
-                            <option v-for="(name,label) in entityNames" :key="label" :value="label">{{ name }}</option>
-                          </select>
-                          <div
-                            v-if="focusedIds.includes(item.itemId)"
-                            class="annotation-item-detail"
-                          >
-                            <p
-                              v-if="item.suggestion !== undefined"
-                              class="correction-detail"
-                            >
-                              建议：{{ item.suggestion || "删除"
-                              }}<small>{{ item.explanation }}</small>
-                            </p>
-                            <span v-for="span in item.spans" :key="span.start"
-                              >{{ span.start }}–{{ span.end }}</span
-                            ><button
-                              v-if="
-                                editing &&
-                                ![
-                                  'segmentation',
-                                  'keywords',
-                                  'ner',
-                                  'pos',
-                                ].includes(activeLayer)
-                              "
-                              class="text-action"
-                              @click="editExtra(index)"
-                            >
-                              编辑条目</button
-                            ><button
-                              v-if="
-                                editing &&
-                                !['segmentation', 'pos'].includes(activeLayer)
-                              "
-                              class="text-action"
-                              @click="removeExtra(index)"
-                            >
-                              移除标注
-                            </button>
-                          </div>
-                        </article>
-                      </div></template
-                    >
-                    <footer class="inspector-footer">
-                      <div
-                        v-for="(name, label) in entityNames"
-                        v-show="activeLayer === 'ner'"
-                        :key="label"
-                      >
-                        <i :class="`entity-dot entity-${label}`"></i>{{ name }}
-                      </div>
-                      <span v-if="activeLayer !== 'ner'"
-                        >{{ taskNames[activeLayer] }} ·
-                        人工草稿</span
-                      >
-                    </footer>
-                  </fieldset>
-                </aside>
               </div>
             </template>
             <template v-else-if="page === 'jobs'"

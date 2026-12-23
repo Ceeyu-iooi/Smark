@@ -1,4 +1,4 @@
-import { stateNames, taskNames } from "./api.js";
+import { entityNames, stateNames, taskNames } from "./api.js";
 
 // These local layers return review candidates, not exhaustive analyses.
 const experimentalLocalLayers = new Set(["relations", "events", "sentiment", "intent", "semantic", "errors"]);
@@ -79,7 +79,7 @@ export function hybridLocalEntityComparison(document, job) {
   for (const {start, end, label} of candidate.rows.filter(row => row && typeof row === "object")) {
     const key = JSON.stringify([start,end,label]);
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start ||
-        end > chars.length || end-start > 80 || !["PERSON","LOCATION","ORGANIZATION","TIME","MONEY"].includes(label) ||
+        end > chars.length || end-start > 80 || !Object.hasOwn(entityNames,label) ||
         used.has(key) || existing.some(span => span.start < end && start < span.end)) return null;
     used.add(key);
     rows.push({start,end,label,itemText:chars.slice(start,end).join("")});

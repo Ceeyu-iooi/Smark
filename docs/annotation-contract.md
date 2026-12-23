@@ -124,7 +124,7 @@ execution.localNlp 记录引擎、进程内缓存命中和实际提供的候选�
 | 分词 | 词语粒度；词项按原文顺序、无重叠，覆盖所有非空白字符；标点单列，空白只保留在原文 | 字符粒度较易校验但语言信息不足；保留空白为独立词项则需额外 POS 约定 |
 | 词性 | 使用 Universal Dependencies 的 17 类通用词性；逐项引用同修订分词；仅选 POS 时显式补执行分词依赖并返回其结果 | 供应商原生标签更细但跨供应商不统一；独立 POS 会增加词项对齐差异 |
 | 关键词 | 原文抽取式词条，去重并按重要性排序，最多 10 条，可少于 10 条或为空；记录所有精确出现区间，包括重复和相交出现；不生成分数 | 文档级无区间词条允许概括词但无法直接高亮或统计出现数；固定返回 10 条可能产生填充词 |
-| 实体标签 | `PERSON` 人名、`LOCATION` 地名、`ORGANIZATION` 机构、`TIME` 日期/时间、`MONEY` 含币种或货币单位的金额 | 增加类别需要同步规则版本、验证与前端图例；普通数字不自动标成金额 |
+| 实体标签 | `PERSON` 人名、`LOCATION` 地点、`ORGANIZATION` 机构、`TIME` 时间、`MONEY` 金额、`ROLE` 身份与职务、`NATIONALITY` 民族与国籍、`QUANTITY` 数量、`RATIO` 比率、`MEASURE` 度量、`PRODUCT` 产品、`TECHNOLOGY` 技术与方法、`WORK` 作品与文献、`DOCUMENT` 文件与证件、`NAMED_EVENT` 专有事件、`REGULATION` 法规与标准、`IDENTIFIER` 编号与标识、`CONTACT` 联系信息、`NETWORK` 网络资源 | 人工保存与自动结果共用词表，历史快照不重标。 |
 | 实体重叠 | 允许嵌套和部分重叠，不同标签可共享区间；拒绝完全相同的“区间+标签”重复项；同词面的不同位置分别保留 | 禁止重叠便于平面展示，但会丢失嵌套表达；最终界面仍需逐项可访问 |
 
 推荐词性集合为 `ADJ`、`ADP`、`ADV`、`AUX`、`CCONJ`、`DET`、`INTJ`、`NOUN`、`NUM`、`PART`、`PRON`、`PROPN`、`PUNCT`、`SCONJ`、`SYM`、`VERB`、`X`。`X` 仅表示不能归入其他类的词项，不用于隐瞒模型调用或校验失败。中文映射解释在冻结时逐项补齐。
@@ -207,3 +207,7 @@ TBD[D13] 中已确认的 P03 关联：修订和结果不可变，结果固定到
 仅纯模型的既有自动补救预算：首轮已成功定位但词边界切入完整 Unicode 字素时，可随同一笔获准的补救请求附只读 `graphemeFeedback.units`，每处含原块相对码点的半开区间 `[start,end)` 与原文 `source`。最多三处，每个字素最多 32 码点；仅当对应每个原块位置的字素边界一致才发送。不提示词性或强制把字素当作一个词。若因超长、裁切等原因无法构造安全提示，保留原来已授权的补救机会，不附加诊断，不增加调用。结果仍须按原有规则通过校验。
 
 For a new pure-model request asking for token boundaries, a chunk with a supported multi-codepoint grapheme may include up to three `sourceGraphemes` rows [chunk-relative codepoint start, end, literal]. The source spans are half-open, verified against every original chunk occurrence, and are no-cut regions only, not token boundaries or POS labels. Rows are limited to eight codepoints and a combined 160 serialized UTF-8 bytes; whitespace, controls other than necessary ZWJ, and punctuation-bearing clusters are skipped. No prompt change for other modes or ordinary chunks, fixed word lists, existing-job retries, or cache hits. The opted-in repair path remains separate and unchanged. This is a prompt experiment, not an accuracy guarantee.
+
+### 关系与事件的展示
+
+关系继续保存原文和可定位的两个端点。人际、组织、空间、时间、归属、交易、逻辑、结构、引用、关联是谓词分组，不覆盖原有来源前缀。事件以原文证据作经过，以 time、location、subject、object、cause、result 表达可核对的角色。缺失角色留空，共同提及的连线不表达确认的因果。

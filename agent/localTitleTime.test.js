@@ -23,6 +23,7 @@ function run(text, evidence=[]){
 test("local title boundary holds across HanLP and date-rule additions, retaining the same time in body text",()=>{
   const text="📚复刻《2036年7月17日去桂林》，而展期改为2036年7月17日。";
   assert.deepEqual(run(text,[["桂林",0,"LOCATION"]]),[
+    ["《2036年7月17日去桂林》","WORK",positions(text,"《")[0]],
     ["桂林","LOCATION",positions(text,"桂林")[0]],
     ["2036年7月17日","TIME",positions(text,"2036年7月17日")[1]],
   ]);

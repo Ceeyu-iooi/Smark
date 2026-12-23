@@ -1,3 +1,10 @@
+FROM node:24-bookworm-slim AS diagram
+WORKDIR /src
+COPY frontend/package.json frontend/
+COPY frontend/src/field/mysql.json frontend/src/field/
+COPY tools/build-diagram.mjs tools/diagram.jsx tools/
+RUN --mount=type=cache,target=/root/.npm npm --prefix frontend run diagram
+
 FROM node:24-bookworm-slim AS frontend
 WORKDIR /src
 COPY frontend/package*.json frontend/
@@ -8,7 +15,7 @@ COPY tools tools
 COPY agent agent
 COPY README.md CHANGELOG.md LICENSE ./
 COPY assets/readme assets/readme
-RUN node --test agent/*.test.js tools/tests/*.test.mjs && npm --prefix frontend run build
+RUN node --test agent/*.test.js tools/tests/*.test.mjs && npm --prefix frontend run build:app
 
 FROM maven:3.9-eclipse-temurin-21 AS backend
 WORKDIR /src
@@ -27,6 +34,7 @@ COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY --from=backend /src/backend/target/semanote-web-*.jar /app/app.jar
 COPY --from=frontend /src/frontend/dist /app/frontend/dist
+COPY --from=diagram /src/frontend/dist/diagram /app/frontend/dist/diagram
 COPY agent /app/agent
 RUN mkdir -p /app/profile && chown semanote:semanote /app/profile
 USER 10001:10001

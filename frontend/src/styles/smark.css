@@ -5,8 +5,8 @@
 .workspace-app .sidebar-search:focus-within{box-shadow:0 0 0 2px #4385ff30}
 .settings-links{align-items:center}.settings-links a:first-child{color:var(--text-2,#68788f)}
 .settings-form:has(.settings-links){grid-template-rows:auto minmax(0,1fr)}
-.workspace-app .extraction-groups:has(.tag-group){display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:10px 8px}
-.workspace-app .extraction-groups .tag-group{display:grid;grid-template-columns:16px 1fr;gap:6px;align-items:center;margin:0;min-width:0}
+.workspace-app .extraction-groups:has(.tag-group){display:grid;grid-template-columns:minmax(0,1fr);gap:10px 8px}
+.workspace-app .extraction-groups .tag-group{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;margin:0;min-width:0}
 .workspace-app .tag-group input{width:16px;height:16px;margin:0;accent-color:hsl(var(--hue) 60% 44%)}
 .workspace-app .extraction-groups .tag-group>button.utility-button{
  background:hsl(var(--hue) 76% 55%/.13);color:hsl(var(--hue) 66% 31%);border:0;box-shadow:none;min-width:0;padding:7px;font-size:13px;white-space:normal

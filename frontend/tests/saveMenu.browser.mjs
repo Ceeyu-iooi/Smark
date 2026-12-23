@@ -77,7 +77,7 @@ async function routeRequest(route) {
   }
   if (path.includes("/exports/")) return route.continue();
   const data = {
-    "/auth/me": { seenEditions: ["0.1.3.1-2"], id: "demo", username: "demo", role: "member", authEnabled: true },
+    "/auth/me": { seenEditions: ["0.1.3.1-4"], id: "demo", username: "demo", role: "member", authEnabled: true },
     "/meta": {}, "/jobs": [], "/models": { providers: [] },
     "/statistics": { documentCount: 1, savedCount: doc.snapshot ? 1 : 0, itemCounts: {}, entityLabels: {} },
     "/documents": { rows: [doc], total: 1, page: 1, size: 16 },
@@ -140,10 +140,11 @@ try {
   assert.equal(tags.length, 4);
   assert.ok(tags.every(([text, radius, height]) => /^\p{Script=Han}+ · 1$/u.test(text) && radius >= height / 2));
 
-  await button("新增标注").click();
-  await page.getByLabel("当前标注层").selectOption("ner");
-  const entity = page.locator(".inline-entity").first();
-  await entity.selectOption("LOCATION");
+  await page.locator("#rail-right-ner-heading").click()
+  await page.locator("[data-entity]").first().click()
+  await button("选择命名实体").click()
+  await page.locator(".choices .tag-LOCATION").click()
+  assert.equal(await page.locator(".annotation-inspector").count(),0)
   await button("撤销").click();
   await save.click();
   await toast("已保存，无需重复提交。");
@@ -166,7 +167,7 @@ try {
 
   await button("版本历史").click();
   await page.locator("[data-kind=snapshot] .revision-entry").click();
-  await page.locator(".workspace-meta").getByText(/历史快照/).waitFor();
+  await page.locator(".extraction-rail").getByText(/历史快照/).first().waitFor();
   await key("Escape");
   await save.click();
   await toast("当前版本只读，无法保存。");
@@ -180,7 +181,7 @@ try {
   await returnToCurrent();
   await button("版本历史").click();
   await page.locator("[data-kind=revision] .revision-entry").click();
-  await page.locator(".workspace-meta").getByText(/历史原文/).waitFor();
+  await page.locator(".extraction-rail").getByText(/历史原文/).waitFor();
   await key("Escape");
   await noSnapshot();
   await returnToCurrent();

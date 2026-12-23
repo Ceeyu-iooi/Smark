@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "diagram": "node ../tools/build-diagram.mjs",
     "dev": "vite --host 127.0.0.1",
-    "build": "vite build && node ../tools/sync-reference.mjs",
+    "build": "npm run build:app && npm run diagram",
+    "build:app": "vite build && node ../tools/sync-reference.mjs",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {

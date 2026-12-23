@@ -20,6 +20,8 @@
 
 管理员批量分配文本，成员提交标注快照，验收人核对结果。任务队列按批次分页，展开即可查看每份文本的状态。
 
+点「＋」后拖选未标注文字，在浮框中选择类别。停留在已有标注上即可改类。点击「保存」生成快照，打开「对比」逐项查看标签或并排核对 JSON。
+
 点击头像查看「更新公告」。在「设置 → 外观」可选经典、明黄色新粗野主义或液态玻璃，均支持跟随系统切换明暗。
 
 ## 标注能力
@@ -29,7 +31,9 @@
   <img width="100%" src="assets/readme/layers.svg" alt="十一层标注包括分词、词性、关键词、命名实体、分段、语义、关系、事件、情感、意图和错误。">
 </picture>
 
-![读书会示例，右侧的时间、人名、地名和机构标签对应正文中的高亮片段](assets/readme/annotation-demo.png?v=3f977996e3)
+![读书会示例，右侧的时间、人名、地点和机构标签对应正文中的高亮片段](assets/readme/annotation-demo.png?v=3f977996e3)
+
+支持 19 类命名实体和 10 组关系。统计页用桑基图展示词性，用玫瑰图展示实体构成。点开事件查看时间、地点、参与者、起因、经过和结果，缺失信息显示为「未标明」。
 
 ### 裁判文书
 
@@ -93,7 +97,7 @@ Spring Boot 调度任务，Node.js 智能体分块处理并校验原文位置，
 
 [系统架构原图](docs/diagrams/system-architecture.html) · [设计规范](docs/design/README.md) · [标注格式](docs/annotation-contract.md) · [Web 接口](docs/web-contract.md) · [协作规则](docs/collaboration-contract.md)
 
-开发者中心提供 [标注评测](https://smark.ceeyuiooi.com/developer?view=metrics) 和 [MySQL 表关系](https://smark.ceeyuiooi.com/developer?view=erd)。评测页新增金额候选的 120 轮弱监督训练曲线、240 篇本地分组抽样和两轮脱敏短句对照。各层的返回数量与格式校验结果不能代替人工准确率。可对照三种标注模式，在侧栏搜索字段，拖动表卡、缩放画布，沿外键查看关联表，也可下载 drawDB 文件。[评测方法与复现](docs/field-evaluation.md)
+开发者中心提供 [标注评测](https://smark.ceeyuiooi.com/developer?view=metrics) 和 [MySQL 表关系](https://smark.ceeyuiooi.com/developer?view=erd)。评测页新增金额候选的 120 轮弱监督训练曲线、240 篇本地分组抽样和两轮脱敏短句对照。各层的返回数量与格式校验结果不能代替人工准确率。MySQL 页面内置 drawDB 编辑器，可在本地副本里修改字段、调整关系并导出。编辑不会写入业务数据库。[评测方法与复现](docs/field-evaluation.md)
 
 ## 数据和隐私
 

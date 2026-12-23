@@ -71,7 +71,7 @@ test("court aliases, residence boundaries and deictic role names use the same so
   const a=await run(s,["ner"],null,{mode:"local",localNlp});
   const b=await run(s,["ner"],{ner:[["江某","PERSON",0,0],["浙江省杭州市西湖区","LOCATION",2,0]]},{localNlp});
   assert.deepEqual(keys(a,"ner"),keys(b,"ner"));
-  assert.deepEqual(items(a,"ner").map(r=>r.itemText),["江某","胡某","浙江省杭州市西湖区","江某"]);
+  assert.deepEqual(items(a,"ner").map(r=>r.itemText),["江某","胡某","浙江省杭州市西湖区","江某","借条"]);
 });
 
 test("unknown label with an independent matching local anchor keeps valid model entities and costs no repair",async()=>{

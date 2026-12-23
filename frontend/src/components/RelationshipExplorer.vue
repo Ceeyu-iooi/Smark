@@ -1,5 +1,35 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import predicates from '../../../agent/predicates.json'
+function category(label){
+  return Object.entries(predicates).find(([,values])=>values.split('|').includes(label))?.[0]
+}
+function eventFacts(item){
+  const role=key=>(item.roles?.[key]||[]).map(entry=>entry.itemText)
+  const people=role('subject').concat(role('object').filter(name=>items('ner').some(e=>e.label==='PERSON'&&e.itemText===name)))
+  return Object.entries({时间:role('time'),地点:role('location'),参与者:people,起因:role('cause'),经过:[item.itemText],结果:role('result')})
+    .map(([label,words])=>({label,text:[...new Set(words)].join('、')||'未标明'}))
+}
+// An entity shared by two events is an association, not a causal claim.
+function associations(){
+  const last=new Map(),links=[]
+  events.value.forEach(({item},i)=>{
+    const connected=new Set()
+    for(const role of ['subject','object','location']){
+      for(const {itemText} of item.roles?.[role]||[]){
+        const j=last.get(itemText)
+        if(j!=null&&j!==i&&!connected.has(j)){
+          connected.add(j)
+          links.push({id:'shared-'+i+'-'+j,from:'event-'+j,to:'event-'+i,
+            shared:true,count:1,label:'共同提及 · '+itemText,caption:itemText,title:'共同提及 · '+itemText,
+            entries:[...eventModel.value.nodes[j].entries,...eventModel.value.nodes[i].entries]})
+        }
+        last.set(itemText,i)
+      }
+    }
+  })
+  return links
+}
 import { entityNames } from "../api.js";
 import {
   relationshipGraph, orderedEvents, eventContext, assertionSourceContext, directedRelationships, judgmentIndex, judgmentLink, judgmentSharedNames,
@@ -60,7 +90,7 @@ const judgments = computed(() => ({
   events: judgmentIndex(items("events"), "events"),
   relations: judgmentIndex(graph.value.edges, "relations"),
 }));
-const sources = computed(() => judgments.value[tab.value].sources);
+const sources = computed(() => judgments.value[tab.value==='shared'?'events':tab.value].sources);
 const sharedNames = computed(() => judgmentSharedNames(graph.value.edges));
 const sharedNameNote = "同名节点按原文称谓合并，不能据此确认是同一人。";
 const relationModel = computed(() => {
@@ -116,9 +146,7 @@ const eventModel = computed(() => ({
     entries: [{
       title: value, text: item.itemText, task: "events", itemId: item.itemId,
       context: eventContext(characters.value, item),
-      facts: Object.entries({ subject: "主体", object: "客体", location: "地点", cause: "原因", result: "结果" })
-        .flatMap(([role, label]) => item.roles?.[role]?.length
-          ? [{ label, text: item.roles[role].map(entry => entry.itemText).join("、") }] : []),
+      facts: eventFacts(item),
     }],
   })),
   links: events.value.slice(1).flatMap(({ timestamp }, i) => {
@@ -128,10 +156,11 @@ const eventModel = computed(() => ({
       label: sameDay ? "同日 · 按原文排列" : "日期先后" }];
   }),
 }));
-const model = computed(() => tab.value === "events" ? eventModel.value : relationModel.value);
+const sharedModel=computed(()=>({title:'事件关系图',narrow:narrow.value,nodes:eventModel.value.nodes,links:associations()}))
+const model = computed(() => tab.value === "events" ? eventModel.value : tab.value==='shared'?sharedModel.value:relationModel.value);
 // A readable alternative for narrow viewports, dense graphs and keyboard-only review.
 const rows = computed(() => tab.value === "events" ? eventModel.value.nodes
-  : [...relationModel.value.links, ...relationModel.value.nodes]);
+  : [...model.value.links, ...model.value.nodes]);
 const showList = computed(() => listMode.value ?? (narrow.value || model.value.nodes.length > 24 || model.value.links.length > 18));
 function toggleList() {
   closeEvidence();
@@ -163,7 +192,7 @@ const assertionItems = computed(() => Object.fromEntries(["relations", "events"]
 const evidenceRows = computed(() => active.value?.entries?.map(entry => {
   const item = assertionItems.value[entry.task]?.get(entry.itemId);
   return {
-    ...entry, source: judgments.value[entry.task]?.byId.get(entry.itemId),
+    ...entry, category: entry.task==="relations"?category(item?.label):null, source: judgments.value[entry.task]?.byId.get(entry.itemId),
     sourceContext: entry.showContext ? assertionSourceContext(characters.value, item) : null,
   };
 }));
@@ -338,6 +367,7 @@ onUnmounted(() => {
       <h3>关系与事件</h3>
       <div class="nav nav-pills graph-tabs" aria-label="图谱视图">
         <button class="nav-link" :class="{ active: tab === 'events' }" :aria-pressed="tab === 'events'" @click="chooseTab('events')">事件时间轴 <span class="badge">{{ events.length }}</span></button>
+        <button v-if="events.length" class="nav-link" :class="{active:tab==='shared'}" :aria-pressed="tab==='shared'" @click="chooseTab('shared')">事件关系图 <span class="badge">{{sharedModel.links.length}}</span></button>
         <button class="nav-link" :class="{ active: tab === 'relations' }" :aria-pressed="tab === 'relations'" @click="chooseTab('relations')">实体关系图 <span class="badge">{{ graph.nodes.length }}</span></button>
       </div>
       <button v-if="model.nodes.length" type="button" class="graph-expand" :aria-pressed="showList" @click="toggleList">
@@ -357,6 +387,7 @@ onUnmounted(() => {
         {{ source.name }} <span>{{ source.count }}</span>
       </span>
       <span v-if="tab === 'events'" class="judgment-note">时间顺序不代表因果关系</span>
+      <span v-if="tab==='shared'" class="judgment-note">按共同参与者、对象和地点连线</span>
       <span v-else-if="sharedNames.size" class="judgment-note">{{ sharedNameNote }}</span>
     </div>
     <p v-if="!model.nodes.length" class="empty-state">本篇暂无对应标注。</p>
@@ -388,12 +419,12 @@ onUnmounted(() => {
       <p v-if="active.sharedName" class="judgment-note">{{ sharedNameNote }}</p>
       <ul>
         <li v-for="(entry, index) in evidenceRows" :key="entry.itemId + '-' + index">
-          <strong>{{ entry.title }}</strong>
+          <span v-if="entry.category" class="judgment-tag">{{entry.category}}</span><strong>{{ entry.title }}</strong>
           <p v-if="entry.source" class="judgment-note">
             <span class="judgment-tag" :class="entry.source.tone">{{ entry.source.name }}</span>
             {{ entry.source.note }}
           </p>
-          <p v-if="entry.text">{{ entry.text }}</p>
+          <p v-if="entry.text&&!entry.facts">{{ entry.text }}</p>
           <ul v-if="entry.facts?.length" class="event-evidence-facts">
             <li v-for="fact in entry.facts" :key="fact.label"><strong>{{ fact.label }}</strong> {{ fact.text }}</li>
           </ul>
@@ -528,4 +559,11 @@ onUnmounted(() => {
 @media (pointer: coarse) {
   .archify-workspace .graph-tabs .nav-link, .archify-workspace .graph-expand { min-height: 44px; }
 }
+</style>
+
+<style scoped>
+.event-evidence-facts li{display:grid;grid-template-columns:4.5em 1fr;gap:10px;margin:8px 0;align-items:start}
+.event-evidence-facts li strong{border-radius:7px;text-align:center;background:#377ce91a;color:var(--accent);padding:3px}
+.event-evidence-facts li:nth-child(2n) strong{background:#17ad901c;color:var(--success,#168374)}
+.event-evidence-facts li:nth-child(3n) strong{background:#a079eb20;color:#9370d6}
 </style>

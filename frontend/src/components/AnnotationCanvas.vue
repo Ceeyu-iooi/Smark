@@ -11,7 +11,7 @@ function entityTag(segment) {
 const props = defineProps({
   text: { type: String, default: "" },
   items: { type: Array, default: () => [] },
-  selectable: Boolean, editable:Boolean,
+  task:String, selectable: Boolean, editable:Boolean,
   pointMode: Boolean,
   picked: Object,
   focusedItem: String,
@@ -20,11 +20,12 @@ const props = defineProps({
   revealKey: String,
   breaks: { type: Array, default: () => [] },
 });
-const emit = defineEmits(["relabel","select", "focus", "point"]);
+const emit = defineEmits(["add","relabel","select", "focus", "point"]);
 const canvas = ref(null),
   tip = ref(null);
 const segments = computed(() => buildSegments(props.text, props.items, props.breaks,
   [props.focusRange, props.picked].filter(Boolean).flatMap(r => [r.start, r.end])));
+const windowSelection=()=>!window.getSelection()?.isCollapsed;
 function selectText() {
   if (!props.selectable) return;
   const selection = window.getSelection();
@@ -44,7 +45,8 @@ function selectText() {
   const start = Array.from(prefix.toString()).length;
   const end = start + Array.from(text).length;
   if (props.picked?.start === start && props.picked?.end === end) return;
-  emit("select", { start, end, text });
+  if (!props.task || props.items.some(i=>i.spans.some(s=>s.start<end && start<s.end))) return;
+  tip.value?.create({start,end,text,task:props.task},range.getBoundingClientRect());
 }
 let down = null;
 function startGesture(event) {
@@ -65,7 +67,32 @@ function finishGesture(event) {
   } else selectText();
 }
 function cancelGesture() { down = null; }
+// Native line boxes include the reading gutter. Paint only selected glyph lines.
+const marks=ref([])
+let frame
+function paintSelection(){
+  cancelAnimationFrame(frame)
+  frame=requestAnimationFrame(()=>{
+    const el=canvas.value,selection=window.getSelection()
+    marks.value=[]
+    if(!el||!selection?.rangeCount||selection.isCollapsed)return
+    const range=selection.getRangeAt(0)
+    if(!range.intersectsNode(el))return
+    const box=el.getBoundingClientRect(),height=parseFloat(getComputedStyle(el).fontSize)*1.09
+    const result=[]
+    for(const rect of range.getClientRects()){
+      if(!rect.width||rect.left<box.left-1||rect.right>box.right+1||rect.top<box.top-1||rect.bottom>box.bottom+1)continue
+      const top=rect.top-box.top+(rect.height-height)/2
+      const last=result.at(-1)
+      if(last&&Math.abs(last.top-top)<3&&rect.left<=last.right+2){
+        last.right=Math.max(last.right,rect.right)
+      }else result.push({top,left:rect.left-box.left,right:rect.right})
+    }
+    marks.value=result.map(r=>({top:r.top+'px',left:r.left+'px',width:r.right-box.left-r.left+'px',height:height+'px'}))
+  })
+}
 function selectionChanged() {
+  paintSelection()
   if (!down && !props.pointMode) selectText();
 }
 onMounted(() => {
@@ -74,6 +101,7 @@ onMounted(() => {
   document.addEventListener("selectionchange", selectionChanged);
 });
 onUnmounted(() => {
+  cancelAnimationFrame(frame);
   document.removeEventListener("pointerup", finishGesture);
   document.removeEventListener("pointercancel", cancelGesture);
   document.removeEventListener("selectionchange", selectionChanged);
@@ -114,6 +142,7 @@ onUnmounted(() => {
         },
       ]"
       :style="{
+        '--label-width': (entityTag(segment)?.length||0)*10+7+'px',
         '--reveal-delay': `${(index / Math.max(1, segments.length)) * Math.min(1600, segments.length * 18)}ms`,
       }"
       :tabindex="
@@ -131,7 +160,7 @@ onUnmounted(() => {
               .join('；')
           : undefined
       "
-      @pointerenter="tip?.show(segment, $event)" @pointerleave="tip?.leave()" @pointerup="!selectable && tip?.show(segment,$event,true)"
+      @pointerenter="tip?.show(segment, $event)" @pointerleave="tip?.leave()" @pointerup="!windowSelection() && tip?.show(segment,$event,true)"
       @focus="tip?.show(segment, $event)"
       @blur="tip?.leave()"
       @click="
@@ -149,6 +178,13 @@ onUnmounted(() => {
       "
       >{{ segment.text }}</span
     >
+    <i v-for="(style,i) in marks" :key="i" :style="style" class="glyph-highlight" aria-hidden="true"></i>
   </div>
-  <AnnotationTip ref="tip" :key="revealKey" :editable="editable" @relabel="(item,label)=>emit('relabel',item,label)"/>
+  <AnnotationTip ref="tip" @add="(range,label)=>emit('add',range,label)" :key="[revealKey,task,selectable].join()" :editable="editable" @relabel="(item,label)=>emit('relabel',item,label)"/>
 </template>
+
+<style scoped>
+.annotation-canvas{position:relative}
+.glyph-highlight{position:absolute;pointer-events:none;user-select:none;background:#21adae33;border-radius:2px}
+@media(forced-colors:none){.annotation-canvas::selection,.annotation-canvas span[data-start]::selection{background:transparent!important;color:inherit}}
+</style>

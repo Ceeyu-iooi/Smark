@@ -107,3 +107,18 @@
   .manual-mode .layer-toolbar { flex-wrap:nowrap; overflow-x:auto; justify-content:flex-start; }
   .manual-mode .layer-toolbar > * { flex-shrink:0; }
 }
+
+.tag-ROLE{--tag:hsl(201 62% 33%);--wash:hsl(201 76% 54%/.12)}
+.tag-NATIONALITY{--tag:hsl(338 62% 33%);--wash:hsl(338 76% 54%/.12)}
+.tag-QUANTITY{--tag:hsl(115 62% 33%);--wash:hsl(115 76% 54%/.12)}
+.tag-RATIO{--tag:hsl(252 62% 33%);--wash:hsl(252 76% 54%/.12)}
+.tag-MEASURE{--tag:hsl(29 62% 33%);--wash:hsl(29 76% 54%/.12)}
+.tag-PRODUCT{--tag:hsl(166 62% 33%);--wash:hsl(166 76% 54%/.12)}
+.tag-TECHNOLOGY{--tag:hsl(303 62% 33%);--wash:hsl(303 76% 54%/.12)}
+.tag-WORK{--tag:hsl(80 62% 33%);--wash:hsl(80 76% 54%/.12)}
+.tag-DOCUMENT{--tag:hsl(217 62% 33%);--wash:hsl(217 76% 54%/.12)}
+.tag-NAMED_EVENT{--tag:hsl(354 62% 33%);--wash:hsl(354 76% 54%/.12)}
+.tag-REGULATION{--tag:hsl(131 62% 33%);--wash:hsl(131 76% 54%/.12)}
+.tag-IDENTIFIER{--tag:hsl(268 62% 33%);--wash:hsl(268 76% 54%/.12)}
+.tag-CONTACT{--tag:hsl(45 62% 33%);--wash:hsl(45 76% 54%/.12)}
+.tag-NETWORK{--tag:hsl(182 62% 33%);--wash:hsl(182 76% 54%/.12)}
