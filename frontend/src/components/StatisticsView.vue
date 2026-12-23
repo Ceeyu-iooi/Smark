@@ -1,9 +1,10 @@
 <script setup>
+import Distribution from "./Distribution.vue"
 import { computed, ref, watch } from "vue";
 import { entityNames, posNames, taskNames } from "../api.js";
 import PointerTip from "./PointerTip.vue";
 import AnimatedNumber from "./AnimatedNumber.vue";
-import LingxiChart from "./charts/LingxiChart.vue";
+
 
 const tip = ref(null);
 function showTip(event, label, count) {
@@ -75,17 +76,7 @@ const percentage = (count, total) =>
           当前保存结果中没有实体。
         </div>
         <div v-else class="entity-chart">
-          <LingxiChart
-            type="donut"
-            :groups="
-              entityRows.map(([key, total]) => ({
-                model: entityNames[key] || key,
-                total,
-              }))
-            "
-            unit="处"
-            title="实体构成"
-          />
+          <Distribution :rows="entityRows"/>
         </div>
         <p class="caption muted mt-3 mb-0">按出现位置计数，允许嵌套实体。</p>
       </article>
@@ -131,16 +122,7 @@ const percentage = (count, total) =>
         <h2>词性分布</h2>
 
         <p v-if="!posRows.length" class="muted caption">暂无保存的词性结果。</p>
-        <div v-if="posRows.length" class="pos-columns">
-          <LingxiChart
-            type="bar"
-            :rows="
-              posRows.map(([key, total]) => ({ date: key, label: posNames[key] || key, total }))
-            "
-            unit="条"
-            title="词性分布"
-          />
-        </div>
+        <div v-if="posRows.length"><Distribution flow :rows="posRows"/></div>
       </article>
       <article class="surface chart-panel" v-reveal="3">
         <h2>关键词频次</h2>

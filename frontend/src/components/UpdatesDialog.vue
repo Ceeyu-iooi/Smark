@@ -9,6 +9,14 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
+  id:"0.1.3.1-4",tag:"0.1.3.1-4",
+  cards:[
+    {art:"glass",title:"选中文字，就地标注",text:"点加号，拖选原文。从浮框挑选彩色标签，改完点保存。收起图层就能通读全文。"},
+    {art:"queue",title:"这一版，改了哪一处？",text:"打开「对比」查看新增、删除和改动，也可以把两版 JSON 并排核对。"},
+    {art:"speed",title:"从一个词看到整篇",text:"查看 19 类实体的分布，沿桑基图追踪词性，点开事件查看人物与经过。"},
+    {art:"glass",title:"在画布上设计表结构",text:"开发者中心已接入 drawDB。拖动表、修改字段、导出设计，编辑只保留在浏览器副本。",action:"打开画布",target:"erd"}
+  ]
+},{
   id: "0.1.3.1-3", tag: "0.1.3.1-3",
   cards: [
     {art:"glass", title:"在原文里改标签", text:"将鼠标停在标注上，展开类别即可修改。改错了可以撤销，核对后再保存。"},

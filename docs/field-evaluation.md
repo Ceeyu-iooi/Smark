@@ -41,7 +41,7 @@ node tools/field/compare.mjs
 
 ## MySQL 表关系
 
-从项目 schema.sql 的 CREATE TABLE 语句生成图，不读取数据库记录。按字段搜索，点外键切换到相关表。下载的 JSON 可在 [drawDB](https://www.drawdb.app/) 中继续排版。运行时另建的索引不在图内。
+从项目 schema.sql 的 CREATE TABLE 语句生成图，不读取数据库记录。独立的 [drawDB](https://www.drawdb.app/) 编辑器载入 16 张表与 20 条关系，后续修改保存在当前浏览器内。禁止网络分享，不写回业务库。使用 Node 24，执行 npm ci --prefix frontend 后运行 npm run build --prefix frontend。编辑器的源码、许可证和复现输入可从图上方的许可菜单下载。运行时另建的索引不在图内。
 
 ```sh
 git clone https://github.com/drawdb-io/drawdb.git profile/fieldwork/drawdb
@@ -50,3 +50,15 @@ npm ci --prefix profile/fieldwork/drawdb --ignore-scripts
 npm install --prefix profile/fieldwork esbuild
 node tools/field/import-ddl.cjs
 ```
+
+## 19 类实体和 10 组关系的专项训练
+
+执行 `node tools/train-taxonomy.mjs` 重建权重。仅用原创词项，按类别各留一个验证词、一个测试词。固定随机种子 1703，训练字符、相邻字符、词尾和形状向量，经过 24 维 tanh 隐层和 softmax 输出类别。按验证集择优，同分保留后一次。每轮打乱训练顺序，测试词不参与选轮。
+
+| 轮次 | 实体训练 / 114 | 实体验证 / 19 | 关系训练 / 42 | 关系验证 / 10 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 64 | 11 | 20 | 2 |
+| 10 | 114 | 19 | 42 | 7 |
+| 20 至 80，每 10 轮 | 114 | 19 | 42 | 7 |
+
+保存后测试词分类命中为实体 19/19、关系 8/10。每类只有一个合成测试词，样本形态相近。这些结果仅衡量给定词项的分类，无法估计真实文本上的抽取准确率、召回率或 F1。规则与分类器联合使用，实体模型只对有词尾证据的完整候选改类，关系模型只对部分词形变体作置信度筛选。未微调 HanLP 或 UIE 基础权重。用 `node --test agent/taxonomy.test.js` 单独核验定位、方向、否定句和事件角色。

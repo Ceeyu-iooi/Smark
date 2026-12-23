@@ -170,7 +170,7 @@ export function workspaceDiagram(template, diagram, theme, reduced) {
     wire.append(make("path", { "data-graph-role": "automatic-crossover-underlay", d, fill: "none",
       stroke: "var(--ws-panel)", "stroke-width": 6, "pointer-events": "none" }));
     wire.append(make("path", { ...attrs, d, class: "ws-wire",
-      ...(link.sameDay ? { "stroke-dasharray": "4 5" } : { "marker-end": "url(#evidence-direction)" }) }));
+      ...(link.shared || link.sameDay ? { "stroke-dasharray": "4 5" } : { "marker-end": "url(#evidence-direction)" }) }));
     svg.append(wire);
     if (!route) return;
     const { x, y } = route;

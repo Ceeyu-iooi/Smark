@@ -1,4 +1,4 @@
-import { posLabels } from "./contract.js";
+import { posLabels,entityLabels } from "./contract.js";
 import { normalizePos } from "./modelOutput.js";
 import { canonicalTokenMatcher } from "./unicodeEvidence.js";
 import { explicitModelSymbol } from "./modelSymbolPos.js";
@@ -80,7 +80,7 @@ function tagFor(word,tag) {
   const raw=tag.trim(), mapped=chineseUd.get(raw) ?? raw;
   if (/^\p{P}$/u.test(word))
     return /^(?:PUNCT|PU|W)$/iu.test(mapped) ? "PUNCT" : null;
-  if (/^(?:PERSON|LOCATION|ORGANIZATION|TIME|MONEY)$/iu.test(mapped)) return null;
+  if (entityLabels.includes(String(mapped).toUpperCase())) return null;
   const value=normalizePos(word,mapped);
   if (!modelPosSurfaceCompatible(word,value)) return null;
   return known.has(value) ? value : null;

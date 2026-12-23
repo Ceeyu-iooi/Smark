@@ -90,7 +90,7 @@ function collectMentions(chunk, sentences, local, localSentence) {
     if (!localSentence && result.length >= 40) break;
     const start=from-base, end=to-base;
     if (!Number.isInteger(start) || !Number.isInteger(end) || start<0 || end>chars.length ||
-        end<=start || !["TIME","MONEY","PERSON","LOCATION","ORGANIZATION"].includes(label)) continue;
+        end<=start || !entityLabels.includes(label)) continue;
     // Reject candidates entirely inside a more complete same-category span.
     if (hints.some(h=>h.label===label && h.start<=start && h.end>=end)) continue;
     add(start,end,label,"uie");

@@ -42,6 +42,7 @@ export const entityLabels = [
   "ORGANIZATION",
   "TIME",
   "MONEY",
+  "ROLE", "NATIONALITY", "QUANTITY", "RATIO", "MEASURE", "PRODUCT", "TECHNOLOGY", "WORK", "DOCUMENT", "NAMED_EVENT", "REGULATION", "IDENTIFIER", "CONTACT", "NETWORK",
 ];
 export const labels = {
   ner: entityLabels,

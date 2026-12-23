@@ -39,4 +39,4 @@ runtime reads only local files.
 
 ## 开发者中心
 
-[Apache ECharts](https://github.com/apache/echarts)（Apache-2.0）和 [zrender](https://github.com/ecomfe/zrender)（BSD-3-Clause）的许可与声明见 [charts.txt](frontend/public/licenses/charts.txt)。[drawDB](https://github.com/drawdb-io/drawdb)（AGPL-3.0）仅在本地转换建表语句，网页使用转换结果和独立实现的浏览组件。
+[Apache ECharts](https://github.com/apache/echarts)（Apache-2.0）和 [zrender](https://github.com/ecomfe/zrender)（BSD-3-Clause）的许可与声明见 [charts.txt](frontend/public/licenses/charts.txt)。[drawDB](https://github.com/drawdb-io/drawdb)（AGPL-3.0）以独立网页载入，版本 a72a92dfa6bf6d0a732d05a3d70eeb83fb19b7ef。开发者中心的 drawDB 菜单提供上游归档、许可证、结构输入、入口和构建脚本。入口及构建脚本按 AGPL-3.0 提供。

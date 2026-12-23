@@ -59,8 +59,8 @@
 :root[data-material=glass] body :is(.session-page,.workspace-app,.developer-shell) {
   background:
     linear-gradient(135deg,transparent 20%,var(--material-wash) 33%,transparent 55%),
-    radial-gradient(ellipse at 12% 95%,var(--material-warm),transparent 60%),
-    radial-gradient(ellipse at 91% 0%,var(--material-aura),transparent 75%),var(--canvas);
+    radial-gradient(ellipse at 94% 98%,color-mix(in srgb,var(--material-warm) 36%,transparent),transparent 60%),
+    radial-gradient(ellipse at 76% 0%,color-mix(in srgb,var(--material-aura) 38%,transparent),transparent 75%),var(--canvas);
 }
 :root[data-material=glass] body :is(.dashboard-grid > article:not(.dashboard-balance),.chart-panel,.metric-card,.editor-surface,.surface,.library-list-pane,.library-detail-pane,.member-table,.extraction-card,.entry-card) {
   background: linear-gradient(145deg,var(--material-wash),transparent 60%),var(--material-pane);
@@ -125,7 +125,7 @@
 .entry-face .orb-core i{border:none;outline:none}
 .entry-face .orb-core i::before,.entry-face .orb-core i::after{content:none}
 .entry-card aside:before{display:none}
-:root[data-material=glass] body .entry-card aside{background:radial-gradient(circle at 65% 72%,#cbbfff,transparent 64%),linear-gradient(125deg,#e5f6ff,#96cafa)}
+:root[data-material=glass] body .entry-card aside{background:radial-gradient(circle at 65% 72%,#edeaff,transparent 64%),linear-gradient(125deg,#e5f6ff,#cce5ff)}
 :root[data-material=glass] body .sidebar{background:linear-gradient(155deg,var(--material-pane),var(--material-wash));box-shadow:inset -1px 0 var(--material-sheen);backdrop-filter:blur(18px) saturate(125%)}
 .sidebar .task-open i.sheet-icon{grid-row:span 2;margin-inline:0}
 .workspace-app .sidebar .sidebar-search{width:100%;grid-column:1/-1}
@@ -155,3 +155,10 @@ body .history-flyout .extraction-chip{gap:24px}
 .workspace-app .glass-tabs button{flex:none;white-space:nowrap}
 @media(max-width:1200px){.workspace-navigation .agent-picker-trigger small{display:none}.workspace-app .glass-tabs.slide-track:before{content:none}.workspace-app .workspace-navigation .glass-tabs.slide-track button[aria-current]{background:var(--ink-action)}}
 [data-theme=dark] body button.sign-out,[data-theme=dark] body button.sign-out .app-icon{color:#ff7385!important}
+
+.annotation-canvas > span[data-start]{line-height:1.2}
+.annotation-canvas > span[data-entity]{min-width:max(2em,var(--label-width,2em));max-width:100%}
+.tag-actions{grid-column:1/-1}
+.workspace-app .editor-toolbar{flex-wrap:wrap}
+
+:root:not([data-theme=dark]) .result-split .table-responsive,:root:not([data-theme=dark]) .result-split .results-table :is(th,td){background-color:#fff;--bs-table-bg:#fff}

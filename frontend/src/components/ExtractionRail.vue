@@ -17,14 +17,14 @@ const props = defineProps({
 });
 const emit = defineEmits(["focus", "activate", "report"]);
 const opened = ref(
-  props.tasks?.includes(props.activeTask) ? props.activeTask : props.tasks?.[0],
+  props.tasks?.includes(props.activeTask) ? props.activeTask : null,
 );
 function toggleTag(key){
   hidden.value=hidden.value.includes(key)?hidden.value.filter(value=>value!==key):[...hidden.value,key];
 }
 function toggle(card) {
   const next = opened.value === card.task ? null : card.task;
-  if (next) emit("activate", card.task);
+  emit("activate", next);
   opened.value = next;
 }
 watch(() => props.activeTask, task => { opened.value = props.tasks.includes(task) ? task : null });
