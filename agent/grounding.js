@@ -1,12 +1,14 @@
 import { positions, requireValue } from "./contract.js";
 import { canonicalTokenMatcher } from "./unicodeEvidence.js";
+import { explicitModelSymbol } from "./modelSymbolPos.js";
 
 /** Only model-added punctuation can be discarded. Every original nonspace character still must match. */
-export function groundTokens(tuples, text, { canonical = true } = {}) {
+export function groundTokens(tuples, text, { canonical = true, preserveModelSymbols = false } = {}) {
   requireValue(Array.isArray(tuples), "missingTokens");
   const chars = Array.from(text),
     result = [];
-  let cursor = 0, matchCanonical;
+  const attestedSymbols = [];
+  let cursor = 0, matchCanonical, repairedPunctuation = false;
   const whitespace = () => {
     while (cursor < chars.length && /\s/u.test(chars[cursor])) cursor++;
   };
@@ -21,12 +23,16 @@ export function groundTokens(tuples, text, { canonical = true } = {}) {
       whitespace();
       if (/^\p{P}$/u.test(piece)) {
         if (chars[cursor] === piece) {
-          result.push([piece, "PUNCT"]);
+          // A composite tuple or reinserted mark did not supply this label.
+          const explicit = preserveModelSymbols && tuple[0] === piece && explicitModelSymbol(piece,tuple[1]);
+          if (explicit) attestedSymbols.push(result.length);
+          result.push([piece, explicit ? "SYM" : "PUNCT"]);
           cursor++;
-        }
+        } else repairedPunctuation = true;
         continue;
       }
       while (cursor < chars.length && /^\p{P}$/u.test(chars[cursor])) {
+        repairedPunctuation = true;
         result.push([chars[cursor++], "PUNCT"]);
         whitespace();
       }
@@ -45,10 +51,14 @@ export function groundTokens(tuples, text, { canonical = true } = {}) {
   }
   whitespace();
   while (cursor < chars.length && /^\p{P}$/u.test(chars[cursor])) {
+    repairedPunctuation = true;
     result.push([chars[cursor++], "PUNCT"]);
     whitespace();
   }
   requireValue(cursor === chars.length, "incompleteTokens");
+  // Repaired layout is still valid segmentation, but may not pin a reported
+  // symbol to a unique occurrence (e.g. one echoed % for source %%).
+  if (repairedPunctuation) for (const index of attestedSymbols) result[index][1] = "PUNCT";
   return result;
 }
 /** Prefer a complete set of exact positions. Otherwise source order can

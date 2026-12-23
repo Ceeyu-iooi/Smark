@@ -1,4 +1,5 @@
 import { canonicalEntityMatcher } from "./unicodeEvidence.js";
+import { explicitModelSymbol } from "./modelSymbolPos.js";
 import { contradictedBareMoney } from "./moneyEvidence.js";
 import { resolveEntity } from "./hybrid.js";
 import { entityLabels, positions, requireValue } from "./contract.js";
@@ -512,7 +513,8 @@ export function normalizeEventRoles(roles) {
   }));
 }
 
-export function normalizePos(word, tag) {
+export function normalizePos(word, tag, preserveModelSymbols = false) {
+  if (preserveModelSymbols && explicitModelSymbol(word,tag)) return "SYM";
   const label = typeof tag === "string" ? tag.trim().toUpperCase() : "";
   if (/^\p{P}$/u.test(word)) return "PUNCT";
   if ((label==="ORGANIZATION" && /(?:事务所|服务所|大学|公司|法院|银行|医院|研究院)$/u.test(word) ||
