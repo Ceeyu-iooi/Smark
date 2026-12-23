@@ -36,18 +36,24 @@ if [[ -f deploy/compose.uie.yaml ]]; then
 fi
 # The worker has its own build context. Reuse only the live Compose service's
 # exact image, with a known ancestor and unchanged model inputs.
-reusable_uie_tag() {
-  local info tag image old_tree new_tree
+running_uie_tag() {
+  local info tag image
   info="$(docker inspect --type container semanote-uie-1 --format \
     '{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.service"}} {{.State.Running}} {{.Config.Image}} {{.Image}}' 2>/dev/null)" || return 1
   [[ "$info" =~ ^semanote\ uie\ true\ semanote-uie:([0-9a-f]{40})\ (sha256:[0-9a-f]{64})$ ]] || return 1
   tag="${BASH_REMATCH[1]}"
   image="${BASH_REMATCH[2]}"
   git merge-base --is-ancestor "$tag" "$revision" || return 1
+  [[ "$(docker image inspect "semanote-uie:$tag" --format '{{.Id}}' 2>/dev/null)" == "$image" ]] || return 1
+  printf '%s\n' "$tag"
+}
+
+reusable_uie_tag() {
+  local tag old_tree new_tree
+  tag="$(running_uie_tag)" || return 1
   old_tree="$(git rev-parse --verify "$tag:tools/uie")" || return 1
   new_tree="$(git rev-parse --verify "$revision:tools/uie")" || return 1
   [[ "$old_tree" == "$new_tree" ]] || return 1
-  [[ "$(docker image inspect "semanote-uie:$tag" --format '{{.Id}}' 2>/dev/null)" == "$image" ]] || return 1
   printf '%s\n' "$tag"
 }
 
@@ -60,7 +66,12 @@ fi
 "${compose[@]}" config --quiet
 "${compose[@]}" build web
 if "$build_uie"; then
-  "${compose[@]}" build uie
+  if [[ "${SEMANOTE_REBUILD_UIE:-0}" != 1 ]] && existing_tag="$(running_uie_tag)" &&
+     python3 deploy/build-uie-overlay.py "$existing_tag" "$revision"; then
+    echo "Built worker code on verified live model layers; both runtime probes remain required"
+  else
+    "${compose[@]}" build uie
+  fi
 fi
 
 report_uie() {
