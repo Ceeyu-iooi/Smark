@@ -121,9 +121,20 @@ export async function enrichUieHints(request, localNlp, {
   }
 }
 
-async function fetchWindow(text,fetcher,signal,diagnose) {
+// Separate timeout: a missing optional analysis must never discard NER.
+export async function localAnalysis(text,kind,fetcher=directLoopback) {
+  try {
+    // The optional masked-language head scores each token against the whole
+    // vocabulary. Give only longer spelling inputs a bounded extra budget.
+    const size=kind==="spelling" ? Array.from(text).length : 0;
+    const budget=450+Math.min(250,Math.max(0,size-128)*2);
+    return await fetchWindow(text,fetcher,AbortSignal.timeout(budget),()=>{},{"x-smark-local":kind});
+  } catch { return null; }
+}
+
+async function fetchWindow(text,fetcher,signal,diagnose,headers={}) {
   const reply=await fetcher(uieEndpoint,{
-    method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text}),
+    method:"POST",headers:{"content-type":"application/json",...headers},body:JSON.stringify({text}),
     redirect:"error",signal,
   });
   if (!reply.ok || !reply.body) {

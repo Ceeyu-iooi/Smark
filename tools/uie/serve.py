@@ -4,6 +4,7 @@ import json
 import math
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
@@ -51,6 +52,20 @@ def candidates(model,text):
     return {"schema":1,"rows":sorted(rows,key=lambda r:(r["start"],-r["end"],r["label"]))[:64]}
 
 
+def analyze_local(model, text, analysis):
+    if analysis == "spelling":
+        engine = getattr(model, "spelling", None)
+        return {"schema": 1, "rows": [], "edits": engine.propose(text) if engine else []}
+    if analysis == "opinion" and hasattr(model, "base"):
+        from schema_probe import polarity
+        answer = polarity(model.base, text) if len(text) <= 80 else None
+        return {"schema": 1, "rows": [], "opinion": answer}
+    if analysis == "syntax" and hasattr(model, "han"):
+        from structure import analyze
+        return {"schema": 1, "rows": [], "frames": analyze(model, text)}
+    return candidates(model, text)
+
+
 def request_text(data):
     value=json.loads(data.decode("utf-8","strict"))
     if not isinstance(value,dict) or set(value)!={"text"}:
@@ -78,10 +93,21 @@ def main():
 
     if os.getenv("SEMANOTE_DUAL_NLP") == "1":
         from dual import Dual
+        spelling = None
+        if os.getenv("SMARK_CSC_DIR"):
+            import torch
+            from spelling import Spelling
+            torch.set_num_threads(1)
+            spelling = Spelling(os.environ["SMARK_CSC_DIR"], compact=os.getenv("SMARK_CSC_COMPACT") == "1")
         model = Dual(args.model_dir.resolve(strict=True))
+        if spelling is not None:
+            model.spelling = spelling
     else:
         model=local_model(args.model_dir.resolve(strict=True))
-    candidates(model,"9月3日的安排。")
+    # The admission gate still rejects concurrent requests. Do not create a
+    # fresh set of thread-local tensor workspaces for every HTTP connection.
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="extraction")
+    executor.submit(candidates, model, "9月3日的安排。").result()
     gate=Lock()
     keyword_server = None
     if os.getenv("SEMANOTE_KEYWORDS_SHARED") == "1":
@@ -122,7 +148,8 @@ def main():
             if not gate.acquire(blocking=False):
                 return self.reply(503,{"error":"busy"})
             try:
-                result=candidates(model,text)
+                analysis = self.headers.get("X-Smark-Local")
+                result = executor.submit(analyze_local, model, text, analysis).result()
             except Exception:
                 return self.reply(503,{"error":"unavailable"})
             finally:
@@ -131,10 +158,10 @@ def main():
             # A completed inference remains available for a later request.
             try:
                 return self.reply(200,result)
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 return
 
-    with ThreadingHTTPServer(("127.0.0.1",8089),Handler) as server:
+    with executor, ThreadingHTTPServer(("127.0.0.1",8089),Handler) as server:
         print("Local NLP loopback worker ready",flush=True)
         server.serve_forever()
 

@@ -1770,7 +1770,7 @@ export async function annotate(
             request.text,
           );
         else if (mode === "local" && hasLocalSixLayer(task))
-          items = localSixItems(task, request.text, localNlp, judgment, true);
+          items = localSixItems(task, request.text, {...localNlp, localOnly:true}, judgment, true);
         else if (mode === "local") items = localItems(task, request.text, localNlp, layers.segmentation.result?.items);
         else items = mergeItems(task, parts[task], request.text);
         if (counters.discardedClauseCandidates?.[task]) requireValue(items.length, "invalidEvidenceReference");

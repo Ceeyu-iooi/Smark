@@ -1,6 +1,6 @@
 import { speechEvidence } from "./speechEvidence.js";
 import { sentenceLabel } from "./localSentiment.js";
-import { documentarySentences, isCaseRecord, recordAct, requestedRelief } from "./localRecord.js";
+import { contactReport, documentarySentences, isCaseRecord, recordAct, requestedRelief } from "./localRecord.js";
 import { convertItems, requireValue, validateCoverage } from "./contract.js";
 import { sourceSentences } from "./grounding.js";
 
@@ -81,7 +81,19 @@ export function classify(itemText) {
 }
 
 /** All ordered sentences must be resolvable. Never fill gaps with INFORM/OTHER. */
-export function localIntentItems(text) {
+function localAct(text) {
+  const body=text.replace(/[。！？!?]+$/u,"").trim();
+  if (!body || uncertain.test(body) || secondAct.test(body) || indirect.test(body) ||
+      /说|喊|转述|曾经|据悉|表示|反问|假设|以为|希望|想要|提议|抱怨|规定|声称|文中|所说|评价|据说|的要求|的建议|难道/u.test(body)) return null;
+  if (/[？?]$/u.test(text) && /^(?:请问[，,]?)?(?:可否|能否|能不能|可不可以|可以)(?:告诉|告知)我.{1,24}(?:哪|谁|何|多少|几|怎么|什么|是否)/u.test(body))
+    return "QUESTION";
+  if (!/[？?]/u.test(text) &&
+      /^(?:这|那|该|这里|今天|刚才|\p{Script=Han}{1,10}(?:服务|质量|效率|态度|速度|味道|体验|性能|价格|口感|效果|环境|配送|做工|包装|设计|操作))/u.test(body) &&
+      !/建议|务必|命令|请|承诺|保证|必须|别再|想|需要|应该|最好/u.test(body) &&
+      ["POSITIVE","NEGATIVE"].includes(sentenceLabel(text))) return "INFORM";
+  return null;
+}
+export function localIntentItems(text,options) {
   const record = isCaseRecord(text);
   const sentences = sourceSentences(text);
   const documents = documentarySentences(text, sentences);
@@ -89,6 +101,8 @@ export function localIntentItems(text) {
   const raw = sentences.map(sentence => {
     continuing = record && requestedRelief(sentence.itemText, continuing);
     const label = continuing ? "REQUEST" : classify(sentence.itemText) ??
+      (options?.localOnly && !record ? localAct(sentence.itemText) : null) ??
+      (options?.localOnly && record && contactReport(sentence.itemText) ? "INFORM" : null) ??
       (record ? recordAct(sentence.itemText) : null) ?? (documents.has(sentence) ? "INFORM" : null);
     requireValue(label, "localIntentUncertain");
     return { ...sentence, label };

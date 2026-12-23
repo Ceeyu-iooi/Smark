@@ -1,6 +1,7 @@
 """Offline HanLP 2 MSRA + UIE Base v1.1. Only source-aligned suggestions leave the worker."""
 import hashlib
 import json
+import os
 from collections import OrderedDict
 import re
 from threading import Lock
@@ -16,6 +17,12 @@ class Dual:
         self.cache = OrderedDict()
         self.han_lock = Lock()
         self.han = hanlp.load(str(next(root.glob("close_*"))), devices=-1)
+        # Explicit opt-in. A bad graph must not silently change the measured runtime.
+        graph = os.getenv("SMARK_UIE_ONNX_PATH")
+        if graph:
+            from ort_base import OrtBase
+            self.base = OrtBase(graph, (root / "vocab.txt").read_bytes())
+            return
         # Stream the verified, read-only checkpoint to avoid a second 450 MiB copy.
         with (root / "model_state.pdparams").open("rb") as stream:
             self.base = MiniCPU(stream, (root / "vocab.txt").read_bytes(),

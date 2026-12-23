@@ -1,4 +1,5 @@
 import {boundedLiteralSpans} from './localReviewScope.mjs';
+import {spellingCandidates} from "./localSpelling.js";
 import { convertItems, positions, requireValue } from "./contract.js";
 import { parseSourceBlocks } from "./localReviewSourceBlocks.mjs";
 
@@ -115,7 +116,40 @@ function proseMask(chars) {
   return mask;
 }
 
-function correction(chars, i) {
+// Restrict OCR/IME confusions to a lexical context. Never rewrite bare 幺,
+// phone numbers, proper names, quoted strings or snippets of source code.
+const confusions = new Map([
+  ["什幺","什么"],["怎幺","怎么"],["那幺","那么"],["这幺","这么"],
+  ["多幺","多么"],["要幺","要么"],["以经","已经"],["因该","应该"],
+  ["已经经","已经"],["正在在","正在"],
+]);
+function contextual(chars,i) {
+  const before=chars.slice(Math.max(0,i-4),i).join("");
+  const view=chars.slice(i,i+9).join("");
+  if (/(?:叫|名为|姓|编号|简称|名叫|读作|写成|称为)$/u.test(before)) return;
+  // Complement of degree and adverbial modifier require both left and
+  // right context. Do not normalize an unanchored particle or proper noun.
+  if (view[0]==="的" && /(?:跑|走|说|唱|写|画|学|做|吃|睡|玩|笑|过|考|讲|看|听)$/u.test(before) &&
+      /^(?:很|非常|特别|真|太|比较|相当)(?:快|慢|清楚|好|差|认真|开心|高兴|香|熟练|流利|漂亮|精彩|仔细|早|晚|远|近|累|响)(?:了|啊|呢|吧)?(?:[，。！？!?,；;]|$)/u.test(view.slice(1)))
+    return ["TYPO",1,"得","动词后的程度补语通常用“得”，请结合原句核对。"];
+  if (/^[的得]/u.test(view) && /(?:认真|仔细|努力|积极|耐心|高兴|开心|慢慢|静静|轻轻|默默|不断|顺利|清楚|迅速|热情|用心|勇敢|安静|快乐)$/u.test(before) &&
+      /^(?:学习|练习|解释|回答|完成|走了|说了|跑了|离开|写下|处理|思考|检查|看着|听着|参加|提高|进步|帮助|解决|合作|分析|观察|阅读|讨论|支持|面对)/u.test(view.slice(1)) &&
+      !/^(?:是|有|一个|这种|对于|对|通过)/u.test(before) && !/^(?:学习|练习|检查|讨论|阅读|回答)(?:态度|方式|方法|过程|计划|结果|很|是|的|中|让|使)/u.test(view.slice(1)))
+    return ["TYPO",1,"地","前面的词语可能在修饰后面的动作，建议核对副词标记。"];
+  for (const n of [3,2]) {
+    const word=view.slice(0,n), fix=confusions.get(word);
+    if (!fix || fix===word || word.length!==n) continue;
+    const next=view.slice(n);
+    if (word.endsWith("幺")) {
+      if (/^[幺零〇一二两三四五六七八九十\d]|^(?:妹|儿|女|弟|叔|舅|姨|鸡|号|姓|牌|字)/u.test(next)) continue;
+    } else if (word==="以经" || word==="因该") {
+      if (!/^(?:是|有|在|不|没|把|将|去|来|知道|了解|注意|考虑|完成|收到|开始|结束|准备|提交|到达|到家|回家|离开|通过|进行|发现|学习|工作|更新|解决)/u.test(next) ||
+          /(?:可|所|原|仍|正|也|就|应|得|足|难|予|是)$/u.test(before)) continue;
+    } else if (!/^(?:开始|完成|结束|准备|办理|提交|处理|执行|进行|研究|工作|学习|登记|审核|检查|修复|更新|接收|阅读)/u.test(next)) continue;
+    return ["TYPO",n,fix,"疑似输入或字形混淆，请结合上下文核对。"];
+  }
+}
+function correction(chars, i, localOnly) {
   const a = chars[i], b = chars[i+1];
   if ("，、；：。".includes(a) && a === b) {
     const before = chars[i-1], after = chars[i+2];
@@ -124,6 +158,10 @@ function correction(chars, i) {
     return ["PUNCTUATION", 2, a, "相同标点连续出现两次，建议保留一个。"];
   }
   if (!han.test(a)) return;
+  if (localOnly) {
+    const issue=contextual(chars,i);
+    if (issue) return issue;
+  }
   const pair = a + b, word = chars.slice(i, i+4).join("");
   if (spellings.has(word)) return ["TYPO", 4, spellings.get(word), "固定词语中疑有误字。"];
   for (const repeated of phrases) {
@@ -146,13 +184,14 @@ function correction(chars, i) {
  * prose, not a grammaticality verdict. Pure literals/code are not inspected.
  * Never rewrite, infer missing positions, or count a skipped span as a hit.
  */
-export function localErrorsItems(text) {
+export function localErrorsItems(text, options) {
   const chars = Array.from(text), mask = proseMask(chars);
   requireValue(chars.some((c, i) => mask[i] && han.test(c)), "localErrorsUncertain");
   const occurrences = new Map(), rows = [];
+  const edits=spellingCandidates(chars,options);
   for (let i = 0; i < chars.length; i++) {
     if (!mask[i]) continue;
-    const found = correction(chars, i);
+    const found = correction(chars, i, options?.localOnly) ?? edits.get(i);
     if (!found) continue;
     const [label, length, suggestion, explanation] = found, end = i + length;
     if (mask.subarray(i, end).includes(0) || /[\p{M}\u200d]/u.test(chars[end] ?? "")) continue;
@@ -166,4 +205,3 @@ export function localErrorsItems(text) {
   }
   return convertItems("errors", rows, text);
 }
-
