@@ -11,9 +11,9 @@ const emit = defineEmits(["explore"]);
 const editions = [{
   id:"0.1.3.1-5",tag:"Preview",
   cards:[
-    {title:"奶豆来值班",text:"切到新粗野主义，奶豆会跟着标注任务变换神情。经典和液态玻璃保留原来的灵动球。",target:"appearance",action:"选个主题"},
-    {title:"在原文里校对",text:"点选实体改签，按实词或虚词查看原文。版本对比能逐项核对标签，也能并排看 JSON。",target:"library",action:"打开文本库"},
-    {title:"从单篇读到全库",text:"查看实体玫瑰图、词性流向和关键词词云。开发者中心还可查看标注评测与本地数据库图。",target:"statistics",action:"查看统计"}
+    {title:"奶豆来值班",text:"切到新粗野主义，奶豆以原素材的无手造型跟随任务变换神情。经典和液态玻璃保留原来的灵动球。",target:"appearance",action:"选个主题"},
+    {title:"在原文里校对",text:"悬停圆角标签查看词频，点选标签切换显示。版本对比能逐项核对标签，也能并排看 JSON。",target:"library",action:"打开文本库"},
+    {title:"从单篇读到全库",text:"实体玫瑰图和词性桑基图恢复显示。词云用文字勾勒轮廓，文本预览有了独立卡片。",target:"statistics",action:"查看统计"}
   ]
 }, ...[
   ["0.1.3.1","你好，Smark","启用新的图标和字标，拖入多个文件即可开始导入。"],

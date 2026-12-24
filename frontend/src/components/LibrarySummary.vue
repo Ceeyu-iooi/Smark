@@ -53,14 +53,16 @@ const cloud=computed(()=>items('keywords').slice().sort((a,b)=>b.spans.length-a.
     </div></template
     >
     <p v-else class="muted">保存标注快照后，这里会呈现该文本的统计图表</p>
-    <template v-if="data?.revision">
+    <section v-if="data?.revision" class="preview-sheet">
       <h3>文本预览</h3>
       <AnnotationCanvas :text="data.revision.textBody" :items="items('ner').map(item=>({...item,task:'ner'}))" :preferences="{fontSize:16,lineHeight:2.35}"/>
-    </template>
+    </section>
   </section>
 </template>
 
 <style scoped>
+.preview-sheet{margin-top:20px;padding:clamp(16px,3vw,28px);border:1px solid var(--line);border-radius:18px;background:var(--raised);box-shadow:0 4px 18px #20396609}
+.preview-sheet h3{margin:0 0 16px;font-size:16px;font-weight:650}
 .portrait{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,308px),1fr));gap:12px;align-items:center}
 .cloud{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:5px 14px;padding:18px}
 .cloud span{font-weight:650;overflow-wrap:anywhere;transition:transform .2s}

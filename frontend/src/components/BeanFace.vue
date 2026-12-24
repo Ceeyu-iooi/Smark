@@ -14,9 +14,9 @@ const bean=new T.Group()
 scene.add(bean)
 let renderer, frame, observer, sensor, inView=true, gaze=0, tilt=0, hover=false
 let lookX=0, lookY=0
-const eyes=[], arms=[], comets=[]
-const yellow=new T.MeshStandardMaterial({color:0xffcb39,roughness:.52})
-const ink=new T.MeshStandardMaterial({color:0x261923,roughness:.2})
+const eyes=[], comets=[]
+const yellow=new T.MeshStandardMaterial({color:0xffd64a,roughness:.52})
+const ink=new T.MeshStandardMaterial({color:0x101909,roughness:.44})
 const shine=new T.MeshBasicMaterial({color:0xffffff})
 const sphere=new T.SphereGeometry(1,28,20)
 function oval(parent,material,x,y,z,a,b,c){
@@ -26,8 +26,7 @@ function oval(parent,material,x,y,z,a,b,c){
   parent.add(mesh)
   return mesh
 }
-const mouth=oval(bean,ink,0,-.025,.945,.15,.066,.034)
-const tongue=oval(bean,new T.MeshBasicMaterial({color:0xff807b}),0,-.056,.973,.084,.025,.009)
+const mouth=oval(bean,new T.MeshBasicMaterial({color:0x99621c}),0,-.025,.953,.23,.016,.024)
 function sculpt(buffer){
   // The supplied body mesh uses signed coordinates relative to its centre, then triangle indices.
   const count=new DataView(buffer).getUint32(0,true)
@@ -41,19 +40,13 @@ function sculpt(buffer){
   for(const side of [-1,1]){
     const eye=new T.Group()
     bean.add(eye)
-    eye.position.set(side*.338,.25,.827)
-    eye.rotation.y=side*.33
-    oval(eye,new T.MeshStandardMaterial({color:0x85833e}),0,0,0,.152,.184,.083)
-    const pupil=oval(eye,ink,0,0,.048,.132,.158,.079)
-    oval(pupil,shine,-.31,.39,.86,.24,.21,.12)
+    eye.position.set(side*.526,.27,side<0?.778:.758)
+    eye.rotation.y=side*.56
+    oval(eye,new T.MeshStandardMaterial({color:0xc8c874}),0,0,0,.152,.184,.083)
+    const pupil=oval(eye,ink,0,0,.048,.117,.14,.069)
+    oval(pupil,shine,-.31,.39,.86,.16,.14,.09)
     oval(pupil,shine,.32,-.24,.94,.1,.09,.05)
     eyes.push({eye,pupil})
-    oval(bean,new T.MeshStandardMaterial({color:0xff9860}),side*.512,-.012,.795,.109,.053,.026).rotation.y=side*.54
-    const shoulder=new T.Group()
-    shoulder.position.set(.815*side,-.135,.18)
-    bean.add(shoulder)
-    oval(shoulder,yellow,.16*side,-.06,.095,.24,.134,.147)
-    arms.push({shoulder,side})
   }
   const key=new T.DirectionalLight(0xfff5dc,2.75)
   key.position.set(-3,5,4)
@@ -96,12 +89,8 @@ function draw(ms){
     pupil.position.x=.026*gaze+.013*Math.sin(t*3.1)
     pupil.position.y=-.02*tilt+.008*Math.cos(t*2)
   }
-  mouth.scale.y=sad?.021:busy?.055+.026*beat:happy?.108:.061
-  mouth.scale.x=sad?.095:busy?.066:.15
-  tongue.visible=!sad&&!busy
-  for(const {shoulder,side} of arms){
-    shoulder.rotation.z=side*(sad?-.75:busy?.63+.76*Math.sin(t*7+side):happy&&side>0?1.25+.49*Math.sin(t*6):.12+.21*beat)
-  }
+  mouth.scale.y=sad?.021:busy?.055+.026*beat:happy?.034:.014
+  mouth.scale.x=sad?.095:busy?.066:.23
   comets.forEach(({orbit,trail},i)=>{
     orbit.rotation.z=i*1.07+.3*Math.sin(t*.7+i)
     trail.rotation.z=i*2.4-t*(busy?3.3:1)*(1+i*.19)
