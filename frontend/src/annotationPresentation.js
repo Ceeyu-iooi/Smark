@@ -17,8 +17,12 @@ const localReasons = new Map([
   ["semantic", "未能可靠识别篇章结构，可手动标记主题、解释或结论。"],
   ["sentiment", "部分句子情感不明确，未生成整篇候选。"],
 ]);
-export const localNoEvidenceReason = task => localReasons.get(task) ?? localNoEvidenceMessage;
 export const isLocalNoEvidence = layer => layer?.status === "failed" && layer.error?.code === "localNoEvidence";
+const narrativeReason = "原文包含虚构叙述，未将情节标为现实事实。需要标注情节时，请手动圈选。";
+export const isNarrativeAbstention = (task, layer) =>
+  (task === "events" || task === "relations") && isLocalNoEvidence(layer) && layer.error.message === narrativeReason;
+export const localNoEvidenceReason = (task, layer) =>
+  isNarrativeAbstention(task, layer) ? narrativeReason : localReasons.get(task) ?? localNoEvidenceMessage;
 
 const fallbackReasonNames = new Map([
   ["providerAuthentication", "供应商认证未通过"],
@@ -201,6 +205,24 @@ export function draftEntityReview(doc, job, options) {
   return review?.rows?.length ? review : null;
 }
 
+export function independentLocalNerReview(doc,job,options) {
+  if (!matchingEntityReview(doc,job,options) || job.request.mode!=="hybrid" ||
+      job.response.execution?.mode!=="hybrid" || !["failed","partialFailure"].includes(job.state) ||
+      job.response.revisionId!==doc.currentRevisionId || job.response.requestId!==job.request.requestId) return null;
+  const r=job.response.independentLocalNer, model=job.response.entityReview;
+  if (!model?.rows?.length || model.source || model.retainedFromPreviousAttempt || !(model.rejected>0) ||
+      job.response.layers.ner.error?.code!=="sourceMismatch" || job.response.layers.ner.result!==null ||
+      r?.source!=="local-independent" || r.revisionId!==doc.currentRevisionId ||
+      typeof r.textHash!=="string" || r.textHash!==job.response.textHash ||
+      !Array.isArray(r.rows) || !r.rows.length || r.rows.length>128) return null;
+  const chars=Array.from(doc.revision.textBody);
+  if(!r.rows.every(x=>x && typeof x.itemText==="string" && Object.hasOwn(entityNames,x.label) &&
+    Number.isSafeInteger(x.start) && Number.isSafeInteger(x.end) && x.start>=0 && x.end>x.start &&
+    x.end<=chars.length && chars.slice(x.start,x.end).join("")===x.itemText &&
+    Number.isSafeInteger(x.occurrence) && x.occurrence>=0 && sourcePositions(doc.revision.textBody,x.itemText)[x.occurrence]===x.start))return null;
+  return r;
+}
+
 export function draftFailedBlockEntities(doc,job,options) {
   if (!matchingEntityReview(doc,job,options) || (job.request?.mode ?? "hybrid") !== "hybrid" ||
       job.response.execution?.mode !== "hybrid") return [];
@@ -279,7 +301,7 @@ export function extractionLayerState(layer, requested, jobState, task) {
     return { status: "success", description: `${layer.result?.items?.length ?? 0} 项` + suffix };
   }
   if (isLocalNoEvidence(layer))
-    return { status: "noEvidence", description: localNoEvidenceReason(task) };
+    return { status: "noEvidence", description: localNoEvidenceReason(task, layer) };
   if (layer?.status === "failed")
     return { status: "failed", description: "该层未通过校验，可查看详情后重试。" };
   if (!requested || !jobState)

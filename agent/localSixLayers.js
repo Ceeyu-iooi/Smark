@@ -6,7 +6,7 @@ import {localErrorsItems} from "./localErrors.js";
 import {localIntentItems} from "./localIntent.js";
 import {localSemanticItems} from "./localSemantic.js";
 import {localSentimentItems} from "./localSentiment.js";
-import {structuralItems} from "./localStructure.js";
+import {nonFactualContext,reconcileRoles,structuralItems} from "./localStructure.js";
 
 function assertions(task,text,nlp) {
   try {
@@ -59,7 +59,9 @@ export function localSixItems(task, text, nlp, judgment = null, expand = false) 
       items = judgment(task, []);
       if (!items.length) items = judgment(task, analyze(text, nlp));
     } else if(expand && (task==="relations" || task==="events")){
+      requireValue(!nonFactualContext(text),"localEvidenceInsufficient");
       items=taxonomyAssertions(task,text)
+      if(items.length)items=reconcileRoles(task,text,items,nlp)
       if(!items.length)items=analyze(text,nlp)
     } else items = analyze(text, nlp);
     requireValue(Array.isArray(items), "invalidAnnotation");

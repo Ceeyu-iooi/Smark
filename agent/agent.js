@@ -47,6 +47,7 @@ import { judgmentReconciler, transactionActors } from "./judgmentEvidence.js";
 import { localItems, localTasks } from "./localAnnotation.js";
 import { alignCorrections, recordEntities, recordKeywords, recordSemantics, structuredRecord } from "./recordAlignment.js";
 import { hasLocalSixLayer, localSixItems } from "./localSixLayers.js";
+import { nonFactualContext } from "./localStructure.js";
 import { mentionGroups, expandRole, usesMentions } from "./hybrid.js";
 import { lockCache } from './cacheLock.js';
 
@@ -1897,7 +1898,10 @@ export async function annotate(
           code: error.code || "invalidAnnotation",
           ...(task === "ner" && rejectedEntities ? { issues: entityIssues } : {}),
           ...(Object.keys(assertionIssues[task]??{}).length ? {issues:assertionIssues[task]} : {}),
-          message: error.code === "localNoEvidence" ? "本地没有足够证据生成该层建议，可人工标注。" :
+          message: error.code === "localNoEvidence" && mode === "local" && !judgment &&
+            assertionTasks.has(task) && nonFactualContext(request.text)
+            ? "原文包含虚构叙述，未将情节标为现实事实。需要标注情节时，请手动圈选。" :
+            error.code === "localNoEvidence" ? "本地没有足够证据生成该层建议，可人工标注。" :
             "该层未通过原文或模型校验，请检查后显式重试。",
           retryable: error.code !== "localNoEvidence",
         };
@@ -1964,6 +1968,26 @@ export async function annotate(
       retainedFromPreviousAttempt: true,
     };
   }
+  // Keep the supplier failure and its partial candidate. The second view is never a layer.
+  // Evaluate the exact local route using only current in-memory evidence; never invoke transport.
+  let independentLocalNer;
+  if (mode === "hybrid" && request.mode === "hybrid" && request.text.length <= 4096 &&
+      layers.ner.status === "failed" && layers.ner.error?.code === "sourceMismatch" &&
+      entityFailureCodes.size === 1 && entityFailureCodes.has("sourceMismatch") &&
+      entityReview?.rows.length && !entityReview.source && !entityReview.retainedFromPreviousAttempt &&
+      rejectedEntities > 0 && javaEntityRows?.length && localNlp?.stages?.rows === "ready") {
+    try {
+      const req={...request, mode:"local", tasks:["ner"]};
+      const receipt=await annotate(req,null,{mode:"local",localNlp,useCache:false});
+      validateResponse(req,receipt);
+      const items=receipt.layers.ner.result?.items;
+      if (items?.length && items.length<=128 && receipt.layers.ner.status==="success" &&
+          !receipt.execution.networkCalls && items.every(item=>item.spans.length===1)) {
+        const rows=toRaw("ner",items,req.text).map((row,i)=>({...row,start:items[i].spans[0].start,end:items[i].spans[0].end}));
+        independentLocalNer={source:"local-independent",revisionId:req.revisionId,textHash:hash(req.text),rows};
+      }
+    } catch { /* Draft unavailable; the failed remote receipt always survives. */ }
+  }
   const blockReview = failedBlockEntityReview();
   const reviewChars = Object.keys(readonlyAssertions).length ? Array.from(request.text) : [];
   const reviewTasks = Object.fromEntries(Object.entries(readonlyAssertions).flatMap(([task,rows])=>{
@@ -1992,6 +2016,7 @@ export async function annotate(
           : "failed",
     layers,
     ...(entityReview && { entityReview }),
+    ...(independentLocalNer && {independentLocalNer}),
     ...(blockReview && { failedBlockEntityReview: blockReview }),
     ...(Object.keys(reviewTasks).length && { modelAssertionReview:{
       source:assertionReviewSource,revisionId:request.revisionId,tasks:reviewTasks,
