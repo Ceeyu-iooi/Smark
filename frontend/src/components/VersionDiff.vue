@@ -109,4 +109,5 @@ button[aria-pressed=true]{background:var(--accent);color:white}
 strong{display:block;margin-bottom:6px}.change span{display:inline-block;padding:3px 8px;border-radius:7px;color:var(--tag,var(--text));background:var(--wash,var(--bg-muted))}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:6px}.split pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3405312;padding:8px;color:inherit}.split pre+pre{background:#18a77514}
 small{overflow-wrap:anywhere}
+.comparison button.quiet-badge{color:#087548;background:#dcf8ed;border:1px solid #9bdebf;border-radius:20px;padding:3px 12px;font-weight:600}
 </style>

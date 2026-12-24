@@ -22,7 +22,13 @@
 
 点「＋」后拖选未标注文字，在浮框中选择类别。停留在已有标注上即可改类。点击「保存」生成快照，打开「对比」逐项查看标签或并排核对 JSON。
 
-点击头像查看「更新公告」。在「设置 → 外观」可选经典、明黄色新粗野主义或液态玻璃，均支持跟随系统切换明暗。
+从「选择标注图层」展开一层，点标签切换显示。词性可按实词或虚词筛选。原文和标注都能撤销、重做，有改动时再保存。标注失败时，点版本历史旁的红色图标核对并重试失败层。
+
+文本库可预览已保存的实体，点历史记录就能查看差异。回收站支持选本页或全部筛选结果。**确认彻底删除后无法恢复**，有关联协作记录或运行中任务时整批取消。
+
+统计概览展示最近最多 48 篇已保存文本的实体构成与条目数。奶龙词云按全库当前快照中的关键词出现次数排版，明细最多列出前 220 项。
+
+点击头像查看「更新日志」。Preview 收录上次发布后尚未发布的改动，历史版本可跳转到 GitHub 发布说明。「设置 → 外观」中，新粗野主义使用奶豆动效，经典和液态玻璃保留灵动球。
 
 ## 标注能力
 
@@ -97,7 +103,7 @@ Spring Boot 调度任务，Node.js 智能体分块处理并校验原文位置，
 
 [系统架构原图](docs/diagrams/system-architecture.html) · [设计规范](docs/design/README.md) · [标注格式](docs/annotation-contract.md) · [Web 接口](docs/web-contract.md) · [协作规则](docs/collaboration-contract.md)
 
-开发者中心提供 [标注评测](https://smark.ceeyuiooi.com/developer?view=metrics) 和 [MySQL 表关系](https://smark.ceeyuiooi.com/developer?view=erd)。评测页新增金额候选的 120 轮弱监督训练曲线、240 篇本地分组抽样和两轮脱敏短句对照。各层的返回数量与格式校验结果不能代替人工准确率。MySQL 页面内置 drawDB 编辑器，可在本地副本里修改字段、调整关系并导出。编辑不会写入业务数据库。[评测方法与复现](docs/field-evaluation.md)
+开发者中心提供 [标注评测](https://smark.ceeyuiooi.com/developer?view=metrics) 和 [MySQL 表关系](https://smark.ceeyuiooi.com/developer?view=erd)。评测页新增金额候选的 120 轮弱监督训练曲线、240 篇本地分组抽样和两轮脱敏短句对照。各层的返回数量与格式校验结果不能代替人工准确率。MySQL 页面内置 drawDB 编辑器，可在本地副本里修改字段、调整关系。编辑不会写入业务数据库。[评测方法与复现](docs/field-evaluation.md)
 
 ## 数据和隐私
 

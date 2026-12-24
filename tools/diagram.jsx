@@ -11,6 +11,11 @@ import i18n from './src/i18n/i18n'
 import './src/index.css'
 import schema from './schema.json'
 
+// The upstream control panel is mounted even with the header hidden.
+const embeddedStyle=document.createElement('style')
+embeddedStyle.textContent='#root .theme div.border-b:has(>nav.whitespace-nowrap){display:none}'
+document.head.appendChild(embeddedStyle)
+
 async function open(){
   await i18n.changeLanguage('zh')
   const diagramId='smark-mysql-'+schema.tables[0].id
@@ -21,7 +26,7 @@ async function open(){
       zoom:Math.max(.2,Math.min(.8,(innerWidth-360)/1560,(innerHeight-60)/1800))})
   })
   ReactDOM.createRoot(document.getElementById('root')).render(
-    <LocaleProvider locale={zh}><MemoryRouter initialEntries={['/editor/diagrams/'+diagramId]}>
+    <LocaleProvider locale={zh}><MemoryRouter initialEntries={['/editor/diagrams/'+diagramId+'?hideHeader=force']}>
       <Routes><Route path="/templates" element={<Templates/>}/>
         <Route path="/editor" element={<Editor/>}/>
         <Route path="/editor/diagrams/:id" element={<Editor/>}/>

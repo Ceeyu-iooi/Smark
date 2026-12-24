@@ -1,4 +1,4 @@
-// The button stays operable. Only an explicit write action can reach the API;
+// Only an explicit write action can reach the API;
 // unchanged, read-only and in-flight states have different feedback.
 const notice = (text) => ({ kind: "notice", text });
 export const alreadySaved = "已保存，无需重复提交。";

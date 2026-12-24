@@ -51,9 +51,9 @@ body dialog.flow-operation footer{padding:12px 0 0}
 .concise .library-row-title{display:none}
 .library-list.concise .library-row{align-items:center;padding:6px}
 .concise .library-row-meta{white-space:nowrap;font-size:11px}
-.library-list .library-state[data-state]{border-radius:7px;background:#fff2d9;color:#855609;padding:2px 6px}
-.library-list .library-state[data-state=已保存]{background:#e4f8ee;color:#137051}
-.library-list .library-state[data-state=标注中]{background:#e7efff;color:#275abb}
+.library-panel .library-state[data-state]{border-radius:7px;background:#fff2d9;color:#855609;padding:2px 6px}
+.library-panel .library-state[data-state=已保存]{background:#e4f8ee;color:#137051}
+.library-panel .library-state[data-state=标注中]{background:#e7efff;color:#275abb}
 body .batch-tools button{padding:6px 10px}
 @media(max-width:1150px){.concise .library-row-meta>span:first-child{max-width:64px;overflow:hidden}}
 .toast-stack>div{transition:opacity .2s,scale .2s}

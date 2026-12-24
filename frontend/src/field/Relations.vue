@@ -8,18 +8,17 @@ function expand(){
 </script>
 <template>
   <section ref="editor" class="schema-editor">
-    <header><strong>MySQL · 本地副本</strong>
       <details><summary>drawDB · AGPL-3.0</summary>
         <a v-for="file in ['LICENSE','drawdb-source.tar.gz','diagram.jsx','build-diagram.mjs','schema.json']" :key="file" :href="'/diagram/'+file" download>{{file}}</a>
-      </details>
-      <button class="tool-button" @click="expand">切换全屏</button>
-    </header>
+
+      <button class="tool-button" @click="expand">切换全屏</button></details>
+
     <iframe title="drawDB 数据库设计器" src="/diagram/index.html" allowfullscreen/>
   </section>
 </template>
 <style scoped>
-.schema-editor{background:var(--raised);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;height:max(650px,calc(100dvh - 176px))}
-.schema-editor:fullscreen{height:100dvh}
-header{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-details{margin-left:auto;font-size:12px}a{display:inline-block;margin:4px}iframe{width:100%;flex:1;border:0;background:white}
+.schema-editor{position:relative;height:100%;overflow:hidden}
+details{position:absolute;z-index:1;right:10px;top:8px;font-size:12px;background:var(--raised);color:var(--text);box-shadow:var(--shadow-card);border-radius:10px;padding:6px 10px}
+summary{cursor:pointer}a{display:block;padding:5px}
+iframe{width:100%;height:100%;border:0;background:white}
 </style>

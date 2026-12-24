@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onUnmounted, ref, watch } from "vue";
+import AnnotationCanvas from "./AnnotationCanvas.vue";
 import Distribution from "./Distribution.vue";
 import { request, taskNames } from "../api.js";
 const emit = defineEmits(["loaded"]);
@@ -52,6 +53,10 @@ const cloud=computed(()=>items('keywords').slice().sort((a,b)=>b.spans.length-a.
     </div></template
     >
     <p v-else class="muted">保存标注快照后，这里会呈现该文本的统计图表</p>
+    <template v-if="data?.revision">
+      <h3>文本预览</h3>
+      <AnnotationCanvas :text="data.revision.textBody" :items="items('ner').map(item=>({...item,task:'ner'}))" :preferences="{fontSize:16,lineHeight:2.35}"/>
+    </template>
   </section>
 </template>
 

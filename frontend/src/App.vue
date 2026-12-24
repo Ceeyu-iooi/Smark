@@ -754,9 +754,9 @@ async function archiveDocuments(rows) {
     await refresh();
   } finally { archiveBusy.value = false; }
 }
-function onPurged(id) {
+function onPurged(ids) {
   documentSequence++;
-  if(current.value?.id===id) {
+  if(ids.includes(current.value?.id)) {
     returnCurrent();
     current.value=null;
     editing.value=sourceEditing.value=false;
@@ -1084,6 +1084,15 @@ function remember(task) {
   actionError.value = "";
 }
 function travelHistory(redo) {
+  if (sourceEditing.value) {
+    if (editorBusy.value) return;
+    const state = (redo ? sourceFuture : sourcePast).value.pop();
+    if (state) {
+      (redo ? sourcePast : sourceFuture).value.push(sourceState());
+      Object.assign(editor,state);
+    }
+    return;
+  }
   if (!editing.value || historyLocked.value) return;
   const edit = (redo ? future : past).value.pop();
   if (!edit) return;
@@ -1628,7 +1637,41 @@ function focusAnnotations(ids) {
     focusedIds.value = focusedIds.value[0] === match.itemId ? [] : [match.itemId];
   } else focusedIds.value = [];
 }
+const sourcePast = ref([]), sourceFuture = ref([]);
+const vGrow = {
+  mounted: growSource,
+  updated: growSource,
+};
+function growSource(el) {
+  if (CSS.supports("field-sizing","content")) return;
+  el.style.height = "auto";
+  el.style.height = (el.scrollHeight + 2) + "px";
+}
+function sourceState() { return {title: editor.title, text: editor.text}; }
+let composingSource = false;
+function beginComposition(event) {
+  rememberSource(event);
+  composingSource = true;
+}
+function rememberSource(event) {
+  if (composingSource || (event.isComposing && event.type!=="compositionstart") || editorBusy.value) return;
+  const last = sourcePast.value.at(-1);
+  if (last && last.title===editor.title && last.text===editor.text) return;
+  sourcePast.value.push(sourceState());
+  if (sourcePast.value.length > 60) sourcePast.value.shift();
+  sourceFuture.value = [];
+}
+function sourceKeys(event) {
+  if (composingSource || event.isComposing) return;
+  if (!(event.ctrlKey || event.metaKey) || !["z","y"].includes(event.key.toLowerCase())) return;
+  event.preventDefault();
+  event.stopPropagation();
+  travelHistory(event.shiftKey || event.key.toLowerCase()==="y");
+}
 function startSourceEditing() {
+  composingSource = false;
+  sourcePast.value = [];
+  sourceFuture.value = [];
   if (editing.value || saving.value || editorBusy.value || archiveBusy.value ||
       current.value?.permissions?.editSource === false || isHistorical.value || current.value?.archived) return;
   editorSession++;
@@ -1676,6 +1719,7 @@ async function openSettings() {
   try {
     const value = await request("/settings/model");
     if (sequence !== settingsSequence) return;
+    if (!Array.isArray(value.providers)) throw new Error("模型设置不完整，请重新加载。");
     modelPreferences.value = value;
     writableSettings.value=true;
     persisted=JSON.stringify(value);
@@ -1753,7 +1797,16 @@ const candidateLink = computed(() =>
   !candidate.value && !editing.value && !sourceEditing.value &&
   !isHistorical.value && !current.value?.archived && availableJob.value,
 );
+const saveEnabled = computed(() => {
+  switch (primarySave.value.kind) {
+    case "source": return editor.title.trim() !== editor.originalTitle || editor.text !== editor.originalText;
+    case "manual": return savedDraft === null || savedDraft !== draftSignature(draftLayers.value);
+    case "candidate": return true;
+    default: return false;
+  }
+});
 function saveCurrent() {
+  if (!saveEnabled.value) return;
   const action = primarySave.value;
   if (action.kind === "notice") {
     notice.value = action.text;
@@ -1876,20 +1929,76 @@ function discardChanges() {
             <template v-else-if="page === 'workspace' && current">
               <section class="workspace-heading studio-heading">
                 <div>
-                  <button
-                    class="text-action caption"
-                    @click="navigate('library')"
-                  >
-                    ← 文本库
-                  </button>
+
                   <h1>{{ current.title }}</h1>
-                  <div class="workspace-meta">
+                  <div class="workspace-meta"><span>{{ Array.from((sourceEditing ? editor.text : displayText) || "").length }} 字符</span>
+                    <small v-if="isHistorical || editing || sourceEditing" class="draft-pill">{{isHistorical ? currentState : sourceEditing ? '编辑原文' : '人工校对'}}</small>
                     <VersionDiff popup :job="!editing&&!isHistorical?candidate:null" :document-id="current.id" :snapshot="reportDocument.snapshot" :draft="editing || candidate && !isHistorical ? insightLayers : null"/>
                   </div>
                 </div>
                 <div class="button-row">
+                  <HoverCard v-if="candidate && !processing && !isHistorical && !sourceEditing && !editing &&
+                    ['failed','partialFailure','interrupted'].includes(candidate.state)" :key="candidate.id" center label="查看标注失败">
+                    <template #trigger><AppIcon name="errors" :size="19"/></template>
+                    <template #default="{close}">
+                      <div class="failure-panel">
+                        <strong>标注未完成</strong>
+                        <button v-if="canAnnotate && !current.archived" class="btn btn-primary" @click="close();showModel([current],candidate)">重试失败层</button>
+                        <div v-for="{task,reason} in failedLayers" :key="task" class="failure-row">
+                          <b>×</b><strong>{{ taskNames[task] }}</strong><span>{{ reason }}</span>
+                        </div>
+                        <p v-if="!failedLayers.length">任务中断或未返回有效结果</p>
+                        <details v-if="entityReview || independentLocalReview || localBlockEntities.length || modelAssertionDrafts.length">
+                          <summary>核对候选</summary>
+                          <p v-if="entityReview" class="caption mt-2 mb-0">
+                            <span v-if="entityReview.retainedFromPreviousAttempt">
+                              本次重试未得出新候选，保留重试前的 {{ entityReview.rows.length }} 条实体候选，仍需核对。
+                            </span>
+                            <span v-else-if="entityReview.source === 'local'">
+                              模型返回的实体均未通过校验。本地有 {{ entityReview.rows.length }} 条候选，需逐条核对。
+                            </span>
+                            <span v-else>命名实体未标全，已定位 {{ entityReview.rows.length }} 条。<span
+                              v-if="entityReview.rejected">另有 {{ entityReview.rejected }} 条未通过校验。</span></span>
+                            <button type="button" class="text-action" :disabled="!!independentLocalReview && !combinedReviewDraft()" @click="importEntityReview">带入草稿并补标</button>
+                          </p>
+                          <details v-if="independentLocalReview" class="layer-failures">
+                            <summary>另看本地独立候选（{{ independentLocalReview.rows.length }} 条）</summary>
+                            <p>远端返回了原文中不存在的实体，命名实体层未通过。下列是本地程序的另一组建议，不代表模型认可或标注正确。</p>
+                            <ul><li v-for="r in independentLocalReview.rows" :key="[r.start,r.end,r.label].join(':')">{{ r.itemText }} · {{ entityNames[r.label] }} · 第 {{ r.occurrence+1 }} 处</li></ul>
+                            <p v-if="!combinedReviewDraft()">已有实体结果或其他层存在差异，仅供比较，不覆盖。</p>
+                            <button v-else type="button" class="text-action" @click="importIndependentNer">带入本地候选草稿（保留已保存的其他层）</button>
+                          </details>
+                          <details v-if="localBlockEntities.length" class="layer-failures">
+                            <summary>未完成分块的本地候选（{{ localBlockEntities.length }} 条，待核对）</summary>
+                            <p class="caption">仅定位原文，未自动添加。无法确认该分块是否还有遗漏。</p>
+                            <div v-for="row in localBlockEntities" :key="[row.start,row.end,row.label].join(':')">
+                              <span>{{ row.itemText }} · {{ entityNames[row.label] || row.label }} · 第 {{ row.occurrence + 1 }} 处</span>
+                              <button type="button" class="text-action" @click="locateBlockEntity(row)">定位原文</button>
+                            </div>
+                          </details>
+                          <details v-if="modelAssertionDrafts.length" class="layer-failures">
+                            <summary>部分原文位置可核对（{{ modelAssertionDrafts.length }} 条）</summary>
+                            <p class="caption">标注层仍未通过。以下只供人工核对，未添加或保存，也不代表内容已经核实。</p>
+                            <div v-for="row in modelAssertionDrafts" :key="[row.task,row.start,row.end,row.label,row.subject.start,row.object.start].join(':')">
+                              <span>{{ taskNames[row.task] }} · {{ row.label }} · 原文第 {{ row.start+1 }}–{{ row.end }} 个字符</span>
+                              <p class="caption">{{ row.itemText }}（主体：{{ row.subject.itemText }}；客体：{{ row.object.itemText }}）</p>
+                            </div>
+                          </details>
+
+                        </details>
+                      </div>
+                    </template>
+                  </HoverCard>
                   <HoverCard :key="current.id" center label="版本历史">
                     <h2>更改历史</h2>
+                    <template v-if="candidate && !isHistorical">
+                      <strong>{{ currentState }}</strong>
+                      <p v-if="fallbackNote" class="caption">本地补全 · {{ fallbackNote }}</p>
+                      <details v-if="entityComparison?.count">
+                        <summary>待核对的本地实体 · {{ entityComparison.count }}</summary>
+                        <p v-for="row in entityComparison.rows" :key="[row.start,row.end,row.label].join(':')">{{row.itemText}} · {{entityNames[row.label]}} [{{row.start}}, {{row.end}})</p>
+                      </details>
+                    </template>
                     <button v-if="isHistorical" class="text-action" @click="returnCurrent">回到当前版本</button>
                     <button v-else-if="candidateLink" class="revision-entry" @click="openCandidate(candidateLink.id)">查看自动候选 <small class="draft-pill">{{activeJob(candidateLink) ? stateNames[candidateLink.state] : "待保存"}}</small></button>
                     <DocumentHistory :document-id="current.id" external-preview @revision="viewRevision" @snapshot="viewHistory" />
@@ -1918,87 +2027,9 @@ function discardChanges() {
               </div>
 
 
-              <p v-if="fallbackNote && !editing && !sourceEditing && !isHistorical" class="candidate-recovery mb-0">
-                本次改用本地标注：{{ fallbackNote }}。
-              </p>
-              <details v-if="entityComparison && !editing && !sourceEditing && !isHistorical"
-                       class="candidate-recovery layer-failures" :key="candidate.id">
-                <summary>核对命名实体：模型结果未覆盖 {{ entityComparison.count }} 处本地候选</summary>
-                <p class="caption">本地候选也可能有误。这里只供核对，不会添加到标注结果。</p>
-                <ul class="mb-0">
-                  <li v-for="row in entityComparison.rows" :key="[row.start,row.end,row.label].join(':')">
-                    {{ row.itemText }} · {{ entityNames[row.label] || row.label }} · 原文第 {{ row.start + 1 }}–{{ row.end }} 个字符
-                  </li>
-                </ul>
-                <p v-if="entityComparison.count > entityComparison.rows.length" class="caption mb-0">
-                  仅显示前 {{ entityComparison.rows.length }} 处。
-                </p>
-              </details>
-              <section v-if="candidate && !editing && !sourceEditing && !processing && candidate.state!=='success'" class="candidate-recovery">
-                <p v-if="entityReview" class="caption mt-2 mb-0">
-                  <span v-if="entityReview.retainedFromPreviousAttempt">
-                    本次重试未得出新候选，保留重试前的 {{ entityReview.rows.length }} 条实体候选，仍需核对。
-                  </span>
-                  <span v-else-if="entityReview.source === 'local'">
-                    模型返回的实体均未通过校验。本地有 {{ entityReview.rows.length }} 条候选，需逐条核对。
-                  </span>
-                  <span v-else>命名实体未标全，已定位 {{ entityReview.rows.length }} 条。<span
-                    v-if="entityReview.rejected">另有 {{ entityReview.rejected }} 条未通过校验。</span></span>
-                  <button type="button" class="text-action" :disabled="!!independentLocalReview && !combinedReviewDraft()" @click="importEntityReview">带入草稿并补标</button>
-                </p>
-                <details v-if="independentLocalReview" class="layer-failures">
-                  <summary>另看本地独立候选（{{ independentLocalReview.rows.length }} 条）</summary>
-                  <p>远端返回了原文中不存在的实体，命名实体层未通过。下列是本地程序的另一组建议，不代表模型认可或标注正确。</p>
-                  <ul><li v-for="r in independentLocalReview.rows" :key="[r.start,r.end,r.label].join(':')">{{ r.itemText }} · {{ entityNames[r.label] }} · 第 {{ r.occurrence+1 }} 处</li></ul>
-                  <p v-if="!combinedReviewDraft()">已有实体结果或其他层存在差异，仅供比较，不覆盖。</p>
-                  <button v-else type="button" class="text-action" @click="importIndependentNer">带入本地候选草稿（保留已保存的其他层）</button>
-                </details>
-                <details v-if="localBlockEntities.length" class="layer-failures">
-                  <summary>未完成分块的本地候选（{{ localBlockEntities.length }} 条，待核对）</summary>
-                  <p class="caption">仅定位原文，未自动添加。无法确认该分块是否还有遗漏。</p>
-                  <div v-for="row in localBlockEntities" :key="[row.start,row.end,row.label].join(':')">
-                    <span>{{ row.itemText }} · {{ entityNames[row.label] || row.label }} · 第 {{ row.occurrence + 1 }} 处</span>
-                    <button type="button" class="text-action" @click="locateBlockEntity(row)">定位原文</button>
-                  </div>
-                </details>
-                <details v-if="modelAssertionDrafts.length" class="layer-failures">
-                  <summary>部分原文位置可核对（{{ modelAssertionDrafts.length }} 条）</summary>
-                  <p class="caption">标注层仍未通过。以下只供人工核对，未添加或保存，也不代表内容已经核实。</p>
-                  <div v-for="row in modelAssertionDrafts" :key="[row.task,row.start,row.end,row.label,row.subject.start,row.object.start].join(':')">
-                    <span>{{ taskNames[row.task] }} · {{ row.label }} · 原文第 {{ row.start+1 }}–{{ row.end }} 个字符</span>
-                    <p class="caption">{{ row.itemText }}（主体：{{ row.subject.itemText }}；客体：{{ row.object.itemText }}）</p>
-                  </div>
-                </details>
-                <p v-if="candidate.errorMessage" class="inline-error">
-                  {{ candidate.errorMessage }}
-                </p>
-                <div
-                  v-if="
-                    ['failed', 'partialFailure', 'interrupted'].includes(
-                      candidate.state,
-                    )
-                  "
-                  class="button-row"
-                >
-                  <details v-if="failedLayers.length" class="layer-failures">
-                    <summary>{{ failedLayers.map(({ task }) => taskNames[task]).join('、') }}{{ candidate.request?.mode === 'local' ? '待处理' : '未通过' }} · 查看原因</summary>
-                    <div v-for="{ task, reason } in failedLayers" :key="task">
-                      <span>{{ taskNames[task] }} · {{ reason }}</span>
-                      <button v-if="inlineTasks.includes(task) && canAnnotate && !isHistorical && !current.archived" class="text-action"
-                        @click="inspectLayer(task);adding=true">选词补标{{ taskNames[task] }}</button>
-                    </div>
-                  </details>
-                  <button v-if="!isHistorical && !current.archived && canAnnotate"
-                    class="text-action"
-                    @click="showModel([current], candidate)"
-                  >
-                    重试失败层
-                  </button>
-                </div>
-              </section>
               <div
                 class="annotation-workspace immersive-workspace"
-                :class="{ 'source-editing': sourceEditing }"
+
               >
 
                 <section
@@ -2008,10 +2039,10 @@ function discardChanges() {
                   }"
                 >
                   <div class="editor-toolbar">
-                    <div v-if="editing" class="tool-group">
-                      <button class="tool-button" :disabled="historyLocked || !past.length"
+                    <div class="tool-group">
+                      <button class="tool-button" :disabled="historyLocked || !(sourceEditing ? sourcePast : past).length"
                         aria-keyshortcuts="Control+z Meta+z" title="撤销" aria-label="撤销" @click="travelHistory(false)"><AppIcon name="undo"/></button>
-                      <button class="tool-button" :disabled="historyLocked || !future.length"
+                      <button class="tool-button" :disabled="historyLocked || !(sourceEditing ? sourceFuture : future).length"
                         aria-keyshortcuts="Control+Shift+z Meta+Shift+z" title="重做" aria-label="重做" @click="travelHistory(true)"><AppIcon name="redo"/></button>
                     </div>
                     <div class="tool-group">
@@ -2057,8 +2088,8 @@ function discardChanges() {
                     </div>
                     <div class="tool-group">
                       <button
-                        v-if="!sourceEditing && !editing"
-                        class="tool-button"
+                        v-if="!editing"
+                        class="tool-button" :aria-pressed="sourceEditing"
                         :disabled="
                           saving ||
                           editing ||
@@ -2067,7 +2098,7 @@ function discardChanges() {
                           current.archived ||
                           current.permissions?.editSource === false
                         "
-                        title="编辑原文" aria-label="编辑原文" @click="startSourceEditing"
+                        title="编辑原文" aria-label="编辑原文" @click="sourceEditing ? cancelSourceEditing() : startSourceEditing()"
                       >
                         <AppIcon name="pen" :size="18"/></button
                       ><button v-if="!sourceEditing" type="button" class="tool-button"
@@ -2077,10 +2108,7 @@ function discardChanges() {
                       >
                       <div v-if="editing || (candidate && (saving || primarySave.kind === 'candidate'))"
                         class="save-context">
-                        <span v-if="editing" class="draft-count" role="status">
-                          {{ saving ? '保存中' : historyLocked ? '有条目待处理' : '未保存' }}
-                          · {{ draftLayerCount }}/{{ Object.keys(taskNames).length }} 层
-                        </span>
+
                         <label v-if="(editing ? draftLayerCount : completedLayers) < Object.keys(taskNames).length"
                           class="caption checkbox-label">
                           <input v-model="allowPartial" type="checkbox" :disabled="saving" />
@@ -2090,14 +2118,15 @@ function discardChanges() {
                           <input v-model="conflictReviewed" type="checkbox" />已核对最新原文
                         </label>
                       </div>
-                      <SaveMenu :key="current.id" :busy="saving || (sourceEditing && editorBusy)"
+                      <SaveMenu :disabled="!saveEnabled" :key="current.id" :busy="saving || (sourceEditing && editorBusy)"
                         :editing="editing || sourceEditing"
                         :export-base="exportBase" @save="saveCurrent" @discard="discardChanges"
                         @notice="notice = $event" />
                     </div>
                   </div>
 
-                  <div v-if="sourceEditing" class="source-edit-area">
+                  <div v-if="sourceEditing" class="source-edit-area document-page" @keydown="sourceKeys" @beforeinput="rememberSource"
+                    @compositionstart="beginComposition" @compositionend="composingSource=false">
                     <input
                       v-model="editor.title"
                       :disabled="editorBusy"
@@ -2107,7 +2136,7 @@ function discardChanges() {
                     /><textarea
                       v-model="editor.text"
                       :disabled="editorBusy"
-                      class="inline-source-editor"
+                      class="inline-source-editor" v-grow
                       aria-label="编辑原始文本"
                       :style="{
                         fontFamily: preferences.fontFamily,
@@ -2174,7 +2203,6 @@ function discardChanges() {
                 <ExtractionRail v-model:hidden="hiddenTags"
                   :show-report="!candidate && !editing && Boolean(reportDocument.snapshot)"
                   @report="viewFrequencies"
-                  v-if="!sourceEditing"
                   :tasks="inlineTasks"
 
                   :layers="insightLayers"

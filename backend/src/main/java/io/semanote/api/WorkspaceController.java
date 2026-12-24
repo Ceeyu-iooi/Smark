@@ -93,6 +93,12 @@ public class WorkspaceController {
     @PostMapping("/documents") public ResponseEntity<?> create(@RequestBody JsonNode body) { collaboration.current(); return ResponseEntity.status(201).body(workspace.create(body)); }
     @GetMapping("/documents/{id}") public Object document(@PathVariable String id) { return workspace.document(id); }
     @PutMapping("/documents/{id}") public Object update(@PathVariable String id, @RequestBody JsonNode body) { collaboration.current(); return workspace.update(id, body); }
+    @PostMapping("/documents/purge-selection")
+    public Object purgeSelection(@RequestBody JsonNode rows) {
+        collaboration.current();
+        return workspace.purgeSelection(rows);
+    }
+
     @PostMapping("/documents/{id}/purge")
     public Object purge(@PathVariable String id, @RequestBody JsonNode body) {
         collaboration.current();

@@ -114,7 +114,7 @@ const compact=ref(false), batch=ref(false), operation=ref(), waiting=ref(false);
 const members=ref([]), recipient=ref(""), reviewer=ref(""), targets=ref([]), problem=ref(""), deleting=ref(false);
 const admin=computed(()=>sessionUser.value?.authEnabled && sessionUser.value.role==="admin");
 async function prepare(rows, purge=false) {
-  targets.value=rows;
+  targets.value=rows.map(({id,title,rowVersion})=>({id,title,rowVersion}));
   deleting.value=purge;
   problem.value=recipient.value="";
   reviewer.value=sessionUser.value.id;
@@ -130,13 +130,15 @@ async function prepare(rows, purge=false) {
 async function commit() {
   if (waiting.value) return;
   waiting.value=true;
-  const row=targets.value[0];
+
   try {
     if(deleting.value) {
-      await send("/documents/"+row.id+"/purge",{rowVersion:row.rowVersion});
+      await send("/documents/purge-selection",targets.value.map(({id,rowVersion})=>({id,rowVersion})));
+      selection.value.clear();
+      batch.value=false;
       selectedId.value=null;
       reload.value++;
-      emit("purged",row.id);
+      emit("purged",targets.value.map(row=>row.id));
     } else {
       await send("/assignments/batch",{documentIds:targets.value.map(item=>item.id),assigneeId:recipient.value,reviewerId:reviewer.value});
       selection.value.clear();
@@ -202,13 +204,13 @@ async function commit() {
         <div v-slide class="switcher">
           <button v-for="mode in [false,true]" :aria-label="mode?'简略列表':'详细列表'" :aria-pressed="compact===mode" @click="compact=mode"><AppIcon :name="mode?'rows':'panel'" :size="16"/></button>
         </div>
-        <button v-if="filter!=='archived'" class="icon-button" aria-label="批量操作" :aria-pressed="batch" @click="batch=!batch;selection.clear()"><AppIcon name="batch"/></button>
+        <button class="icon-button" aria-label="批量操作" :aria-pressed="batch" @click="batch=!batch;selection.clear()"><AppIcon name="batch"/></button>
         </div>
         <div v-if="failure" class="feedback error-feedback" role="alert">
           {{ failure }} <button class="text-action" @click="reload++">重试</button>
         </div>
         <Skeleton v-else-if="fetching"/>
-        <fieldset v-else-if="filter !== 'archived' && shown.length && (batch||selection.size)" class="batch-tools"
+        <fieldset v-else-if="shown.length && (batch||selection.size)" class="batch-tools"
           :disabled="busy || selecting">
           <label><input type="checkbox" :checked="checked === shown.length"
             :indeterminate="checked > 0 && checked < shown.length"
@@ -218,9 +220,10 @@ async function commit() {
           </button>
           <template v-if="selection.size">
             <strong>已选 {{ selection.size }}</strong>
-            <button @click="emit('batch', Array.from(selection.values()))">批量标注</button>
+            <button v-if="filter==='archived'" class="danger-text" @click="prepare([...selection.values()],true)">彻底删除</button>
+            <template v-else><button @click="emit('batch', Array.from(selection.values()))">批量标注</button>
             <button v-if="admin" @click="prepare([...selection.values()])">批量分配</button>
-            <button class="danger-text" @click="emit('bulk-archive', Array.from(selection.values()))">批量删除</button>
+            <button class="danger-text" @click="emit('bulk-archive', Array.from(selection.values()))">批量删除</button></template>
             </template><button @click="selection.clear();batch=false">取消</button>
         </fieldset>
         <div class="library-list-scroll" :aria-busy="fetching">
@@ -232,7 +235,7 @@ async function commit() {
               :data-selected="selectedId === item.id"
             >
               <input
-                v-if="!item.archived"
+                v-if="batch || !item.archived || selection.size"
                 :checked="selection.has(item.id)" :disabled="busy || selecting" @change="toggle(item, $event.target.checked)"
                 type="checkbox"
                 :value="item.id"
@@ -295,13 +298,7 @@ async function commit() {
                 <p class="library-work-venue">
                   更新于 {{ date(selected.updatedAt) }}
                 </p>
-                <span class="library-state">{{
-                  selected.archived
-                    ? "回收站"
-                    : selected.currentSnapshotId
-                      ? "已保存快照"
-                      : statuses.get(selected.id)
-                }}</span>
+                <span class="library-state" :data-state="statuses.get(selected.id)">{{ selected.archived ? '回收站' : statuses.get(selected.id) }}</span>
                 <div class="library-work-actions">
                   <button
                     class="button primary"
@@ -343,30 +340,7 @@ async function commit() {
                 :document-id="selected.id"
                 :snapshot-id="selected.currentSnapshotId" @loaded="snapshot = $event"
               />
-              <h3>文本预览</h3>
-              <p>{{ selected.preview || "打开标注工作台阅读完整原文" }}</p>
-              <dl>
-                <div>
-                  <dt>当前保存结果</dt>
-                  <dd>
-                    {{
-                      selected.currentSnapshotId
-                        ? "已有标注快照"
-                        : "尚未保存标注"
-                    }}
-                  </dd>
-                </div>
-                <div>
-                  <dt>来源</dt>
-                  <dd>
-                    {{
-                      selected.source?.kind === "corpus"
-                        ? "导入数据集"
-                        : "工作空间文本"
-                    }}
-                  </dd>
-                </div>
-              </dl>
+
             </div>
           </article></template
         >
@@ -383,7 +357,7 @@ async function commit() {
   </div>
   <dialog ref="operation" class="flow-operation" @cancel="waiting && $event.preventDefault()">
       <h2>{{deleting?'彻底删除文本？':'分配文本 · '+targets.length+' 份'}}</h2>
-      <p v-if="deleting">将删除《{{targets[0]?.title}}》及其修订、任务和标注快照。无法恢复。</p>
+      <p v-if="deleting">将永久删除选中的 {{targets.length}} 份文本及其修订、任务和标注快照，无法恢复。<br>{{targets.slice(0,3).map(row=>row.title).join("、")}}{{targets.length>3?" 等":""}}</p>
       <template v-else>
         <label>标注成员<select v-model="recipient" class="form-select"><option value="">请选择成员</option><option v-for="m in members" :value="m.id">{{m.username}}</option></select></label>
         <label>验收成员<select v-model="reviewer" class="form-select"><option v-for="m in members" :disabled="m.id===recipient" :value="m.id">{{m.username}}</option></select></label>

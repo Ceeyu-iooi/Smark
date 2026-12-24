@@ -94,6 +94,9 @@ function groups(values, names={}) {
     .map(([key,total])=>({model:names[key] || key,total})).sort((a,b)=>b.total-a.total);
 }
 function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
+function formatDataset(label) {
+  return String(label).replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/, "$1 $2 UTC");
+}
 </script>
 <template>
   <section class="model-logs">
@@ -114,8 +117,8 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
         <input aria-label="开始日期" type="date" v-model="start" :max="end" @change="selectRange(period)"/>
         <input aria-label="结束日期" type="date" v-model="end" :min="start" @change="selectRange(period)"/>
       </template>
-      <label>文本集<select v-model="filters.dataset" class="form-select"><option value="">全部</option>
-        <option v-for="(label,id) in options.datasets" :key="id" :value="id">{{label}}</option></select></label>
+      <label class="dataset-picker">文本集<select v-model="filters.dataset" class="form-select"><option value="">全部</option>
+        <option v-for="(label,id) in options.datasets" :key="id" :value="id">{{formatDataset(label)}}</option></select></label>
     </div>
     <div v-if="data" class="log-summary" :aria-busy="busy" :style="{opacity:busy ? .55 : 1}">
       <article>

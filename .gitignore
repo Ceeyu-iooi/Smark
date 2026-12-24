@@ -65,3 +65,6 @@ Thumbs.db
 !/assets/readme/annotation-demo.png
 !/assets/readme/archify-system.png
 !/frontend/src/assets/semanote-logo.png
+
+# Generated artwork for the release journal.
+!/frontend/public/release-art.png

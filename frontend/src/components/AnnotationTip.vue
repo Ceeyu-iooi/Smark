@@ -116,15 +116,15 @@ defineExpose({create,show,hide,leave})
 .mention-tip{position:fixed;z-index:1080;background:var(--raised);color:var(--text);border:1px solid var(--line);box-shadow:0 13px 40px #20365424,0 0 0 1px #738cff61,0 0 22px #8899ff2e;border-radius:14px;padding:12px 16px;width:max-content;max-width:min(360px,94vw);font-size:13px}
 .mention-tip:before{content:'';position:absolute;left:var(--arrow);top:-7px;width:12px;height:12px;background:inherit;border:inherit;border-width:1px 0 0 1px;transform:translateX(-50%) rotate(45deg)}
 .mention-tip.above:before{top:auto;bottom:-7px;transform:translateX(-50%) rotate(225deg)}
-article{max-height:calc(100dvh - 46px);overflow:auto}
+article{padding:2px;max-height:calc(100dvh - 46px);overflow:auto}
 strong{display:block;max-height:4.5em;overflow:auto;overflow-wrap:anywhere;font-size:16px}
 div{display:flex;gap:12px;align-items:center;margin-top:8px;flex-wrap:wrap}
-button{background:var(--wash,var(--bg-muted));color:var(--tag,var(--text));border:0;border-radius:8px;padding:5px}
+button{background:var(--wash,var(--bg-muted));color:var(--tag,var(--text));border:0;border-radius:8px;padding:6px 8px;box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 25%,transparent)}
 small{margin-left:auto;color:var(--text-2)}
 
 header{display:flex;gap:14px;align-items:baseline}small{white-space:nowrap;font-variant-numeric:tabular-nums}
 .choices{display:grid;grid-template-columns:1fr 1fr;gap:5px;max-height:min(245px,44vh);overflow:auto;padding:4px}
-button:is(:hover,:focus-visible,[aria-pressed=true]){box-shadow:0 0 0 1px currentColor}
+button:is(:hover,:focus-visible,[aria-pressed=true]){box-shadow:inset 0 0 0 1px currentColor}
 i{display:inline-block;width:7px;height:7px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);margin:0 4px 3px;transition:transform .18s}
 [aria-expanded=true] i{transform:rotate(225deg) translate(-2px,-2px)}
 input{display:block;width:100%;border:1px solid var(--line);border-radius:6px;padding:5px;margin-top:6px}.remove{color:#d61b42}
