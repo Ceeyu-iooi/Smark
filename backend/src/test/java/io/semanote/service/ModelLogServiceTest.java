@@ -39,4 +39,17 @@ class ModelLogServiceTest {
         Map<?,?> day = (Map<?,?>) series.get(0); assertEquals("2026-01-02", day.get("date"));
         assertEquals(300L, day.get("promptTokens")); assertEquals(150L, day.get("cachedTokens"));
     }
+
+    @Test void ignoresNullJobIdInTaskSeriesAndSearchQuery() throws Exception {
+        Path dir = root.resolve("profile/runtime/model-logs"); Files.createDirectories(dir);
+        Files.writeString(dir.resolve("00000000-0000-0000-0000-000000000010.json"), "{\"id\":\"x\",\"jobId\":null,\"model\":\"m\",\"startedAt\":\"2026-01-02T01:00:00Z\",\"cache\":\"miss\",\"promptTokens\":10,\"completionTokens\":null}");
+        Map<?,?> response = (Map<?,?>) new ModelLogService(new ObjectMapper(), root.toString()).list("","","","","",1,10,"time");
+        assertTrue(((List<?>) response.get("taskSeries")).isEmpty());
+        long[][] hourly = (long[][]) response.get("hourlySeries");
+        for (long[] bin : hourly) {
+            if (bin[4] == 0) assertEquals(0L, bin[0]);
+        }
+        Map<?,?> queried = (Map<?,?>) new ModelLogService(new ObjectMapper(), root.toString()).list("","","","","null",1,10,"time");
+        assertTrue(((List<?>) queried.get("rows")).isEmpty());
+    }
 }

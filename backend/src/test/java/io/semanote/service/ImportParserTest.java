@@ -39,4 +39,10 @@ class ImportParserTest {
         assertThrows(ApiFailure.class, () -> ImportParser.parse("overflow.csv",
                 ("A,B,C\n" + "a,b,c\n".repeat(16667)).getBytes(StandardCharsets.UTF_8)));
     }
+
+    @Test void rejectsUnsupportedBinaryExtensionBeforeUtf8Decoding() {
+        ApiFailure failure = assertThrows(ApiFailure.class,
+                () -> ImportParser.parse("sample.pdf", new byte[]{(byte) 0x25, (byte) 0x50, (byte) 0xFF}));
+        assertEquals("unsupportedFile", failure.code);
+    }
 }

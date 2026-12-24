@@ -56,11 +56,15 @@ public class AgentBridge {
                         if (++total > 16 * 1024 * 1024) throw new IOException("Output limit");
                         if (character != '\n') { line.write(character); continue; }
                         byte[] bytes = line.toByteArray(); line.reset();
+                        if (new String(bytes, StandardCharsets.UTF_8).isBlank()) continue;
                         JsonNode message = mapper.readTree(bytes);
                         if (message != null && "progress".equals(message.path("event").asText())) onProgress.accept(message);
                         else result = bytes;
                     }
-                    if (line.size() > 0) result = line.toByteArray();
+                    if (line.size() > 0) {
+                        byte[] trailing = line.toByteArray();
+                        if (!new String(trailing, StandardCharsets.UTF_8).isBlank()) result = trailing;
+                    }
                     return result;
                 } catch (Exception exception) {
                     activeProcess.destroyForcibly();

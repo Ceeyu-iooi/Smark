@@ -55,6 +55,8 @@ public class SnapshotMetricsStore {
 
     private final JdbcTemplate jdbc;
     private final com.fasterxml.jackson.databind.ObjectMapper mapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.support.TransactionTemplate transaction;
 
     public SnapshotMetricsStore(JdbcTemplate jdbc, com.fasterxml.jackson.databind.ObjectMapper mapper) {
         this.jdbc = jdbc;
@@ -136,8 +138,10 @@ public class SnapshotMetricsStore {
                             + " WHERE NOT EXISTS (SELECT 1 FROM snapshotMetrics m WHERE m.snapshotId=s.id)");
             for (Map<String, Object> row : pending) {
                 try {
-                    record(row.get("id").toString(), row.get("documentId").toString(), row.get("revisionId").toString(),
-                            mapper.readTree(row.get("layersJson").toString()));
+                    String snapshotId = row.get("id").toString(), documentId = row.get("documentId").toString(), revisionId = row.get("revisionId").toString();
+                    JsonNode layers = mapper.readTree(row.get("layersJson").toString());
+                    if (transaction != null) transaction.executeWithoutResult(status -> record(snapshotId, documentId, revisionId, layers));
+                    else record(snapshotId, documentId, revisionId, layers);
                 } catch (Exception failure) {
                     log.warn("Snapshot metrics backfill skipped one snapshot: {}", failure.getClass().getSimpleName());
                 }

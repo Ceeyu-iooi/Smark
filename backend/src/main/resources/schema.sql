@@ -141,11 +141,11 @@ INSERT IGNORE INTO schemaVersion(versionNumber) VALUES (3);
 CREATE TABLE IF NOT EXISTS workspaceAvatar (
   userId VARCHAR(36) PRIMARY KEY,
   avatar TINYINT UNSIGNED NOT NULL
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 CREATE TABLE IF NOT EXISTS versionAuthor (
   versionId CHAR(36) PRIMARY KEY,
   username VARCHAR(64) NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 -- One row per user and edition, including the standalone workspace's local identity.
 CREATE TABLE IF NOT EXISTS workspaceNotice (
