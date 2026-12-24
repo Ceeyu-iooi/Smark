@@ -1931,9 +1931,11 @@ function discardChanges() {
                 <div>
 
                   <h1>{{ current.title }}</h1>
-                  <div class="workspace-meta"><span>{{ Array.from((sourceEditing ? editor.text : displayText) || "").length }} 字符</span>
-                    <small v-if="isHistorical || editing || sourceEditing" class="draft-pill">{{isHistorical ? currentState : sourceEditing ? '编辑原文' : '人工校对'}}</small>
+                  <div class="workspace-meta">
                     <VersionDiff popup :job="!editing&&!isHistorical?candidate:null" :document-id="current.id" :snapshot="reportDocument.snapshot" :draft="editing || candidate && !isHistorical ? insightLayers : null"/>
+                    <span>{{ Array.from((sourceEditing ? editor.text : displayText) || "").length }} 字符</span>
+                    <small v-if="isHistorical || editing || sourceEditing" class="draft-pill">{{isHistorical ? currentState : sourceEditing ? '编辑原文' : '人工校对'}}</small>
+
                   </div>
                 </div>
                 <div class="button-row">

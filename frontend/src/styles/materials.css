@@ -188,7 +188,10 @@ body label.dataset-picker .form-select{width:clamp(150px,26vw,320px);min-width:0
 .workspace-app .immersive-workspace .editor-toolbar>.tool-group:first-child{width:auto;justify-content:flex-start}
 .workspace-app .immersive-workspace .editor-toolbar>.tool-group:nth-child(2){width:auto;flex-wrap:wrap}
 .workspace-app .editor-toolbar .save-split .save-primary:disabled{background:#e9edf2;color:#687282;opacity:1}
-.workspace-app .extraction-groups .tag-group>button.utility-button{border-radius:999px;min-height:34px}
+.workspace-app .extraction-groups .tag-group[data-label]{background:transparent}
+.workspace-app .extraction-groups .tag-group>button.utility-button{border-radius:999px;min-height:34px;transition:transform .18s,box-shadow .18s}
+.workspace-app .extraction-groups .tag-group>button.utility-button:is(:hover,:focus-visible){box-shadow:0 5px 13px hsl(var(--hue) 55% 42%/.2),inset 0 0 0 1px hsl(var(--hue) 60% 55%/.28)}
+@media(prefers-reduced-motion:no-preference){html:not([data-motion=reduced]) .workspace-app .extraction-groups .tag-group>button.utility-button:hover{transform:translateY(-2px)}}
 .workspace-app .tag-group .touch-details{border-radius:8px}
 .workspace-app .tag-group .touch-details:hover{background:var(--bg-muted)}
 @media(pointer:fine){.workspace-app .tag-group .touch-details{display:none}}
