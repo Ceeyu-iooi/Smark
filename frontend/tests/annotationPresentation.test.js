@@ -205,6 +205,14 @@ test("the six experimental layers are selectable locally without changing other 
 });
 
 test("an explicit local abstention is not shown as a validated zero or a provider failure", () => {
+  const message="原文包含虚构叙述，未将情节标为现实事实。需要标注情节时，请手动圈选。";
+  const blocked={status:"failed",error:{code:"localNoEvidence",message}};
+  for(const task of ["events","relations"]) {
+    assert.deepEqual(extractionLayerState(blocked,true,"failed",task),{status:"noEvidence",description:message});
+    const other={status:"failed",error:{code:"localNoEvidence",message:"arbitrary"}};
+    assert.doesNotMatch(extractionLayerState(other,true,"failed",task).description,/arbitrary/);
+  }
+  assert.notEqual(extractionLayerState(blocked,true,"failed","intent").description,message);
   const result = extractionLayerState({ status: "failed", error: { code: "localNoEvidence" } }, true, "partialFailure");
   assert.equal(result.status, "noEvidence");
   assert.match(result.description, /证据/);

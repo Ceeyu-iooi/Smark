@@ -1,4 +1,5 @@
 import {mentionsOpinion,sentenceLabel} from "./localSentiment.js";
+import {personalOpinion} from "./localExperience.js";
 import {sourceSentences} from "./grounding.js";
 import {isCaseRecord} from "./localRecord.js";
 import {localAnalysis} from "./uieHints.js";
@@ -45,7 +46,7 @@ export function opinionGate(text) {
   if (neg && pos) return null;
   if (cue.test(text) && (neg || pos || degree.test(text)))
     return neg?"NEGATIVE":pos?"POSITIVE":"UNSURE";
-  return experienceGate(text);
+  return experienceGate(text) ?? personalOpinion(text);
 }
 
 export async function enrichLocalOpinion(request,nlp,previous,analyze=localAnalysis) {

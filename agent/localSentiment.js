@@ -140,6 +140,7 @@ export function objectiveCaseNarrative(text) {
 // Apply to both lexical votes and worker assistance. A mention of an
 // evaluation, an incentive policy or reported speech is not a direct vote.
 export function mentionsOpinion(sentence) {
+  if (/(?:没(?:有)?|不是|并非)(?:说|表示|觉得|认为)|(?:他人|人家|客户|顾客|客服|商家|别人|有人)(?:曾经|刚刚|还)?(?:说(?!话|明)|声称|宣称|反馈称)|(?:文章|文中|范文|书上|书里|小说|电影|故事|剧本).{0,6}(?:写道|写着|说到|提到|举例)/u.test(sentence))return true;
   return /^(?:今天|昨天|刚才|当时|随后)?[，,]?(?:他|她|他们|她们|同事|同学|老师|客服|邻居|对方|顾客|客户|用户|商家|店员|朋友|负责人)(?:曾经|刚刚|曾|还|刚|又)?(?:说(?:过|道)?(?!话|明|法|服)|声称|表示|提到|转述|宣称|反馈称)/u.test(sentence) ||
     /(?:主题|标题|题目|课题|关键词|范例|例句|示例|术语|词语|字样|含义|定义|教程|研究对象).{0,20}(?:好评|差评|满意|失望|喜欢|讨厌)|(?:好评|差评)(?:分析|统计|管理|分类|样本|数据|字样|标签|示例|识别|数量|总数|数量占比|指标|标准)/u.test(sentence) ||
     /(?:禁止|不得|严禁|不允许|避免|要求|诱导|鼓励|索要|收集).{0,14}(?:好评|差评)|(?:好评|差评)(?:返现|有奖|换取|赠送|奖励|返利)/u.test(sentence);

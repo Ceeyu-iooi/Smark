@@ -64,7 +64,7 @@ import {
   sameHistoryView,
   resolveDisplayLayers,
   chooseCandidate,
-  draftEntityReview,
+  draftEntityReview, independentLocalNerReview,
   draftFailedBlockEntities,
   draftModelAssertions,
   reviewLocation,
@@ -910,6 +910,37 @@ const entityReview = computed(() => draftEntityReview(current.value, candidate.v
   historical: isHistorical.value,
   canAnnotate: canAnnotate.value,
 }));
+const independentLocalReview=computed(()=>independentLocalNerReview(current.value,candidate.value,{
+  historical:isHistorical.value,canAnnotate:canAnnotate.value,
+}));
+// Keep both sets of successful layers. If a saved and current layer disagree,
+ // or a saved NER already exists, preview only rather than silently choosing one.
+function combinedReviewDraft() {
+  if (!independentLocalReview.value) return null;
+  const saved=current.value?.snapshot;
+  const keep=saved?rawFromLayers(saved.layers,displayText.value):{};
+  if (keep.ner) return null;
+  const fresh=rawFromLayers(candidate.value.response.layers,displayText.value);
+  for(const [task,rows] of Object.entries(fresh)){
+    if(task==="ner" || (keep[task] && JSON.stringify(keep[task])!==JSON.stringify(rows)))return null;
+    if(!keep[task])keep[task]=rows;
+  }
+  return keep;
+}
+function importIndependentNer() {
+  const review=independentLocalReview.value;
+  if (!review || editing.value || saving.value || processing.value || sourceEditing.value ||
+      current.value?.snapshot?.layers?.ner?.status==="success") return;
+  const base=combinedReviewDraft();
+  if (!base) return;
+  beginEditing("ner",{preferSavedSnapshot:true});
+  if (!editing.value || draftLayers.value.ner) return;
+  draftLayers.value=base;
+  remember("ner");
+  draftLayers.value.ner=review.rows.map(({itemText,label,occurrence})=>({itemText,label,occurrence}));
+  activeLayer.value="ner";
+  notice.value="已带入独立本地候选，尚未保存。请逐条核对；远端失败状态不变。";
+}
 const localBlockEntities = computed(() => draftFailedBlockEntities(current.value, candidate.value, {
   historical: isHistorical.value,
   canAnnotate: canAnnotate.value,
@@ -935,9 +966,12 @@ async function locateBlockEntity(row) {
 }
 function importEntityReview() {
   const review = entityReview.value;
-  if (!review || saving.value || processing.value) return;
-  if (!editing.value) beginEditing("ner");
+  if (!review || saving.value || processing.value || (independentLocalReview.value && current.value?.snapshot?.layers?.ner?.status==="success")) return;
+  const base=independentLocalReview.value ? combinedReviewDraft() : null;
+  if (independentLocalReview.value && (editing.value || !base)) return;
+  if (!editing.value) beginEditing("ner", {preferSavedSnapshot:!!base});
   if (!editing.value || draftLayers.value.ner) return;
+  if (base) draftLayers.value=base;
   remember("ner");
   draftLayers.value.ner = review.rows.map(({ itemText, label, occurrence }) =>
     ({ itemText, label, occurrence }));
@@ -1486,7 +1520,7 @@ const failedLayers = computed(() => Object.entries(candidate.value?.response?.la
   .map(([task, layer]) => {
     const modelPosReason = task === "pos" ? modelPosFailureReason(current.value, candidate.value, isHistorical.value) : null;
     if (modelPosReason !== null) return { task, reason: modelPosReason };
-    if (isLocalNoEvidence(layer)) return { task, reason: localNoEvidenceReason(task) };
+    if (isLocalNoEvidence(layer)) return { task, reason: localNoEvidenceReason(task, layer) };
     const counts = Object.entries(layer.error?.issues || {}).map(([code, count]) =>
       (failureHints[code] || "未通过校验") + " " + count + " 条");
     return { task, reason: counts.join("，") || failureHints[layer.error?.code] || layer.error?.message || "校验失败" };
@@ -1910,8 +1944,15 @@ function discardChanges() {
                   </span>
                   <span v-else>命名实体未标全，已定位 {{ entityReview.rows.length }} 条。<span
                     v-if="entityReview.rejected">另有 {{ entityReview.rejected }} 条未通过校验。</span></span>
-                  <button type="button" class="text-action" @click="importEntityReview">带入草稿并补标</button>
+                  <button type="button" class="text-action" :disabled="!!independentLocalReview && !combinedReviewDraft()" @click="importEntityReview">带入草稿并补标</button>
                 </p>
+                <details v-if="independentLocalReview" class="layer-failures">
+                  <summary>另看本地独立候选（{{ independentLocalReview.rows.length }} 条）</summary>
+                  <p>远端返回了原文中不存在的实体，命名实体层未通过。下列是本地程序的另一组建议，不代表模型认可或标注正确。</p>
+                  <ul><li v-for="r in independentLocalReview.rows" :key="[r.start,r.end,r.label].join(':')">{{ r.itemText }} · {{ entityNames[r.label] }} · 第 {{ r.occurrence+1 }} 处</li></ul>
+                  <p v-if="!combinedReviewDraft()">已有实体结果或其他层存在差异，仅供比较，不覆盖。</p>
+                  <button v-else type="button" class="text-action" @click="importIndependentNer">带入本地候选草稿（保留已保存的其他层）</button>
+                </details>
                 <details v-if="localBlockEntities.length" class="layer-failures">
                   <summary>未完成分块的本地候选（{{ localBlockEntities.length }} 条，待核对）</summary>
                   <p class="caption">仅定位原文，未自动添加。无法确认该分块是否还有遗漏。</p>

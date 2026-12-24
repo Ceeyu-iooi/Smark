@@ -513,6 +513,24 @@ export function validateResponse(request, response) {
       (retainedFromPreviousAttempt === undefined || retainedFromPreviousAttempt === true), "invalidReview");
     convertItems("ner", rows, request.text);
   }
+  if (response.independentLocalNer !== undefined) {
+    const r=response.independentLocalNer, model=response.entityReview, layer=response.layers.ner;
+    requireValue(request.mode==="hybrid" && response.execution?.mode==="hybrid" && effectiveTasks.includes("ner") &&
+      layer.status==="failed" && layer.result===null && layer.error?.code==="sourceMismatch" &&
+      model?.rows?.length && model.rejected>0 && !model.source && !model.retainedFromPreviousAttempt &&
+      r && Object.keys(r).length===4 && r.source==="local-independent" && r.revisionId===request.revisionId &&
+      r.textHash===response.textHash && Array.isArray(r.rows) && r.rows.length>0 && r.rows.length<=128 &&
+      r.rows.every(row=>row && Object.keys(row).length===5 && Number.isSafeInteger(row.occurrence) &&
+        Number.isSafeInteger(row.start) && Number.isSafeInteger(row.end)), "invalidReview");
+    const rebuilt=convertItems("ner",r.rows,request.text), seen=new Set();
+    requireValue(rebuilt.length===r.rows.length && rebuilt.every((v,i)=>{
+      const x=r.rows[i], s=v.spans[0], key=JSON.stringify([s.start,s.end,v.label]);
+      if(seen.has(key))return false;
+      seen.add(key);
+      return v.itemText===x.itemText && v.label===x.label && v.spans.length===1 &&
+        s.start===x.start && s.end===x.end;
+    }), "invalidReview");
+  }
   if (response.failedBlockEntityReview !== undefined) {
     const {source,rows}=response.failedBlockEntityReview ?? {};
     requireValue((request.mode === undefined || request.mode === "hybrid") &&
