@@ -30,19 +30,24 @@ export async function main(args = process.argv.slice(2)) {
     new TextDecoder("utf8", { fatal: true }).decode(await readFile(input)),
   );
   validateRequest(request);
-  if (
-    !args.includes("--consent") &&
-    request.tasks.some((task) => task !== "paragraphs")
-  )
+  const mode = request.mode ?? "hybrid";
+  if (!["local", "hybrid", "model"].includes(mode))
+    throw new Error("Unsupported annotation mode");
+  const needsRemote =
+    mode !== "local" && request.tasks.some((task) => task !== "paragraphs");
+  if (!args.includes("--consent") && needsRemote)
     throw new Error(
       "Use --consent only when authorized to send this input to the selected supplier",
     );
-  const settings = await readJson(
-      resolve(runtimeRoot, "model-providers.json"),
-      { providers: [] },
-    ),
+  const settings = needsRemote
+      ? await readJson(resolve(runtimeRoot, "model-providers.json"), {
+          providers: [],
+        })
+      : { providers: [] },
     provider = option("--provider") || settings.provider,
-    config = settings.providers.find((item) => item.id === provider);
+    config = needsRemote
+      ? settings.providers.find((item) => item.id === provider)
+      : null;
   const previousPath = option("--previous"),
     previousResponse = previousPath
       ? parseStrictJson(
@@ -51,7 +56,7 @@ export async function main(args = process.argv.slice(2)) {
           ),
         )
       : null;
-  const result = await annotate(request, config, { previousResponse });
+  const result = await annotate(request, config, { mode, previousResponse });
   await writeFile(output, JSON.stringify(result, null, 2) + "\n", {
     flag: "wx",
     mode: 0o600,
