@@ -51,6 +51,8 @@ test("independent label rails avoid overlaps across hubs, reciprocal edges, cycl
       checkBoxes(layout);
     }
   }
+  const eventIsolated = relationshipLayout([{ id: "e1" }], [], false, "未关联的事件");
+  assert.equal(eventIsolated.groups[0].label, "未关联的事件");
 });
 
 test("complete dates sort first, ties use original spans; ambiguous times stay separate", () => {

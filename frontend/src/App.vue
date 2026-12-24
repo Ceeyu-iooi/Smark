@@ -353,7 +353,7 @@ async function refresh(initial) {
     const started = initial && initial === props.initialWorkspace ? await initial : null;
     if (started?.error) throw started.error;
     const { documents: rows, jobs: nextJobs, statistics: stats, meta: info } =
-      started?.data ?? await request("/workspace");
+      started?.data ?? await request("/workspace", { cache: "no-store" });
     if (sequence !== refreshSequence) return;
     publishJobs(nextJobs);
     documents.value = rows;
@@ -397,7 +397,7 @@ function viewFrequencies(task) {
 function navigate(destination) {
   if (destination !== "insights") reportTask.value = null;
   if(["insights","workspace"].includes(destination) && page.value==="library" && preview.value) {
-    openDocument(preview.value.id,false,null,destination,preview.value);
+    openDocument(preview.value.id,destination==="workspace",null,destination,preview.value);
     return;
   }
 
@@ -416,6 +416,7 @@ function displayDocument(document, restored = null, destination = "workspace") {
   current.value = document;
   candidate.value = restored;
   historicalSnapshot.value = null;
+  preview.value = null;
   focusedIds.value = [];
   editing.value = false;
   editSession++;
@@ -746,7 +747,12 @@ async function archiveDocuments(rows) {
   try {
     const {count} = await send("/documents/archive-selection", rows.map(({id, rowVersion}) => ({id, rowVersion})));
     archivedBatch.value++;
-    if (rows.some(row => row.id === current.value?.id)) current.value = null;
+    if (rows.some(row => row.id === current.value?.id)) {
+      returnCurrent();
+      editing.value = false;
+      sourceEditing.value = false;
+      current.value = null;
+    }
     await refresh();
     notice.value = "已将 " + count + " 份文本移入回收站。";
   } catch (error) {
@@ -775,6 +781,12 @@ async function archiveDocument(document, archived) {
     });
     if (current.value?.id === document.id && session === editSession) {
       editing.value = false;
+      sourceEditing.value = false;
+      editorSession++;
+      if (archived) {
+        candidate.value = null;
+        historicalSnapshot.value = null;
+      }
       current.value = updated;
     }
     if (archived) removedRow.value = {id: document.id};
@@ -1118,16 +1130,17 @@ watch(activeLayer, task=>{
 function relabel(item,label){
   if(historyLocked.value || isHistorical.value || !canAnnotate.value || processing.value)return
   if(!combinedItems.value.some(i=>i.task===item.task&&i.itemId===item.itemId))return
-  if(!editing.value)beginEditing(item.task)
+  const startedEditing=!editing.value
+  if(startedEditing)beginEditing(item.task)
   if(!editing.value)return
   const index=draftItems(item.task).findIndex(i=>i.label===item.label && i.spans.some(s=>s.start===item.spans[0].start && s.end===item.spans[0].end))
-  if(index<0){actionError.value="条目已变化，请重新选择";return}
+  if(index<0){if(startedEditing)editing.value=false;actionError.value="条目已变化，请重新选择";return}
   if(!label && ['ner','errors'].includes(item.task)){
     remember(item.task)
     draftLayers.value[item.task].splice(index,1)
     return
   }
-  changeLabel(item.task,index,label)
+  if(!changeLabel(item.task,index,label)){if(startedEditing)editing.value=false;return}
   if(item.task==='errors')Object.assign(draftLayers.value.errors[index],{suggestion:item.suggestion,explanation:item.explanation})
 }
 function changeLabel(task, index, label) {
@@ -1135,10 +1148,11 @@ function changeLabel(task, index, label) {
   if (task === "ner" && draftLayers.value.ner.some((other, i) => i !== index &&
       other.itemText === item.itemText && other.occurrence === item.occurrence && other.label === label)) {
     actionError.value = "同一位置已有该实体标签。";
-    return;
+    return false;
   }
   remember(task);
   item.label = label;
+  return true;
 }
 function cancelDraft() {
   if (saving.value || !leaveDraft()) return;
@@ -1414,14 +1428,17 @@ function addInline(range,label){
     notice.value="选区内已有标注，请先显示对应的类别。"
     return
   }
-  if(!editing.value)beginEditing(task)
+  const startedEditing=!editing.value
+  if(startedEditing)beginEditing(task)
   if(!editing.value)return
   const same=i=>i.spans.some(s=>s.start===range.start && s.end===range.end)
   const existing=draftItems(task).findIndex(same)
-  if(existing>=0)changeLabel(task,existing,label)
+  if(existing>=0){
+    if(!changeLabel(task,existing,label)){if(startedEditing)editing.value=false;return}
+  }
   else if(task==='pos'){
     const index=draftItems('segmentation').findIndex(same)
-    if(index<0){actionError.value='词性需选中一个完整的分词。';return}
+    if(index<0){if(startedEditing)editing.value=false;actionError.value='词性需选中一个完整的分词。';return}
     remember(task)
     draftLayers.value.pos ??= draftLayers.value.segmentation.map((_,tokenIndex)=>({tokenIndex,label:''}))
     draftLayers.value.pos[index].label=label

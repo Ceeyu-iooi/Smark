@@ -56,7 +56,7 @@
 .team-counts,.model-logs .log-summary,.usage-shares {display:grid; grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:20px 0}
 .workspace-app .model-logs .log-summary,.settings-dialog .model-logs .log-summary {grid-template-columns:repeat(5,minmax(0,1fr))}
 .team-counts article,.member-table,.usage-shares section,.model-logs .usage-dashboard,.model-logs .log-summary article,.collaboration-forms form,.collaboration-view .table-responsive {
-  padding:20px; border-radius:16px; border:1px solid var(--line); background:var(--raised);box-shadow:var(--paper-shadow);min-width:0;transition:transform .18s,box-shadow .18s,border-color .18s
+  padding:20px; border-radius:16px; border:1px solid var(--line); background:var(--raised);box-shadow:var(--paper-shadow);min-width:0;overflow-wrap:anywhere;transition:transform .18s,box-shadow .18s,border-color .18s
 }
 .model-logs .log-summary article:first-child,.member-table {border-color:var(--paper-edge)}
 .model-logs .log-summary article:nth-child(n) {grid-column:auto;display:flex;align-items:flex-start;flex-direction:column;gap:8px;overflow-wrap:anywhere}
@@ -101,6 +101,10 @@
  .usage-shares {grid-template-columns:minmax(0,1fr)}
 }
 @container (max-width:620px) {
+ .team-counts,.workspace-app .model-logs .log-summary,.settings-dialog .model-logs .log-summary {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .team-counts article,.model-logs .log-summary article {padding:12px}
+}
+@media (max-width:620px) {
  .team-counts,.workspace-app .model-logs .log-summary,.settings-dialog .model-logs .log-summary {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
  .team-counts article,.model-logs .log-summary article {padding:12px}
 }

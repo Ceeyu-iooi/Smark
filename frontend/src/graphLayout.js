@@ -86,7 +86,7 @@ function partition(nodes, links) {
 
 /** Independent label slots and connection ports keep parallel, reciprocal and loop
  * edges distinct. The middle of each path is straight so the badge stays readable. */
-export function relationshipLayout(nodes, links, narrow = false) {
+export function relationshipLayout(nodes, links, narrow = false, isolatedLabel = "未关联的人名") {
   const { banks, side, isolated } = partition(nodes, links);
   const rails = [[], [], []];
   for (const link of links) {
@@ -145,7 +145,7 @@ export function relationshipLayout(nodes, links, narrow = false) {
   const columns = Math.max(1, Math.floor((contentWidth - gap) / (nodeWidth + gap)));
   const top = links.length ? height + gap * 2 : 0;
   if (isolated.length) {
-    groups.push({ label: "未关联的人名", count: isolated.length, x: gap + inset, y: top + 26 });
+    groups.push({ label: isolatedLabel || "未关联的人名", count: isolated.length, x: gap + inset, y: top + 26 });
     isolated.forEach((id, i) => byId.set(id, [inset + gap + i % columns * (nodeWidth + gap), top + 46 + Math.floor(i / columns) * rowHeight]));
   }
   return {

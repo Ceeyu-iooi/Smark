@@ -15,12 +15,20 @@ function paint(){
   const color=css.color
   const muted=css.getPropertyValue('--color-border').trim()
   const axis={axisLabel:{color},splitLine:{lineStyle:{color:muted}},axisLine:{show:false},axisTick:{show:false}}
-  const {xAxis,yAxis,...rest}=props.option
+  const {xAxis,yAxis,legend,...rest}=props.option
   // Keep empty axis lists for pie and Sankey series.
   const styled = value => Array.isArray(value) ? value.map(item=>({...axis,...item})) : {...axis,...value}
+  const mergedLegend = {
+    bottom:0,
+    ...(legend||{}),
+    textStyle:{color,...(legend?.textStyle||{})},
+    pageTextStyle:{color,...(legend?.pageTextStyle||{})},
+    pageIconColor:legend?.pageIconColor||color,
+    pageIconInactiveColor:legend?.pageIconInactiveColor||muted,
+  }
   chart.setOption({
     animation:false,aria:{enabled:true},color:['#208978','#5179c7','#ce7733'],
-    textStyle:{color,fontFamily:css.fontFamily},legend:{bottom:0,textStyle:{color}},
+    textStyle:{color,fontFamily:css.fontFamily},legend:mergedLegend,
     tooltip:{trigger:'axis',confine:true,renderMode:'richText'},
     grid:{top:24,left:52,right:24,bottom:60},
     xAxis:styled(xAxis),yAxis:styled(yAxis),...rest
