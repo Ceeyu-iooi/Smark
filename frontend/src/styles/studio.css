@@ -122,3 +122,21 @@
 .tag-IDENTIFIER{--tag:hsl(268 62% 33%);--wash:hsl(268 76% 54%/.12)}
 .tag-CONTACT{--tag:hsl(45 62% 33%);--wash:hsl(45 76% 54%/.12)}
 .tag-NETWORK{--tag:hsl(182 62% 33%);--wash:hsl(182 76% 54%/.12)}
+
+.tag-ADJ{--tag:hsl(216 66% 32%);--wash:hsl(216 78% 57%/.14)}
+.tag-ADP{--tag:hsl(295 66% 32%);--wash:hsl(295 78% 57%/.14)}
+.tag-ADV{--tag:hsl(14 66% 32%);--wash:hsl(14 78% 57%/.14)}
+.tag-AUX{--tag:hsl(93 66% 32%);--wash:hsl(93 78% 57%/.14)}
+.tag-CCONJ{--tag:hsl(172 66% 32%);--wash:hsl(172 78% 57%/.14)}
+.tag-DET{--tag:hsl(251 66% 32%);--wash:hsl(251 78% 57%/.14)}
+.tag-INTJ{--tag:hsl(330 66% 32%);--wash:hsl(330 78% 57%/.14)}
+.tag-NOUN{--tag:hsl(49 66% 32%);--wash:hsl(49 78% 57%/.14)}
+.tag-NUM{--tag:hsl(128 66% 32%);--wash:hsl(128 78% 57%/.14)}
+.tag-PART{--tag:hsl(207 66% 32%);--wash:hsl(207 78% 57%/.14)}
+.tag-PRON{--tag:hsl(286 66% 32%);--wash:hsl(286 78% 57%/.14)}
+.tag-PROPN{--tag:hsl(5 66% 32%);--wash:hsl(5 78% 57%/.14)}
+.tag-PUNCT{--tag:hsl(84 66% 32%);--wash:hsl(84 78% 57%/.14)}
+.tag-SCONJ{--tag:hsl(163 66% 32%);--wash:hsl(163 78% 57%/.14)}
+.tag-SYM{--tag:hsl(242 66% 32%);--wash:hsl(242 78% 57%/.14)}
+.tag-VERB{--tag:hsl(321 66% 32%);--wash:hsl(321 78% 57%/.14)}
+.tag-X{--tag:hsl(40 66% 32%);--wash:hsl(40 78% 57%/.14)}

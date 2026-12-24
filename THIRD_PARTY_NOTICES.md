@@ -40,3 +40,7 @@ runtime reads only local files.
 ## 开发者中心
 
 [Apache ECharts](https://github.com/apache/echarts)（Apache-2.0）和 [zrender](https://github.com/ecomfe/zrender)（BSD-3-Clause）的许可与声明见 [charts.txt](frontend/public/licenses/charts.txt)。[drawDB](https://github.com/drawdb-io/drawdb)（AGPL-3.0）以独立网页载入，版本 a72a92dfa6bf6d0a732d05a3d70eeb83fb19b7ef。开发者中心的 drawDB 菜单提供上游归档、许可证、结构输入、入口和构建脚本。入口及构建脚本按 AGPL-3.0 提供。
+
+## 工作区插画与模型
+
+更新日志插画按版本内容生成，随前端静态分发。新粗野主义主题的 bean.bin 来自用户提供的奶豆三维素材，仅包含简化的身体网格，面部和流光由 Three.js 渲染。关键词云的轮廓依据用户提供的参考图绘制。原始素材包未纳入仓库。

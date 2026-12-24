@@ -77,7 +77,7 @@ async function routeRequest(route) {
   }
   if (path.includes("/exports/")) return route.continue();
   const data = {
-    "/auth/me": { seenEditions: ["0.1.3.1-4"], id: "demo", username: "demo", role: "member", authEnabled: true },
+    "/auth/me": { seenEditions: ["0.1.3.1-5"], id: "demo", username: "demo", role: "member", authEnabled: true },
     "/meta": {}, "/jobs": [], "/models": { providers: [] },
     "/statistics": { documentCount: 1, savedCount: doc.snapshot ? 1 : 0, itemCounts: {}, entityLabels: {} },
     "/documents": { rows: [doc], total: 1, page: 1, size: 16 },
@@ -131,13 +131,17 @@ try {
     assert.equal(await more.evaluate(el => el === document.activeElement), true);
   };
   await page.getByRole("main").getByRole("button", { name: title, exact: true }).click();
-  await save.click();
-  await toast("已保存，无需重复提交。");
+  assert.ok(await save.isDisabled());
   await page.locator("#rail-right-pos-heading").click();
   await page.locator(".extraction-pos .tag-group").first().waitFor();
   const tags = await page.locator(".extraction-pos .utility-button").evaluateAll(elements =>
     elements.map(el => [el.textContent, parseFloat(getComputedStyle(el).borderRadius), el.offsetHeight]));
   assert.equal(tags.length, 4);
+  await button("实词").click();
+  assert.equal(await page.locator(".extraction-pos .utility-button[aria-pressed=true]").count(),3);
+  await button("全不选").click();
+  assert.equal(await page.locator(".mark-pos").count(),0);
+  await button("全选").click();
   assert.ok(tags.every(([text, radius, height]) => /^\p{Script=Han}+ · 1$/u.test(text) && radius >= height / 2));
 
   await page.locator("#rail-right-ner-heading").click()
@@ -146,20 +150,18 @@ try {
   await page.locator(".choices .tag-LOCATION").click()
   assert.equal(await page.locator(".annotation-inspector").count(),0)
   await button("撤销").click();
-  await save.click();
-  await toast("已保存，无需重复提交。");
+  assert.ok(await save.isDisabled());
   assert.equal(writes.length, 0);
   await button("重做").click();
   await page.locator(".save-context input").first().check();
   await save.click();
   await page.locator('.save-primary[aria-busy="true"]').waitFor();
-  assert.equal(await save.isEnabled(), true);
+  assert.ok(await save.isDisabled());
   assert.equal(await save.innerText(), "保存");
-  await save.click();
-  await toast("正在保存，请稍候。");
+  assert.ok(await save.isDisabled());
   release();
   await page.getByText(/快照已保存，暂时无法重新读取/).waitFor();
-  await save.click();
+  assert.ok(await save.isDisabled());
   assert.equal(writes.length, 1);
   assert.equal(writes[0].method, "POST");
   assert.equal(writes[0].path, "/documents/sample/snapshots");
@@ -167,10 +169,9 @@ try {
 
   await button("版本历史").click();
   await page.locator("[data-kind=snapshot] .revision-entry").click();
-  await page.locator(".extraction-rail").getByText(/历史快照/).first().waitFor();
+  await page.locator(".workspace-meta").getByText(/历史快照/).first().waitFor();
   await key("Escape");
-  await save.click();
-  await toast("当前版本只读，无法保存。");
+  assert.ok(await save.isDisabled());
   for (const [name, ext] of [["Markdown", "md"], ["JSON", "json"], ["TXT", "txt"]]) {
     await formats();
     const [download] = await Promise.all([page.waitForEvent("download"), menuItem(name).click()]);
@@ -181,19 +182,22 @@ try {
   await returnToCurrent();
   await button("版本历史").click();
   await page.locator("[data-kind=revision] .revision-entry").click();
-  await page.locator(".extraction-rail").getByText(/历史原文/).waitFor();
+  await page.locator(".workspace-meta").getByText(/历史原文/).waitFor();
   await key("Escape");
   await noSnapshot();
   await returnToCurrent();
   await button("编辑原文").click();
-  await save.click();
+  assert.ok(await save.isDisabled());
   assert.equal(writes.length, 1);
   const draft = revision.textBody + "明日归还。";
   await page.locator(".inline-source-editor").fill(draft);
+  await button("撤销").click();
+  assert.ok(await save.isDisabled());
+  await button("重做").click();
+  assert.equal(await page.locator(".inline-source-editor").inputValue(), draft);
   await save.click();
   await button("载入最新版本并保留输入").waitFor();
-  await save.click();
-  await toast("请先载入最新版本，核对原文后再保存。");
+  assert.ok(await save.isDisabled());
   assert.equal(writes.length, 2);
   assert.equal(await page.locator(".inline-source-editor").inputValue(), draft);
   await button("载入最新版本并保留输入").click();

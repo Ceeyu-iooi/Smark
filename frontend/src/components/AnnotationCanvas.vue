@@ -4,8 +4,15 @@ import { entityNames, taskNames, labelNames } from "../api.js";
 import AnnotationTip from "./AnnotationTip.vue";
 import { hitCharacter } from "../selectionRange.js";
 import { buildSegments } from "../annotationPresentation.js";
+function endingEntity(segment) {
+  return segment.matches.find(item => item.task === 'ner' && item.spans.some(span => span.end === segment.end));
+}
+function entityClass(segment) {
+  const entity = endingEntity(segment) || segment.matches.find(item => item.task === 'ner');
+  return entity ? 'tag-'+entity.label : '';
+}
 function entityTag(segment) {
-  const entity = segment.matches.find(item => item.task === 'ner' && item.spans.some(span => span.end === segment.end));
+  const entity = endingEntity(segment);
   return entity ? entityNames[entity.label] || entity.label : undefined;
 }
 const props = defineProps({
@@ -129,7 +136,7 @@ onUnmounted(() => {
       :data-start="segment.start"
       :data-entity="entityTag(segment)"
       :class="[
-        segment.classes, entityTag(segment) ? 'tag-'+segment.matches.find(i=>i.task==='ner').label : '',
+        segment.classes, entityClass(segment),
         {
           'semantic-break': segment.breakBefore,
           'studio-picked': picked && segment.start >= picked.start && segment.end <= picked.end,

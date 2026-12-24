@@ -19,6 +19,13 @@ const emit = defineEmits(["focus", "activate", "report"]);
 const opened = ref(
   props.tasks?.includes(props.activeTask) ? props.activeTask : null,
 );
+const posGroups = {
+  实词: ["ADJ","NOUN","PROPN","VERB","NUM","PRON","ADV"],
+  虚词: ["ADP","DET","AUX","CCONJ","SCONJ","PART","INTJ"],
+};
+function selectGroup(card,codes) {
+  hidden.value = clusters(card).filter(group=>!codes.includes(group.code)).map(group=>group.key);
+}
 function toggleTag(key){
   hidden.value=hidden.value.includes(key)?hidden.value.filter(value=>value!==key):[...hidden.value,key];
 }
@@ -68,7 +75,7 @@ function clusters(card) {
     entries: [...group.entries.values()].sort((a,b) => b.count - a.count),
   }));
 }
-const titles = { left: "词项与证据", right: "标注索引" };
+const titles = { left: "词项与证据", right: "选择标注图层" };
 function label(item) {
   return entityNames[item.label] || labelNames[item.label] || item.label || "";
 }
@@ -97,7 +104,7 @@ function caption(task,item,index) {
     <header>
       <span class="rail-dot"></span>
       <h2>{{ titles[side] }}</h2>
-      <small>{{ source }}</small>
+
     </header>
     <article
       v-for="card in cards"
@@ -151,8 +158,8 @@ function caption(task,item,index) {
                   ? "已检查，未检出疑似错误。" : "本层暂无标注条目" }}
               </p>
               <div v-else-if="groupedTasks.includes(card.task)" class="extraction-groups">
-                <div class="tag-actions"><button @click="hidden=[]">全选</button><button @click="hidden=clusters(card).map(g=>g.key)">全不选</button></div>
-                <section v-for="(group, i) in clusters(card)" :key="group.key" class="tag-group"
+                <div class="tag-actions"><template v-if="card.task==='pos'"><button v-for="(codes,name) in posGroups" :key="name" @click="selectGroup(card,codes)">{{name}}</button></template><button @click="hidden=[]">全选</button><button @click="hidden=clusters(card).map(g=>g.key)">全不选</button></div>
+                <section v-for="(group, i) in clusters(card)" :key="group.key" class="tag-group" :class="'tag-'+group.code"
                   :style="{ '--hue': (216 + i * 79) % 360 }" :data-label="group.code">
                   <HoverCard toggle :pressed="!hidden.includes(group.key)" @choose="toggleTag(group.key)" :label="group.name + ' · ' + group.count">
                     <template #default="{ close }">
@@ -179,14 +186,7 @@ function caption(task,item,index) {
                 <button v-if="card.items.length > limit" type="button" class="extraction-more"
                   @click="limit+=12">加载更多（剩余 {{ card.items.length - limit }} 条）</button>
               </div>
-              <button
-                v-if="showReport && card.items.length && (groupedTasks.includes(card.task) || ['keywords','errors'].includes(card.task))"
-                class="extraction-more"
-                @click="emit('report', card.task)"
-              >
-                查看{{ taskNames[card.task] }}频次
-                <AppIcon name="arrow" :size="15" />
-              </button></template
+</template
             >
             <p v-else-if="card.warning" class="extraction-error">{{ card.description }}</p>
             <div v-else-if="card.status === 'waiting'" class="extraction-waiting">

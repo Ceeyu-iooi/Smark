@@ -22,6 +22,7 @@ function place() {
   const above = below < 260 && r.top > below;
   el.classList.toggle("above",above);
   el.style.maxHeight = Math.min(480,above ? r.top-20 : below)+"px";
+  el.style.setProperty("--flyout-room", el.style.maxHeight);
   el.style.left = Math.max(8,Math.min(innerWidth-el.offsetWidth-8,props.center ? r.left+(r.width-el.offsetWidth)/2 : r.right-el.offsetWidth))+"px";
   el.style.setProperty("--tip",r.left+r.width/2-parseFloat(el.style.left)+"px");
   el.style.top = (above ? r.top-el.offsetHeight-8 : r.bottom+14)+"px";

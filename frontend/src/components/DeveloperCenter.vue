@@ -4,7 +4,6 @@ import GitTimeline from "./GitTimeline.vue";
 import ModelLogs from "./ModelLogs.vue";
 import ArchitectureExplorer from "./ArchitectureExplorer.vue";
 import { applyMaterial } from "../material.js";
-import ThemeToggle from "./ThemeToggle.vue";
 import logo from "../assets/semanote.svg";
 const DesignStudio = defineAsyncComponent(() => import("./DesignStudio.vue"));
 const Measures = defineAsyncComponent(() => import("../field/Measures.vue"));
@@ -98,7 +97,7 @@ function choose(id) {
 }
 </script>
 <template>
-  <div class="developer-shell">
+  <div class="developer-shell" :class="{diagram:current.id==='erd'}">
     <header class="product-navigation developer-topbar">
       <a href="/" class="product-brand"
         ><img class="product-monogram smark-symbol" width="32" height="32" :src="logo" alt=""
@@ -117,7 +116,7 @@ function choose(id) {
           {{ entry.name }}
         </button>
       </nav>
-      <ThemeToggle /><a href="/" class="developer-return">返回文本工作台 ↗</a>
+      <a href="/" class="developer-return">返回工作台</a>
     </header>
     <Transition name="page" mode="out-in" appear
       ><main :key="current.id" class="developer-main">

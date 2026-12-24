@@ -154,6 +154,15 @@ public final class DocumentQueries {
 
     public static String metricTotalsSql(String scope) { return METRIC_TOTALS + scope + " GROUP BY m.task"; }
     public static String labelTotalsSql(String scope) { return LABEL_TOTALS + scope + " GROUP BY l.task,l.label"; }
+    /** Current saved revisions, newest first. Limit documents before joining the label counters. */
+    public static String recentEntitySql(String scope) {
+        return "SELECT r.id, l.label, l.itemCount FROM (SELECT d.id, d.currentSnapshotId, s.createdAt"
+                + " FROM textDocument d JOIN annotationSnapshot s ON s.id=d.currentSnapshotId AND s.revisionId=d.currentRevisionId"
+                + " WHERE d.archived=FALSE AND " + scope + " ORDER BY s.createdAt DESC,d.id LIMIT 48) r"
+                + " LEFT JOIN snapshotLabelCount l ON l.snapshotId=r.currentSnapshotId AND l.documentId=r.id AND l.task='ner'"
+                + " ORDER BY r.createdAt DESC,r.id,l.label";
+    }
+
     public static String keywordTotalsSql(String scope) { return KEYWORD_TOTALS + scope + " GROUP BY k.itemText"; }
 
     /** The document count shown by statistics: visible, non-archived documents. */

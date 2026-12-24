@@ -23,8 +23,8 @@ try {
     if (url.pathname === '/api/v1/auth/me') return route.fulfill(session
       ? {json:{seenEditions,id:'demo',username:'demo',role:'member',authEnabled:true}}
       : {status:401,json:{error:{message:'请登录'}}});
-    if (url.pathname === '/api/v1/auth/notices/0.1.3.1-2' && route.request().method() === 'POST') {
-      seenEditions = ['0.1.3.1-2'];
+    if (url.pathname === '/api/v1/auth/notices/0.1.3.1-5' && route.request().method() === 'POST') {
+      seenEditions = ['0.1.3.1-5'];
       return route.fulfill({json:{}});
     }
     if (url.pathname.startsWith('/api/v1/')) return route.fulfill({json:api[url.pathname.slice(7)] ?? {}});
@@ -49,11 +49,14 @@ try {
   await page.locator('.glass-tabs').waitFor();
   assert.equal(await material(),null);
   const classic = await css('.glass-tabs','borderRadius');
-  await page.getByRole('dialog',{name:'更新公告'}).waitFor();
-  await page.getByRole('button',{name:/0.1.3.1-0/}).click();
-  await page.getByRole('button',{name:'选择外观'}).click();
+  await page.getByRole('dialog',{name:'更新日志'}).waitFor();
+  await page.getByRole('button',{name:'0.1.3.1',exact:true}).click();
+  await page.locator('.bulletin a[href$="/releases/tag/0.1.3.1"]').waitFor();
+  await page.getByRole('button',{name:'Preview'}).click();
+  await page.getByRole('button',{name:'选个主题'}).click();
   await pick('新粗野主义');
   assert.equal(await material(),'neo');
+  await page.locator('.orb-anchor .bean canvas').first().waitFor({state:'attached'});
   const neo = page.getByRole('radio',{name:'新粗野主义'});
   assert.equal(await neo.isChecked(),true);
   await neo.focus(); await page.keyboard.press('ArrowRight');
@@ -64,7 +67,7 @@ try {
   assert.equal(await material(),'glass');
   await page.locator('.dashboard-grid').waitFor();
   assert.equal(await page.locator('.bulletin').isVisible(),false);
-  assert.deepEqual(seenEditions,['0.1.3.1-2']);
+  assert.deepEqual(seenEditions,['0.1.3.1-5']);
   const peer = await ctx.newPage(); await peer.goto(origin + '/developer');
   await peer.locator('.developer-topbar').waitFor();
   assert.equal(await peer.locator('html').getAttribute('data-material'),'glass');

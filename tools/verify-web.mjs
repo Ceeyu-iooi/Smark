@@ -252,6 +252,25 @@ try {
         (item) => item.itemText === "杭州",
       ).spans[0].start === 4,
   );
+  const stats = (await call("/statistics")).data;
+  const reference = (await call("/statistics/reference")).data;
+  check("recent NER counters match saved snapshots", stats.recentEntities.length === 1 &&
+    stats.recentEntities[0].PERSON === 2 && stats.recentEntities[0].LOCATION === 2 &&
+    reference.recentEntities[0].PERSON === 2 && reference.recentEntities[0].LOCATION === 2);
+  const archived = [];
+  for (const title of ["归档甲","归档乙"]) {
+    const sample = (await call("/documents", { title, text: "新建合成文本" })).data;
+    const moved = await call("/documents/"+sample.id+"/archive", {rowVersion:sample.rowVersion, archived:true});
+    check("archive synthetic document", moved.code===200);
+    archived.push({id:sample.id,rowVersion:moved.data.rowVersion});
+  }
+  const purge = rows => call("/documents/purge-selection",rows);
+  check("reject duplicate selection", (await purge([archived[0],archived[0]])).code===400);
+  check("reject active document", (await purge([{id:document.id,rowVersion:document.rowVersion}])).code===409);
+  check("stale selection rolls back", (await purge([archived[0],{...archived[1],rowVersion:1}])).code===409 &&
+    (await call("/documents/"+archived[0].id)).data.archived);
+  check("purge only confirmed versions", (await purge(archived)).data.count===2 &&
+    (await call("/documents/"+archived[0].id)).code===404 && (await call(path)).code===200);
   const invalid = await call(path + "/snapshots", {
     rowVersion: document.rowVersion,
     revisionId: originalRevision,

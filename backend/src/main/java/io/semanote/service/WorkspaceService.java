@@ -220,7 +220,7 @@ public class WorkspaceService {
     }
 
     /** Versioned, recoverable archive. Any stale or repeated ID rolls back all chunks. */
-    public Map<String, Integer> archiveSelection(JsonNode rows) {
+    private java.util.TreeMap<String, Long> selectionVersions(JsonNode rows) {
         if (!rows.isArray() || rows.isEmpty() || rows.size() > 50000)
             throw new ApiFailure(400, "invalidSelection", "每次请选择 1 至 50000 份文本。");
         var versions = new java.util.TreeMap<String, Long>();
@@ -229,7 +229,11 @@ public class WorkspaceService {
             if (id.length() > 64 || versions.put(id, expectedVersion(row)) != null)
                 throw new ApiFailure(400, "invalidSelection", "文本编号无效或重复。");
         }
-        var entries = new ArrayList<>(versions.entrySet());
+        return versions;
+    }
+
+    public Map<String, Integer> archiveSelection(JsonNode rows) {
+        var entries = new ArrayList<>(selectionVersions(rows).entrySet());
         transaction.executeWithoutResult(status -> {
             var timestamp = now();
             for (int i = 0; i < entries.size(); i += 500) {
@@ -250,21 +254,43 @@ public class WorkspaceService {
 
     /** Purge archived versions only. Preserve review history and active jobs. */
     public Object purge(String id, JsonNode body) {
-        long version = expectedVersion(body);
+        purgeVersions(Map.of(id,expectedVersion(body)));
+        return Map.of("deleted",true);
+    }
+
+    public Map<String, Integer> purgeSelection(JsonNode rows) {
+        var versions = selectionVersions(rows);
+        purgeVersions(versions);
+        return Map.of("count", versions.size());
+    }
+
+    // Batch values come only from the confirmed selection. A later conflict rolls back earlier chunks.
+    private void purgeVersions(Map<String, Long> versions) {
+        var entries = new ArrayList<>(versions.entrySet());
         transaction.executeWithoutResult(status -> {
             var db = repository.jdbc();
-            if (db.queryForList("SELECT id FROM textDocument WHERE id=? AND archived=TRUE AND rowVersion=? FOR UPDATE",id,version).isEmpty()) conflict();
-            if (!db.queryForList("SELECT id FROM annotationAssignment WHERE documentId=? FOR UPDATE",id).isEmpty()
-                    || !db.queryForList("SELECT id FROM annotationJob WHERE documentId=? AND state IN ('queued','running') FOR UPDATE",id).isEmpty())
-                throw new ApiFailure(409,"linkedDocument","文本关联协作记录或未结束的任务，暂不能彻底删除。");
-            db.update("DELETE FROM versionAuthor WHERE versionId IN (SELECT id FROM textRevision WHERE documentId=? UNION ALL SELECT id FROM annotationSnapshot WHERE documentId=?)",id,id);
-            db.update("UPDATE annotationSnapshot SET baseSnapshotId=NULL WHERE documentId=?",id);
-            for (String table : java.util.List.of("snapshotKeywordCount","snapshotLabelCount","snapshotMetrics","annotationSnapshot","annotationJob","textRevision"))
-                db.update("DELETE FROM " + table + " WHERE documentId=?",id);
-            db.update("DELETE FROM textDocument WHERE id=?",id);
+            for (int offset = 0; offset < entries.size(); offset += 300) {
+                var chunk = entries.subList(offset, Math.min(entries.size(), offset + 300));
+                var params = new ArrayList<Object>();
+                chunk.forEach(entry -> { params.add(entry.getKey()); params.add(entry.getValue()); });
+                String pairs = String.join(",", java.util.Collections.nCopies(chunk.size(), "(?,?)"));
+                if (db.queryForList("SELECT id FROM textDocument WHERE archived=TRUE AND (id,rowVersion) IN ("
+                        + pairs + ") ORDER BY id FOR UPDATE", params.toArray()).size() != chunk.size()) conflict();
+                Object[] ids = chunk.stream().map(Map.Entry::getKey).toArray();
+                String in = " IN (" + String.join(",", java.util.Collections.nCopies(ids.length, "?")) + ")";
+                if (!db.queryForList("SELECT id FROM annotationAssignment WHERE documentId" + in + " FOR UPDATE", ids).isEmpty()
+                        || !db.queryForList("SELECT id FROM annotationJob WHERE documentId" + in
+                        + " AND state IN ('queued','running') FOR UPDATE", ids).isEmpty())
+                    throw new ApiFailure(409,"linkedDocument","选中文本关联协作记录或未结束的任务，本次未删除任何文本。");
+                for (String table : List.of("textRevision","annotationSnapshot"))
+                    db.update("DELETE FROM versionAuthor WHERE versionId IN (SELECT id FROM " + table + " WHERE documentId" + in + ")", ids);
+                db.update("UPDATE annotationSnapshot SET baseSnapshotId=NULL WHERE documentId" + in, ids);
+                for (String table : List.of("snapshotKeywordCount","snapshotLabelCount","snapshotMetrics","annotationSnapshot","annotationJob","textRevision"))
+                    db.update("DELETE FROM " + table + " WHERE documentId" + in, ids);
+                if (db.update("DELETE FROM textDocument WHERE archived=TRUE AND id" + in, ids) != ids.length) conflict();
+            }
         });
         invalidateCaches();
-        return Map.of("deleted",true);
     }
 
     public Map<String, Object> archive(String documentId, JsonNode body) {
@@ -530,7 +556,13 @@ public class WorkspaceService {
         }
         long documentCount = countQuery(DocumentQueries.DOCUMENT_COUNT + scope);
         long savedCount = countQuery(DocumentQueries.SAVED_COUNT + scope);
-        return statisticsResult((int) documentCount, (int) savedCount, itemCounts, coverage, entityLabels, posLabels, keywords);
+        var recent = new LinkedHashMap<String, Map<String,Integer>>();
+        for (var row : repository.jdbc().queryForList(DocumentQueries.recentEntitySql(scope))) {
+            var counts = recent.computeIfAbsent(row.get("id").toString(), key -> new LinkedHashMap<>());
+            if (row.get("label") != null)
+                counts.put(row.get("label").toString(), ((Number) row.get("itemCount")).intValue());
+        }
+        return statisticsResult(List.copyOf(recent.values()), (int) documentCount, (int) savedCount, itemCounts, coverage, entityLabels, posLabels, keywords);
     }
 
     private long countQuery(String sql) {
@@ -538,13 +570,13 @@ public class WorkspaceService {
         return value == null ? 0 : value;
     }
 
-    private static Map<String, Object> statisticsResult(int documentCount, int savedCount,
+    private static Map<String, Object> statisticsResult(List<Map<String,Integer>> recent, int documentCount, int savedCount,
             Map<String, Integer> itemCounts, Map<String, Integer> coverage,
             Map<String, Integer> entityLabels, Map<String, Integer> posLabels, Map<String, Integer> keywords) {
         List<Map<String, Object>> topKeywords = keywords.entrySet().stream()
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
-                .limit(20).map(entry -> Map.<String, Object>of("itemText", entry.getKey(), "count", entry.getValue())).toList();
-        return Map.of("documentCount", documentCount, "savedCount", savedCount, "itemCounts", itemCounts,
+                .limit(220).map(entry -> Map.<String, Object>of("itemText", entry.getKey(), "count", entry.getValue())).toList();
+        return Map.of("recentEntities",recent,"documentCount", documentCount, "savedCount", savedCount, "itemCounts", itemCounts,
                 "coverage", coverage, "entityLabels", entityLabels, "posLabels", posLabels, "keywords", topKeywords);
     }
 
@@ -553,25 +585,33 @@ public class WorkspaceService {
      * test. Loads every visible document's current {@code layersJson} and aggregates in Java.
      */
     public Map<String, Object> statisticsFromJson() {
-        List<Map<String, Object>> rows = repository.jdbc().queryForList("SELECT d.id,s.layersJson FROM textDocument d LEFT JOIN annotationSnapshot s ON s.id=d.currentSnapshotId AND s.revisionId=d.currentRevisionId WHERE d.archived=FALSE AND " + scope());
+        List<Map<String, Object>> rows = repository.jdbc().queryForList("SELECT d.id,s.layersJson FROM textDocument d LEFT JOIN annotationSnapshot s ON s.id=d.currentSnapshotId AND s.revisionId=d.currentRevisionId WHERE d.archived=FALSE AND " + scope() + " ORDER BY s.createdAt DESC,d.id");
+        var recent = new ArrayList<Map<String,Integer>>();
         Map<String, Integer> itemCounts = new LinkedHashMap<>(), coverage = new LinkedHashMap<>(), entityLabels = new LinkedHashMap<>(), posLabels = new LinkedHashMap<>(), keywords = new LinkedHashMap<>();
         int savedCount = 0;
         for (String task : TASKS) { itemCounts.put(task, 0); coverage.put(task, 0); }
         for (Map<String, Object> row : rows) {
             JsonNode layers = repository.parse(row.get("layersJson"));
-            if (!layers.isNull()) savedCount++;
+            Map<String,Integer> counts = new LinkedHashMap<>();
+            if (!layers.isNull()) {
+                savedCount++;
+                if (recent.size() < 48) recent.add(counts);
+            }
             for (String task : itemCounts.keySet()) {
                 JsonNode layer = layers.path(task);
                 if (!"success".equals(layer.path("status").asText())) continue;
                 coverage.merge(task, 1, Integer::sum);
                 JsonNode items = layer.path("result").path("items"); itemCounts.merge(task, items.size(), Integer::sum);
                 for (JsonNode item : items) {
-                    if (task.equals("ner")) entityLabels.merge(item.path("label").asText(), 1, Integer::sum);
+                    if (task.equals("ner")) {
+                        counts.merge(item.path("label").asText(), 1, Integer::sum);
+                        entityLabels.merge(item.path("label").asText(), 1, Integer::sum);
+                    }
                     if (task.equals("pos")) posLabels.merge(item.path("label").asText(), 1, Integer::sum);
                     if (task.equals("keywords")) keywords.merge(item.path("itemText").asText(), item.path("spans").size(), Integer::sum);
                 }
             }
         }
-        return statisticsResult(rows.size(), savedCount, itemCounts, coverage, entityLabels, posLabels, keywords);
+        return statisticsResult(recent,rows.size(), savedCount, itemCounts, coverage, entityLabels, posLabels, keywords);
     }
 }

@@ -48,7 +48,19 @@ const entries = computed(() =>
     })),
   ].toSorted((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
 );
-async function choose(entry) {
+const panel = ref(null);
+async function choose(entry, button) {
+  if (!props.externalPreview) {
+    const rect = button.getBoundingClientRect();
+    const el = panel.value;
+    el.showPopover();
+    const below = innerHeight - rect.bottom;
+    const above = rect.top > below;
+    el.style.maxHeight = Math.min(510,Math.max(below,rect.top)-20)+'px';
+    el.style.left = Math.max(8,Math.min(innerWidth-el.offsetWidth-8,rect.left))+'px';
+    el.style.top = above ? 'auto' : rect.bottom + 7+'px';
+    el.style.bottom = above ? innerHeight-rect.top + 7+'px' : 'auto';
+  }
   selected.value = entry;
   snapshot.value = null;
   error.value = "";
@@ -119,7 +131,7 @@ const diff = computed(() => {
         ><button
           class="revision-entry"
           :aria-pressed="selected?.id === entry.id"
-          @click="choose(entry)"
+          @click="choose(entry,$event.currentTarget)"
         >
           <strong><small class="saved-pill">✓ 已保存</small>{{ entry.label }}</strong
           ><span>{{ entry.username || "作者未记录" }}</span
@@ -132,6 +144,8 @@ const diff = computed(() => {
       </li>
     </ol>
     <p v-if="data && !entries.length" class="muted">暂无更改记录</p>
+    <div v-if="!externalPreview" ref="panel" popover="auto" class="history-comparison" @toggle="$event.newState==='closed' && (selected=null)">
+    <button class="float-end text-action" aria-label="关闭对比" @click="panel.hidePopover()">×</button>
     <div v-if="diff" class="revision-diff">
       <h3>{{ selected.label }} · 与上一修订比较</h3>
       <p class="caption muted">
@@ -143,5 +157,9 @@ const diff = computed(() => {
     <div v-if="snapshot" class="revision-diff">
       <VersionDiff :document-id="documentId" :snapshot="snapshot"/>
     </div>
+    </div>
   </section>
 </template>
+<style scoped>
+.history-comparison{position:fixed;inset:auto;margin:0;width:min(680px,95vw);padding:16px;border:1px solid var(--accent-line);border-radius:17px;background:var(--raised);color:var(--text);box-shadow:0 18px 56px #18275229;overflow:auto;overscroll-behavior:contain}
+</style>

@@ -5,6 +5,7 @@ import AppIcon from "./AppIcon.vue";
 
 const props = defineProps({
   busy: Boolean,
+  disabled: Boolean,
   editing: Boolean,
   exportBase: String,
 });
@@ -61,7 +62,7 @@ function keys(event) {
 
 <template>
   <div class="save-split">
-    <button type="button" class="btn btn-primary save-primary" :aria-busy="busy"
+    <button type="button" class="btn btn-primary save-primary" :aria-busy="busy" :disabled="busy || disabled"
       @click="emit('save')">保存</button>
     <button ref="more" type="button" class="save-more" aria-label="更多操作"
       popovertarget="save-options" aria-haspopup="menu" :aria-expanded="expanded"

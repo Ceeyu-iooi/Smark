@@ -112,3 +112,9 @@ GET /model-logs 支持 dataset（导入批次、manual 或 unknown）及 UTC ISO
 - 认证模式下 POST `/api/v1/auth/register` 接收 username、password、confirmation。账号为 3–64 位英文、数字或 ._-，密码为 12–256 个字符。注册复用登录限流和 Cookie，角色固定为 member。
 - 文本列表和全选共用筛选。annotated=true 包含当前快照或当前修订成功、部分成功的任务。pending=true 取其补集。
 - POST `/api/v1/documents/{id}/purge` 携带 rowVersion。仅彻底删除已归档且无协作记录、无进行中任务的文本。事务清除修订、任务、版本作者、快照和统计。外部备份、独立缓存和导入源文件不受影响。
+
+## 批量清理与统计
+
+POST /documents/purge-selection 接收 1 至 50,000 项由 id、rowVersion 组成的数组。只接受已归档、无协作记录且无进行中任务的文本。重复编号返回 400，版本或状态冲突返回 409。分组检查与删除共用一个事务，成功返回 count。客户端从确认时固定选择，完成后重读。
+
+GET /statistics 的 recentEntities 按保存时间倒序返回最近最多 48 个当前快照的实体类别计数。不返回文档编号或原文，空对象表示没有实体计数。keywords 按全库出现次数降序返回最多 220 项。

@@ -1,4 +1,5 @@
 <script setup>
+import Wordmark from "./Wordmark.vue";
 // Vue port of Papilot src/web/main.tsx sidebar and task rows (MIT).
 import { computed, onMounted, onUnmounted, ref, watch, nextTick } from "vue";
 import { vAttachedMenu } from "../attachedMenu.js";
@@ -182,7 +183,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
   >
     <header class="sidebar-header">
       <button class="project-switcher" aria-label="Smark 首页" @click="navigate('dashboard')">
-        <img class="smark-symbol" :src="logo" alt="" width="32" height="32"/><span class="project-switcher-name"><svg width="89" height="26" viewBox="0 0 108 30" role="img" aria-label="Smark"><path fill="none" stroke="currentColor" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" d="M18 7C14 1 3 3 3 9s16 4 16 11-12 8-17 3M26 25V11m0 5a6 6 0 0 1 12 0v9-9a6 6 0 0 1 12 0v9M72 11v14m0-7a7.5 7.5 0 1 0 0 .1M79 25V11m0 6q2-7 8-6M92 4v21m12-14-12 9m5-4 8 9"/></svg></span></button
+        <img class="smark-symbol" :src="logo" alt="" width="32" height="32"/><span class="project-switcher-name"><Wordmark/></span></button
       ><button
         class="icon-button collapse-control"
         :aria-label="collapsed ? '固定侧栏' : '收起侧栏'" :aria-expanded="!collapsed"
@@ -260,7 +261,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
       </button>
       <div v-attached-menu:top popover="auto" id="member-actions" ref="memberMenu">
         <button @click="$refs.memberMenu.hidePopover();settings()"><AppIcon name="settings"/>设置</button>
-        <button @click="$refs.memberMenu.hidePopover();expanded=false;emit('updates')"><AppIcon name="bell"/>更新公告</button>
+        <button @click="$refs.memberMenu.hidePopover();expanded=false;emit('updates')"><AppIcon name="bell"/>更新日志</button>
         <a href="/developer"><AppIcon name="code"/>开发者中心</a>
         <button class="sign-out" @click="$refs.memberMenu.hidePopover();emit('exit')"><AppIcon name="logout"/>{{sessionUser?.authEnabled?'退出登录':'退出工作区'}}</button>
       </div>

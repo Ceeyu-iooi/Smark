@@ -25,7 +25,7 @@ watch(()=>[props.submission?.start,props.progress?.name],async ([start,file],[la
 <template>
   <div class="orb-anchor" :class="{working:importing||active.length||submission}">
     <HoverCard ref="card" center :label="'任务进度，'+active.length+' 项自动标注'">
-      <template #trigger><OrbFace/></template>
+      <template #trigger><OrbFace :state="importing||active.length||submission?'busy':jobs[0]?.state"/></template>
       <template #default="{close}">
         <div class="activity-list">
           <div class="switcher" v-slide><button v-for="mode in [false,true]" :aria-pressed="finished===mode" @click="finished=mode">{{mode?'已结束':'进行中'}}</button></div>

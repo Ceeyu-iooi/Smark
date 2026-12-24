@@ -21,13 +21,15 @@ function paint(){
     textStyle:{color,fontFamily:css.fontFamily},legend:{bottom:0,textStyle:{color}},
     tooltip:{trigger:'axis',confine:true,renderMode:'richText'},
     grid:{top:24,left:52,right:24,bottom:60},
-    xAxis:{...axis,...xAxis},yAxis:{...axis,...yAxis},...rest
+    xAxis:{...axis,...xAxis},yAxis:Array.isArray(yAxis)?yAxis.map(item=>({...axis,...item})):{...axis,...yAxis},...rest
   },true)
 }
 watch(()=>props.option,paint)
 onMounted(()=>{
   chart=init(target.value,null,{renderer:'svg'})
-  resize=new ResizeObserver(()=>chart?.resize())
+  resize=new ResizeObserver(()=>{
+    if(chart && (chart.getWidth()!==target.value.clientWidth || chart.getHeight()!==target.value.clientHeight)) chart.resize()
+  })
   resize.observe(target.value)
   theme=new MutationObserver(paint)
   theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-material']})

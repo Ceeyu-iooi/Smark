@@ -146,9 +146,14 @@ body .history-flyout .extraction-chip{gap:24px}
 .heat-pair .hour-map{height:calc(var(--plot-height) + 30px);grid-template-rows:repeat(7,1fr) 20px;margin:0 0 12px}
 .heat-pair .hour-map i{height:100%}
 
-.workspace-app .tag-group>.utility-button[aria-pressed=false]{opacity:.55;text-decoration:line-through;background:var(--bg-muted)}
-.tag-actions{display:flex;justify-content:flex-end;gap:12px;margin-bottom:8px;width:100%}
-.tag-actions button{background:none;border:0;color:var(--accent);font-size:13px}
+
+.tag-actions{display:flex;justify-content:flex-end;gap:5px;flex-wrap:wrap;width:100%}
+.tag-actions button{background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:5px 8px;color:var(--text);font-size:12px}
+.tag-actions button:hover{border-color:var(--accent);color:var(--accent)}
+.workspace-app .extraction-groups .tag-group>button.utility-button[aria-pressed=false]{background:white;color:#596372;box-shadow:inset 0 0 0 1px #ced5e0}
+.annotation-canvas > span.mark-ner[class*="tag-"]{color:var(--tag);background-color:var(--wash);border-radius:4px}
+.workspace-app .tag-group .touch-details{min-width:20px;padding:0}
+
 .workspace-app .editor-surface.card,.workspace-app .results-panel,.workspace-app .extraction-rail{border:1px solid color-mix(in srgb,var(--accent) 19%,var(--line));box-shadow:0 4px 16px #23376608;transition:box-shadow .2s,border-color .2s}
 .workspace-app :is(.editor-surface.card,.results-panel,.extraction-rail):is(:hover,:focus-within){border-color:color-mix(in srgb,var(--accent) 42%,var(--line));box-shadow:0 6px 26px #335bcd14}
 .workspace-app .workspace-navigation .glass-tabs{justify-content:flex-start;transition:none}
@@ -162,3 +167,34 @@ body .history-flyout .extraction-chip{gap:24px}
 .workspace-app .editor-toolbar{flex-wrap:wrap}
 
 :root:not([data-theme=dark]) .result-split .table-responsive,:root:not([data-theme=dark]) .result-split .results-table :is(th,td){background-color:#fff;--bs-table-bg:#fff}
+
+body .save-split:has(.save-primary:disabled) :is(.save-primary,.save-more){background:var(--bg-muted);color:var(--muted);box-shadow:none;opacity:1}
+.workspace-app .document-page .inline-source-editor{display:block;width:100%;resize:none;max-height:none;min-height:12em;background:transparent;border:0;box-shadow:none;padding:0;overflow:hidden;field-sizing:content}
+.workspace-app button[aria-label="查看标注失败"]{color:#dc2443;background:#fff2f5;border:1px solid #ffccd6}
+.failure-panel{width:min(330px,78vw);overflow:auto;overscroll-behavior:contain;max-height:calc(var(--flyout-room, 48vh) - 30px);display:grid;gap:14px;padding:8px}
+.failure-row{display:grid;grid-template-columns:20px 1fr;gap:5px 8px}
+.failure-row b{color:white;background:#df2245;text-align:center;border-radius:50%;line-height:20px;height:20px}
+.failure-row span{grid-column:2;color:var(--text-2);font-size:13px}
+
+body .developer-shell.diagram{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);padding:0;gap:0}
+body .developer-shell.diagram .developer-main{height:100%;width:100%;max-width:none;min-height:0;margin:0;padding:0}
+:root body .developer-shell .developer-topbar.product-navigation a.developer-return{background:#151619;color:white;border-color:#151619;white-space:nowrap;padding-inline:18px}
+:root body .developer-shell .developer-topbar.product-navigation a.developer-return:hover{background:#323749;transform:translateY(-1px)}
+body .workspace-app .sidebar :is(.sidebar-header,.sidebar-footer){border-block:0;box-shadow:none}
+.workspace-app .sidebar .task-list{mask-image:linear-gradient(transparent,#000 12px,#000 calc(100% - 17px),transparent);padding-block:14px 18px}
+body label.dataset-picker{display:flex;gap:10px;align-items:center;white-space:nowrap;min-width:0}
+body label.dataset-picker .form-select{width:clamp(150px,26vw,320px);min-width:0;white-space:nowrap;text-overflow:ellipsis;padding-right:32px}
+
+.workspace-app .immersive-workspace .editor-toolbar>.tool-group:first-child{width:auto;justify-content:flex-start}
+.workspace-app .immersive-workspace .editor-toolbar>.tool-group:nth-child(2){width:auto;flex-wrap:wrap}
+.workspace-app .editor-toolbar .save-split .save-primary:disabled{background:#e9edf2;color:#687282;opacity:1}
+.workspace-app .extraction-groups .tag-group>button.utility-button{border-radius:999px;min-height:34px}
+.workspace-app .tag-group .touch-details{border-radius:8px}
+.workspace-app .tag-group .touch-details:hover{background:var(--bg-muted)}
+@media(pointer:fine){.workspace-app .tag-group .touch-details{display:none}}
+
+@supports(appearance:base-select){
+ .dataset-picker select::picker(select){min-width:min(360px,90vw);max-width:min(460px,94vw)}
+ .dataset-picker select option{font-variant-numeric:tabular-nums;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+}
+@media(max-width:480px){.dataset-picker select option{font-size:12px;white-space:normal;overflow-wrap:anywhere}}
