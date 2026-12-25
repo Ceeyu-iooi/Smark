@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import {exactLocalSentimentReview} from "./localSentimentReview.js";
 import { exactAssertionReview, compareAssertionReview, assertionReviewLimit,
   assertionReviewSource } from "./modelAssertionReview.js";
 
@@ -505,6 +506,7 @@ export function validateResponse(request, response) {
     }
   }
   // Draft-only rows are outside layers so automatic snapshots cannot publish them.
+  if(response.localSentimentReview!==undefined)requireValue(exactLocalSentimentReview(request,response),"invalidReview");
   if (response.entityReview !== undefined) {
     const { rows, rejected, retainedFromPreviousAttempt } = response.entityReview ?? {};
     requireValue(effectiveTasks.includes("ner") && response.layers.ner.status === "failed" &&

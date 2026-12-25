@@ -66,7 +66,7 @@ import {
   chooseCandidate,
   draftEntityReview, independentLocalNerReview,
   draftFailedBlockEntities,
-  draftModelAssertions,
+  draftModelAssertions, draftLocalSentimentReview,
   reviewLocation,
   executionSummary,
   hybridFallbackSummary,
@@ -949,6 +949,18 @@ const modelAssertionDrafts = computed(() => draftModelAssertions(current.value, 
   historical: isHistorical.value,
   canAnnotate: canAnnotate.value,
 }));
+const localSentimentReview=computed(()=>draftLocalSentimentReview(current.value,candidate.value,{
+  historical:isHistorical.value,canAnnotate:canAnnotate.value,
+}));
+function locateSentimentReview(row) {
+  if(!localSentimentReview.value?.rows.includes(row)||editing.value||saving.value||processing.value||sourceEditing.value)return;
+  const range=reviewLocation(displayText.value,row);
+  if(!range)return;
+  inspectLayer("sentiment");
+  searchRange.value=range;
+  revealAnnotation("sentiment",null,range.start);
+  notice.value="已定位原句；仅供人工核对，未添加或保存标注。";
+}
 async function locateBlockEntity(row) {
   if (!localBlockEntities.value.includes(row) || editing.value || saving.value || processing.value) return;
   const range=reviewLocation(displayText.value,row), job=candidate.value?.id;
@@ -1950,7 +1962,7 @@ function discardChanges() {
                           <b>×</b><strong>{{ taskNames[task] }}</strong><span>{{ reason }}</span>
                         </div>
                         <p v-if="!failedLayers.length">任务中断或未返回有效结果</p>
-                        <details v-if="entityReview || independentLocalReview || localBlockEntities.length || modelAssertionDrafts.length">
+                        <details v-if="entityReview || independentLocalReview || localBlockEntities.length || modelAssertionDrafts.length || localSentimentReview">
                           <summary>核对候选</summary>
                           <p v-if="entityReview" class="caption mt-2 mb-0">
                             <span v-if="entityReview.retainedFromPreviousAttempt">
@@ -1976,6 +1988,15 @@ function discardChanges() {
                             <div v-for="row in localBlockEntities" :key="[row.start,row.end,row.label].join(':')">
                               <span>{{ row.itemText }} · {{ entityNames[row.label] || row.label }} · 第 {{ row.occurrence + 1 }} 处</span>
                               <button type="button" class="text-action" @click="locateBlockEntity(row)">定位原文</button>
+                            </div>
+                          </details>
+                          <details v-if="localSentimentReview" class="layer-failures">
+                            <summary>情感逐句核对（{{ localSentimentReview.suggested }} 条建议 · {{ localSentimentReview.unresolved }} 条待补标）</summary>
+                            <p class="caption">情感层仍未通过。以下仅供人工核对，待补标句不等同于中性；没有自动添加或保存任何结果。</p>
+                            <div v-for="row in localSentimentReview.rows" :key="'sentiment:'+row.start">
+                              <strong>{{ row.label===null?'待补标':(labelNames[row.label] || row.label)+'建议' }}</strong>
+                              <p class="caption">{{ row.itemText }}</p>
+                              <button type="button" class="text-action" @click="close();locateSentimentReview(row)">定位原文</button>
                             </div>
                           </details>
                           <details v-if="modelAssertionDrafts.length" class="layer-failures">

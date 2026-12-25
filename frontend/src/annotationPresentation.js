@@ -251,6 +251,39 @@ export function draftModelAssertions(doc,job,{historical,canAnnotate}) {
   });
 }
 
+/** Read-only local sentiment advice. Reconstruct every sentence boundary
+ * using the same source split convention, including duplicate occurrences. */
+export function draftLocalSentimentReview(doc,job,{historical,canAnnotate}){
+  if(!doc||!job||historical||doc.archived||!canAnnotate||job.documentId!==doc.id||
+      job.revisionId!==doc.currentRevisionId||job.response?.revisionId!==doc.currentRevisionId||
+      job.request?.mode!=="local"||job.response.execution?.mode!=="local"||
+      job.response.execution.networkCalls!==0||job.response.requestId!==job.request.requestId||
+      job.request.text!==doc.revision?.textBody||!["failed","partialFailure"].includes(job.state))return null;
+  const layer=job.response.layers?.sentiment,r=job.response.localSentimentReview;
+  if(layer?.status!=="failed"||layer.result!==null||layer.error?.code!=="localNoEvidence"||
+      !r||Object.keys(r).length!==4||r.source!=="local-sentence-review"||
+      r.revisionId!==doc.currentRevisionId||r.textHash!==job.response.textHash||
+      typeof r.textHash!=="string"||r.textHash!==doc.revision.textHash||
+      !Array.isArray(r.rows)||!r.rows.length||r.rows.length>20)return null;
+  const text=doc.revision.textBody,spans=[];let from=0;
+  const append=end=>{
+    const piece=text.slice(from,end),itemText=piece.trim();
+    if(itemText){
+      const offset=from+piece.length-piece.trimStart().length;
+      const start=Array.from(text.slice(0,offset)).length;
+      spans.push({itemText,start,end:start+Array.from(itemText).length,occurrence:sourcePositions(text,itemText).indexOf(start)});
+    }from=end;
+  };
+  for(const boundary of text.matchAll(/[。！？!?\r\n]+[”’」』]*/gu))append(boundary.index+boundary[0].length);
+  append(text.length);
+  if(Array.from(text).length!==job.response.textLength||spans.length!==r.rows.length||
+      !r.rows.every((row,i)=>row&&Object.keys(row).length===5&&
+        [null,"POSITIVE","NEGATIVE","NEUTRAL"].includes(row.label)&&
+        Object.entries(spans[i]).every(([key,value])=>row[key]===value)))return null;
+  const suggested=r.rows.filter(row=>row.label!==null).length;
+  return suggested?{rows:r.rows,suggested,unresolved:r.rows.length-suggested}:null;
+}
+
 export function reviewLocation(text,row) {
   if (!row || typeof row.itemText !== "string" || !Number.isSafeInteger(row.occurrence)) return null;
   const at=sourcePositions(text,row.itemText)[row.occurrence];
