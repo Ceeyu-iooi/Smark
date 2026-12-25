@@ -8,6 +8,8 @@ import { enrichKeywordHints } from "./keywordHints.js";
 import { enrichUieHints } from "./uieHints.js";
 import { enrichLocalStructure } from "./localStructure.js";
 import { enrichLocalOpinion } from "./localOpinion.js";
+import {localAnalysis} from "./uieHints.js";
+import {makeLocalSentimentReview} from "./localSentimentReview.js";
 import { enrichSpelling } from "./localSpelling.js";
 
 try {
@@ -48,9 +50,19 @@ try {
       );
     }
     let enrichedNlp = mode === "model" ? null : await enrichUieHints(envelope.request, envelope.localNlp, {previousResponse:envelope.previousResponse});
+    // Optional local inference has one bounded budget per receipt. A failed
+    // sentence cannot erase independent review evidence or other layer results.
+    const opinionCache=new Map();
+    let opinionStarted;
+    const analyzeOpinion=async(text,kind)=>{
+      if(opinionCache.has(text))return opinionCache.get(text);
+      opinionStarted??=performance.now();
+      if(kind!=="opinion"||opinionCache.size>=6||performance.now()-opinionStarted>1950)return null;
+      const value=await localAnalysis(text,kind);opinionCache.set(text,value);return value;
+    };
     if (mode === "local") {
       enrichedNlp = await enrichLocalStructure(envelope.request, enrichedNlp, envelope.previousResponse);
-      enrichedNlp = await enrichLocalOpinion(envelope.request, enrichedNlp, envelope.previousResponse);
+      enrichedNlp = await enrichLocalOpinion(envelope.request, enrichedNlp, envelope.previousResponse, analyzeOpinion);
       enrichedNlp = await enrichSpelling(envelope.request, enrichedNlp, envelope.previousResponse);
     }
     result = await annotate(envelope.request, config, {
@@ -67,6 +79,16 @@ try {
           process.stdout.write(JSON.stringify(event) + "\n");
       },
     });
+    if(mode==="local"){
+      try {
+        const review=await makeLocalSentimentReview(envelope.request,result,enrichedNlp,{analyze:analyzeOpinion});
+        if(review){
+          const candidate={...result,localSentimentReview:review};
+          validateResponse(envelope.request,candidate);
+          result=candidate;
+        }
+      }catch{/* review is optional; existing results stay untouched */}
+    }
   }
   process.stdout.write(JSON.stringify(result) + "\n");
 } catch (error) {

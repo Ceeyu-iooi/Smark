@@ -44,7 +44,7 @@ const analyzers = new Map([
 
 export const hasLocalSixLayer = task => analyzers.has(task);
 const insufficient = new Set(["localEvidenceInsufficient", "localIntentUncertain", "localSentimentUncertain",
-  "localSemanticUncertain", "localErrorsUncertain", "incompleteLayer"]);
+  "localSemanticUncertain", "localErrorsUncertain", "localSentimentScopeUncertain", "incompleteLayer"]);
 
 // Both local and hybrid recovery run the same full-document checks. An
 // abstention is never a valid replacement for a failed provider layer.

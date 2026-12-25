@@ -1,6 +1,7 @@
 import { speechEvidence } from "./speechEvidence.js";
 import { contactReport, documentarySentences, isCaseRecord, recordAct } from "./localRecord.js";
 import { convertItems, requireValue, validateCoverage } from "./contract.js";
+import {localQuantityFacts} from "./localFactProof.js";
 import { sourceSentences } from "./grounding.js";
 
 // Sentence-level evidence, not model probabilities. Missing or contradictory
@@ -130,6 +131,47 @@ export function sentenceLabel(sentence) {
   return votes.has("NEUTRAL") ? "NEUTRAL" : null;
 }
 
+// Universal aspect enumeration is not lexical negation. Only rescue a
+// complete, directly asserted evaluative predicate, never a reported clause,
+// mixed opinion, hypothetical, or a fragment of a longer statement.
+const aspectNoun = "(?:环境|味道|口味|服务|价格|质量|灯光|布置|音质|画质|做工|界面|操作|速度|稳定性|老师|助教|教学|包装|配送|口感|体验|效率|卫生|装修|性能|续航|客服)";
+const universalAspect = new RegExp(
+  "^(?:(?:这|那|本)(?:家(?:店|餐厅|酒店|公司|机构)|款(?:耳机|手机|产品|软件|电脑|设备)|套(?:软件|系统|方案|课程)|个(?:项目|活动|产品)|部(?:电影|手机|作品)|次(?:体验|活动|服务)))?(?:不论|不管|无论)是" +
+  aspectNoun + "(?:还是" + aspectNoun + "){1,3}都(.+)$", "u");
+const exactUniversalPredicate = /^(?:令人(?:惊喜|满意|失望|愉快|难过)|(?:让|令)(?:我|我们|人)(?:很|非常)?(?:开心|满意|失望)|(?:很|非常|十分|相当|特别)(?:方便|耐心|专业|周到|舒适|糟糕|出色|满意|失望|好|差)|不满意|没(?:有)?让我失望)$/u;
+
+// Narrow source-grounded nominal facts. These are complete grammatical
+// propositions, not an inference from a low confidence polarity score.
+const nominalFact = /^(?:[\p{Script=Han}]{1,12}(?:菜|语|技术|算法|协议|定理|方程|节|现象|物种|方法)(?:[（(][\p{Script=Han}]{1,12}[）)])?(?:也称|又称|亦称|简称)[\p{Script=Han}]{1,12}(?:菜|语|技术|算法|协议|定理|方程|节|现象|物种|方法)|(?:该|本|这套|这个)?(?:会议|项目|系统|团队|委员会|课题组|装置|设备|课程|实验|方案|机器|平台)由[一二两三四五六七八九十百千\d]+(?:个|项|类|种|部分|台|组|门|套)(?:工作组|小组|部门|模块|部件|环节|单元|课程|任务|设备|组件|成员|实验|项目|阶段|步骤|功能|部分)(?:构成|组成)|(?:这家店|本店|门店|分店|学校|食堂|酒店|餐厅|图书馆|教学楼|实验室|办公楼|售票处|车站|服务中心)(?:刚开业没多久[，,])?在[\p{Script=Han}\d]{1,16}(?:路|街|巷|大道|校区|园区|广场|楼下|楼上|门口|附近))$/u;
+const nominalRisk = /垃圾|废物|劣质|无能|难找|偏僻|脏|破旧|恶劣|不堪|糟|最好|最差|可恶|漂亮|高级|简陋|昂贵|便宜|坑|很|太|挺|严重|所谓|号称|据说|(?:好|差)评|完美/u;
+function nominalNeutral(text) {
+  if (!/^[^！？?!“”‘’「」『』《》"…~～]+[。]?$/u.test(text)) return false;
+  const view=text.replace(/。$/u,"").trim();
+  return nominalFact.test(view) && !nominalRisk.test(view) &&
+    !positive.some(re=>re.test(view)) && !negative.some(re=>re.test(view)) &&
+    !evaluative.test(view);
+}
+
+// An attributed evaluation is not automatically the narrator's opinion.
+// Anchor the speaker or explicit metadata at a clause boundary: do not
+// reject a first-person opinion merely because it talks about advertising.
+const attributedClaim = /^(?:(?:今天|昨天|刚才|随后)[，,]?)?(?:[\p{Script=Han}]{0,14}(?:餐厅|店铺|酒店|店家|公司|品牌方|商家|厂商|供应商|机构|官方|媒体|广播|广告牌|广告单|宣传单|宣传册|海报|公告|报告|手册|产品介绍|报道|网站)|工作人员|负责人)(?:曾|刚|对外|明确|公开|反复)?(?:宣称|声称|宣传称|写道|写着|标称|称(?=[：:,，]))/u;
+const attributedMetadata = /[,，]\s*(?:这(?:只是|仅是|就是|是)|这(?:句话|段话)(?:只是|仅是|是)|以上(?:只是|是)|上述内容(?:只是|是)|前半句(?:只是|是))(?:一(?:句|条|段))?(?:广告词|宣传语|宣传口号|广告口号|广告文案|商家的原话|对方的原话)[。！!]?$/u;
+export function localAttributedOpinion(text) {
+  return attributedMetadata.test(text)||attributedClaim.test(text)||/(?:满意|惊喜|失望|喜欢|讨厌)的(?:宣传语|广告词|口号)[。！!]?$/u.test(text);
+}
+export function localDirectSentimentLabel(text){
+  const prior=sentenceLabel(text);
+  if(localAttributedOpinion(text))return null;
+  if(prior)return prior;
+  if(mentionsOpinion(text)||/[？?]/u.test(text))return null;
+  if(nominalNeutral(text))return "NEUTRAL";
+  const view=text.replace(/[。！!]+$/u,"").trim();
+  if(/^(?:赞{2,5}|棒{2,5})$/u.test(view))return "POSITIVE";
+  const predicate=universalAspect.exec(view)?.[1];
+  return predicate&&exactUniversalPredicate.test(predicate)?sentenceLabel(predicate):null;
+}
+
 export function objectiveCaseNarrative(text) {
   return /原告|被告/u.test(text) && /催讨|催要|催收|要求还款|避而不见|向.{1,12}借款/u.test(text) &&
     !/[“”"？！?!]|可恶|不满|厌恶|痛恨|不公|情绪|情感|愤|生气|伤心|可惜|恶劣|失望|气愤|恼火|痛苦|荒唐|无奈|高兴|感谢|赞同|担心|焦虑|喜欢|无耻|难过|害怕/u.test(text) &&
@@ -150,9 +192,15 @@ export function localSentimentItems(text, evidence) {
   const record = isCaseRecord(text);
   const sentences = sourceSentences(text);
   const documents = documentarySentences(text, sentences);
+  const quantityFacts=evidence?.localOnly&&!record?localQuantityFacts(text,evidence):new Map();
   const raw = sentences.map(sentence => {
     const { itemText, occurrence } = sentence;
-    let label = sentenceLabel(itemText);
+    let label = evidence?.localOnly && !record ? localDirectSentimentLabel(itemText) : sentenceLabel(itemText);
+    const quantity=quantityFacts.get(itemText);
+    if(quantity==="REVIEW"&&(!label||label==="NEUTRAL"))
+      requireValue(false,"localSentimentScopeUncertain","数量修饰语含有评价或范围不确定，请复核。");
+    if((!label||label==="NEUTRAL") && quantity && quantity!=="REVIEW" && !localAttributedOpinion(itemText) && !mentionsOpinion(itemText))
+      label=quantity;
     // Information seeking and basic service requests do not imply
     // dissatisfaction. Require both speech form and a neutral object.
     if (!label && evidence?.localOnly && !record &&
@@ -164,7 +212,7 @@ export function localSentimentItems(text, evidence) {
       if (opinion==="POSITIVE" || opinion==="NEGATIVE") label=opinion;
     }
     if (evidence?.localOnly && !record && (label==="POSITIVE" || label==="NEGATIVE"))
-      requireValue(!mentionsOpinion(itemText), "localSentimentUncertain", "转述或评价用语缺乏直接态度，请核对。");
+      requireValue(!mentionsOpinion(itemText) && !localAttributedOpinion(itemText), "localSentimentUncertain", "转述或评价用语缺乏直接态度，请核对。");
     const report = record && (documents.has(sentence) || recordAct(itemText) ||
       evidence?.localOnly && contactReport(itemText));
     // In a financial record these refer to elapsed time, knowledge or a

@@ -1,7 +1,8 @@
-import {mentionsOpinion,sentenceLabel} from "./localSentiment.js";
+import {mentionsOpinion,sentenceLabel,localDirectSentimentLabel,localAttributedOpinion} from "./localSentiment.js";
 import {personalOpinion} from "./localExperience.js";
 import {sourceSentences} from "./grounding.js";
 import {isCaseRecord} from "./localRecord.js";
+import {localQuantityFacts} from "./localFactProof.js";
 import {localAnalysis} from "./uieHints.js";
 
 // Binary UIE is unsafe on neutral descriptions. Only a single, explicitly
@@ -37,9 +38,9 @@ function experienceGate(text) {
 
 export function opinionGate(text) {
   if (typeof text!=="string" || !text.trim() || !text.isWellFormed() || Array.from(text).length>80 ||
-      isCaseRecord(text) || blocker.test(text) || narrative.test(text) || mentionsOpinion(text) ||
+      isCaseRecord(text) || blocker.test(text) || narrative.test(text) || mentionsOpinion(text) || localAttributedOpinion(text) ||
       /假设|若是|倘若|万一|假定|假使|声称|他(?:们)?说|她(?:们)?说|据报道|举例|案例|教程|说明书/u.test(text) ||
-      sentenceLabel(text)) return null;
+      localDirectSentimentLabel(text)) return null;
   const sentences=sourceSentences(text);
   if (sentences.length!==1 || sentences[0].itemText!==text) return null;
   const neg=negative.test(text), pos=positive.test(text.replace(/不(?:喜欢|满意|好[吃喝用看]?)/gu,""));
@@ -54,21 +55,25 @@ export async function enrichLocalOpinion(request,nlp,previous,analyze=localAnaly
       process.env.SEMANOTE_UIE_HINTS!=="1" || !request.tasks?.includes("sentiment") ||
       previous?.layers?.sentiment?.status==="success") return nlp;
   const text=request.text;
-  if(typeof text!=="string" || !text.isWellFormed() || text.length>480 ||
+  if(typeof text!=="string" || !text.isWellFormed() || Array.from(text).length>1200 ||
       isCaseRecord(text) || /[“”‘’「」『』《》"\x60]/u.test(text))return nlp;
   const sentences=sourceSentences(text);
-  if (!sentences.length || sentences.length>6) return nlp;
-  const pending=new Map();
+  if (!sentences.length || sentences.length>20) return nlp;
+  const pending=new Map(), facts=localQuantityFacts(text,nlp);
   for(const {itemText} of sentences) {
-    if(sentenceLabel(itemText))continue;
+    const direct=localDirectSentimentLabel(itemText),fact=facts.get(itemText);
+    if(fact==="REVIEW"&&(!direct||direct==="NEUTRAL"))return nlp;
+    if(direct||fact&&fact!=="REVIEW"&&!localAttributedOpinion(itemText)&&!mentionsOpinion(itemText))continue;
     const gate=opinionGate(itemText);
     if (!gate) return nlp;
     pending.set(itemText,gate);
   }
-  if (!pending.size || pending.size>3) return nlp;
-  const answers=new Map();
+  if (!pending.size || pending.size>(sentences.length>6 || text.length>480 ? 6 : 3)) return nlp;
+  const answers=new Map(), start=performance.now();
   for(const [itemText,gate] of pending) {
-    const response=await analyze(itemText,"opinion");
+    if(performance.now()-start>1950)return nlp;
+    let response;
+    try { response=await analyze(itemText,"opinion"); } catch { return nlp; }
     if (!Array.isArray(response?.opinion)) return nlp;
     const [label,p]=response.opinion;
     if (!["POSITIVE","NEGATIVE"].includes(label) || !Number.isFinite(p) || p>1 ||
