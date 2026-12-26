@@ -52,4 +52,11 @@ class ModelLogServiceTest {
         Map<?,?> queried = (Map<?,?>) new ModelLogService(new ObjectMapper(), root.toString()).list("","","","","null",1,10,"time");
         assertTrue(((List<?>) queried.get("rows")).isEmpty());
     }
+
+    @Test void keepsImportedCorpusAndManualSourcesDistinct() {
+        assertEquals("batch-1", ModelLogService.datasetKey("batch-1", "import"));
+        assertEquals("corpus", ModelLogService.datasetKey(null, "corpus"));
+        assertEquals("manual", ModelLogService.datasetKey("null", "manual"));
+        assertEquals("manual", ModelLogService.datasetKey(null, null));
+    }
 }

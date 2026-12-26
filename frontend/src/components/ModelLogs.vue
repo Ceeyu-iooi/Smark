@@ -222,7 +222,7 @@ function formatDataset(label) {
                 <td>
                   {{ row.model
                   }}<small>{{
-                    row.tasks.map((task) => taskNames[task]).join("、")
+                    Array.isArray(row.tasks) ? row.tasks.map(task => task === "assistant" ? "标注助手" : taskNames[task] || task).join("、") : "—"
                   }}</small>
                 </td>
                 <td>

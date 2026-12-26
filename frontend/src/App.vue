@@ -1854,11 +1854,12 @@ function discardChanges() {
 }
 
 const chatting=ref(false), overText=ref(false);
-const canAssist=computed(()=>page.value==="workspace" && current.value && canAnnotate.value &&
-  !isHistorical.value && !sourceEditing.value && !processing.value && !saving.value &&
+const assistantAvailable=computed(()=>page.value==="workspace" && current.value && canAnnotate.value &&
+  !isHistorical.value && !sourceEditing.value && !processing.value &&
   !current.value.archived && !conflictPending.value);
+const canAssist=computed(()=>assistantAvailable.value && !saving.value);
 const assistantLayers=computed(()=>editing.value?draftLayers.value:rawFromLayers(visibleLayers.value,displayText.value));
-watch([()=>current.value?.id,()=>current.value?.currentRevisionId,()=>page.value,provider],()=>{
+watch([()=>current.value?.id,()=>current.value?.currentRevisionId,()=>page.value],()=>{
   chatting.value=false;
   overText.value=false;
 });
@@ -1882,7 +1883,8 @@ function applySuggestion({task,items}){
   >
     <ToastStack :notice="notice" @received="notice = ''" />
     <UpdatesDialog ref="updates" :ready="!loading && !loadError" @explore="exploreUpdate"/>
-    <AnnotationChat v-if="chatting && canAssist" :document="current" :provider="provider"
+    <AnnotationChat v-if="chatting && assistantAvailable" :saving="saving" @reload="loadModelPreferences"
+      :providers="modelPreferences.providers" :document="current" :provider="provider"
       :layers="assistantLayers" @close="chatting=false" @apply="applySuggestion"/>
     <TopNavigation :can-assist="!!canAssist" @assist="chatting=true" @over="overText=$event"
       v-model:provider="provider"

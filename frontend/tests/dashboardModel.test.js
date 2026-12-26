@@ -12,8 +12,9 @@ test("dashboard excludes archived texts and counts only actual task states", () 
   assert.deepEqual(model.recent.map((item) => item.id), ["a"]);
   assert.equal(model.running, 2);
   assert.equal(model.failed, 1);
-  assert.deepEqual(model.rows.map((item) => item.key), ["segmentation", "ner"]);
+  assert.deepEqual(model.rows.map((item) => item.key), ["ner"]);
   assert.equal(model.entityTotal, 3);
+  assert.deepEqual(dashboardModel([], [], {itemCounts:{segmentation:8}}).rows, []);
 });
 
 test("empty dashboard values do not invent data", () => {

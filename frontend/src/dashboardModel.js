@@ -1,11 +1,15 @@
 import { entityNames, taskNames } from "./api.js";
 
 /** Derive dashboard values from the same server snapshot shown elsewhere. */
+export function layerEntries(statistics) {
+  return Object.entries(statistics?.itemCounts || {})
+    .filter(([key, count]) => key !== "segmentation" && count > 0);
+}
+
 export function dashboardModel(documents = [], jobs = [], statistics = null) {
   const active = documents.filter((item) => !item.archived);
-  const rows = Object.entries(statistics?.itemCounts || {})
+  const rows = layerEntries(statistics)
     .map(([key, value]) => ({ key, name: taskNames[key] || key, value }))
-    .filter((item) => item.value > 0)
     .sort((a, b) => b.value - a.value)
     .slice(0, 6);
   const entities = Object.entries(statistics?.entityLabels || {})
