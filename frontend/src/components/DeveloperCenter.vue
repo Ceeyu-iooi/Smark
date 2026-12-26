@@ -3,7 +3,7 @@ import { computed, ref, onMounted, onUnmounted, defineAsyncComponent } from "vue
 import GitTimeline from "./GitTimeline.vue";
 import ModelLogs from "./ModelLogs.vue";
 import ArchitectureExplorer from "./ArchitectureExplorer.vue";
-import { applyMaterial } from "../material.js";
+
 import logo from "../assets/semanote-logo.png";
 const DesignStudio = defineAsyncComponent(() => import("./DesignStudio.vue"));
 const Measures = defineAsyncComponent(() => import("../field/Measures.vue"));
@@ -17,8 +17,9 @@ function syncFrameMotion() {
   if (root)
     root.dataset.motion = document.documentElement.dataset.motion || "full";
   if (root) {
-    root.dataset.theme = document.documentElement.dataset.theme || "light";
-    applyMaterial(root, document.documentElement.dataset.material);
+    root.dataset.theme = "light";
+    root.style.setProperty("--canvas","#fff");
+    root.ownerDocument.body.style.backgroundColor="#fff";
   }
 }
 let motionObserver;

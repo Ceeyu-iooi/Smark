@@ -43,7 +43,7 @@ onUnmounted(() => { observer?.disconnect(); themeObserver?.disconnect(); });
     <div class="mastline"><span>SMARK <i>/</i> DESIGN SYSTEM</span><span class="plate">设计规范</span></div>
     <section class="book-hero" aria-labelledby="book-title">
       <div class="hero-intro"><h1 id="book-title">让文本与结果<br>清晰地组织起来<span class="period">。</span></h1>
-        <p>智能文本标注工作台的视觉与交互规范。</p>
+
         <nav class="book-links" aria-label="设计规范章节"><a href="#component-study">组件 <span>01</span></a><a href="#foundation-study">基础 <span>02</span></a><a href="#orb-study">动效 <span>03</span></a></nav>
       </div>
       <BrandConstructionLab />
@@ -55,10 +55,10 @@ onUnmounted(() => { observer?.disconnect(); themeObserver?.disconnect(); });
         <article class="foundation-card" data-arrive><h3>语义色板</h3><div class="swatches"><div v-for="[name,token] in palette" :key="token"><i :style="{background:'var('+token+')'}"></i><span>{{name}}</span><small>{{ colors[token] }}</small></div></div></article>
         <article class="foundation-card" data-arrive><h3>标注图层</h3><div class="layers" role="group" aria-label="标注图层"><button v-for="[key,name] in layers" :key="key" type="button" :aria-pressed="layer===key" @click="layer=key">{{name}}</button></div>
           <p class="line-reading">在<span :class="{entity:layer==='entity'}">东湖</span>边，<span :class="{verb:layer==='verb'}">遇见</span>一场关于<span :class="{keyword:layer==='keyword'}">阅读</span>的讨论。</p>
-          <div class="layer-readout" aria-live="polite"><span>{{ layers.find(([id])=>id===layer)[2] }}</span>{{ layers.find(([id])=>id===layer)[3] }}</div>
+
         </article>
       </div>
-      <div class="index-row" data-arrive><div><span class="small-cap">REFERENCE INDEX</span><p>字体、留白与组件规范</p></div><a href="/reference/design/dashboard-preview.html#typography">查阅完整图册 <span aria-hidden="true">↗</span></a></div>
+      <div class="index-row" data-arrive><a href="/reference/design/dashboard-preview.html#typography">查阅完整图册 <span aria-hidden="true">↗</span></a></div>
     </section>
     <section id="orb-study" class="book-section motion-section" aria-label="灵动球动效" data-arrive><div class="small-cap">03 / MOTION</div><OrbMotionLab /></section>
   </div>

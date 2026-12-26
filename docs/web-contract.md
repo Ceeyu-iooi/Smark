@@ -123,8 +123,8 @@ GET /statistics 的 recentEntities 按保存时间倒序返回全部未归档文
 
 GET /activity 返回最近 30 条任务事件，GET /assignments 额外返回 currentSnapshotId。提交校验见[协作契约](collaboration-contract.md)。
 
-POST /documents/{id}/assistant 接收 revisionId、rowVersion、provider、model、baseUrl、remoteConsent、message、layers、history。服务端核对当前修订、模型和已配置地址，使用服务端密钥及数据库原文。用户明确确认后才调用，最多同时两次。单条消息最多 1000 个 UTF-16 单元，历史最多 3 对按 user、assistant 排列的 {role,text} 消息，助手回复最多 4000 个 UTF-16 单元，请求序列化后最多 300000 个 UTF-16 单元。
+GET /documents/{id}/assistant?userId=… 只读本人会话。POST 同一路径传 userId、version、revisionId、rowVersion、provider、model、baseUrl、remoteConsent、message、layers 和 thinking。服务端核对会话账号、修订与配置，原文取自数据库。首次问答成功才插入 documentChat。POST 子路径 /clear 只接受本人及匹配的 version，清空后回到未创建状态。每人每篇同时处理一轮，实例最多两轮，无自动重试。单问 4000、回答 16000、请求体序列化 300000 个 UTF-16 单元。
 
-按 [DeepSeek 多轮对话](https://api-docs.deepseek.com/zh-cn/guides/multi_round_chat/) 组装 Chat Completions 的 messages。系统说明之后依次追加历史问答，最后一条用户消息携带当前原文、图层和问题。助手独立选择工作区已配置的模型，切换模型或新建对话会清空历史和待应用建议。
+参考 [DeepSeek Chatbot](https://api-docs.deepseek.com/zh-cn/guides/build_a_chatbot/) 与[上下文缓存](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)。系统指令保持固定，首条 user 消息以键名排序的附件开头，再追加历史问答与当前问题。保留最近 40 轮，携带同修订、同供应商和地址的连续末尾最多 12 轮。窗口滑动时资料仍位于首部。模型的思考内容不进入下轮上下文。调用日志中前缀长度仅为估算，实际命中量依赖供应商 usage，缺失时为未知。
 
-返回 reply 和可选的 task、items。可建议替换实体、关键词、词性、情感、意图、语义或错误中的一层。建议通过本地人工标注契约校验才返回。客户端比对当前草稿及行版本，再由成员应用并显式保存。对话仅在当前窗口保留，调用日志沿用脱敏元数据。关闭窗口不取消已发送的请求。
+回复包含 reply、version，可选 reasoning 和经人工标注契约校验的 task、items。普通回答作为文本显示，只有指定格式的单层建议进入差异卡。最新建议连同原图层、行版本和修订保存供重开比对。点击保存时调用既有快照接口，核对账号、原文修订与行版本并重新读取。关闭窗口不取消已发送的请求。

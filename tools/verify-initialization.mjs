@@ -133,10 +133,17 @@ async function verifyGit(expectGit) {
       "assets/readme/system-framework.svg",
       "frontend/src/assets/semanote-logo.png",
       "frontend/src/assets/smark-particles.png",
+      "frontend/src/assets/chat-preview.png",
       ...["png","jpg","png","jpg","png","png","png","jpg"].map((ext,i) => "frontend/public/avatars/"+i+"."+ext),
       "frontend/src/assets/deepseek.svg",
     ]);
-  const tracked = (await git("ls-files")).split("\n");
+  // A feature audit checks the full proposed delta against the integration branch.
+  // The historical whole-tree audit remains the default and keeps its original scope.
+  const feature = process.argv.includes("--feature");
+  const tracked = (feature
+    ? await git("diff", "--cached", "--no-renames", "--diff-filter=ACMRT", "--name-only", "origin/develop")
+    : await git("ls-files")).split("\n").filter(Boolean);
+  if (feature && !tracked.length) throw new Error("No proposed files to check");
   for (const name of tracked) {
     if (
       !rootFiles.has(name) &&
@@ -205,7 +212,7 @@ async function verifyGit(expectGit) {
     if (await git("status", "--porcelain"))
       console.log("NOTE working tree has changes; no clean-state claim.");
   }
-  console.log(`PASS publication allowlist: ${tracked.length} tracked files.`);
+  console.log(`PASS publication allowlist: ${tracked.length} ${feature ? "feature" : "tracked"} files.`);
 }
 try {
   await verifyDocumentation();

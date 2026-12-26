@@ -237,14 +237,22 @@ public class JobService {
         return requested;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private io.semanote.data.ConversationStore conversations;
+    public io.semanote.data.ConversationStore.ThreadView conversation(String id,String userId) {
+        return conversations.read(id,collaboration.checkAccount(userId));
+    }
+    public void clearConversation(String id,String userId,String version) {
+        conversations.clear(id,collaboration.checkAccount(userId),version);
+    }
+    private final java.util.Set<String> activeChats=ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.Semaphore assistantSlots = new java.util.concurrent.Semaphore(2);
 
     /** One explicitly approved turn. Neither dialogue nor proposed edits enter job history. */
     public JsonNode assist(String id, JsonNode body) {
         requireConsent(body);
         String message = WorkspaceService.requiredText(body, "message");
-        JsonNode layers = body.path("layers"), history = body.path("history");
-        if (message.length() > 1000 || !layers.isObject() || !history.isArray() || history.size() > 6
+        JsonNode layers = body.path("layers");
+        if (message.length() > 4000 || !layers.isObject() || !body.path("version").isTextual()
                 || repository.json(body).length() > 300000)
             throw new ApiFailure(400, "assistantLimit", "对话或标注过长，请缩短后再试。");
         var document = workspace.document(id);
@@ -256,13 +264,25 @@ public class JobService {
         for (String key : java.util.List.of("model", "baseUrl"))
             if (!config.path(key).equals(body.path(key)))
                 throw new ApiFailure(409, "providerChanged", "模型配置已变化，请刷新后重新确认。");
-        if (!assistantSlots.tryAcquire()) throw new ApiFailure(503, "busy", "助手正在处理其他请求，请稍后再试。");
+        String user=collaboration.checkAccount(body.path("userId").asText()), revision=body.path("revisionId").asText();
+        String endpoint=body.path("provider").asText()+"|"+config.path("baseUrl").asText();
+        String key=user+"/"+id;
+        if (!activeChats.add(key)) throw new ApiFailure(409,"chatConflict","这篇文本正在回复中，请稍后重新加载。");
         try {
-            return bridge.invoke(Map.of("action","assist", "remoteConsent",true, "providerConfig",config,
+            var previous=conversations.read(id,user);
+            previous.check(body.path("version").asText());
+            var history=previous.context(endpoint,revision);
+            if (!assistantSlots.tryAcquire()) throw new ApiFailure(503, "busy", "助手正在处理其他请求，请稍后再试。");
+            JsonNode result;
+            try {
+                result = bridge.invoke(Map.of("action","assist","thinking",body.path("thinking").asBoolean(false), "remoteConsent",true, "providerConfig",config,
                 "request",Map.of("mode","model"), "revisionId",document.get("currentRevisionId"),
                 "text",repository.parse(repository.json(document.get("revision"))).path("textBody"),
                 "layers",layers, "message",message, "history",history), true);
-        } finally { assistantSlots.release(); }
+            } finally { assistantSlots.release(); }
+            String version=conversations.append(id,user,previous,body,result,endpoint);
+            return ((ObjectNode)result).put("version",version);
+        } finally { activeChats.remove(key); }
     }
 
     private static void requireConsent(JsonNode body) {

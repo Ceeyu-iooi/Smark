@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>一篇文本，下一步谁来做 · Smark 协作方案</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f8fc;color:#14223b;font:16px/1.75 system-ui,"Microsoft YaHei",sans-serif}
+main{margin:auto;width:min(1060px,92%);padding:40px 0 90px}header,section{margin-bottom:26px}
+header{border-bottom:1px solid #cad5e6;padding-bottom:22px}
+h1,h2,h3,p{margin:0 0 12px}h1{font-size:clamp(29px,5vw,54px);line-height:1.24;letter-spacing:-.04em}
+h2{font-size:24px}h3{font-size:17px}p{color:#42536b}small{color:#46628a}
+section{background:white;border-radius:20px;padding:clamp(18px,4vw,36px);box-shadow:0 4px 28px #15315909;border:1px solid #dce5f1}
+nav,.line,.actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+nav{justify-content:space-between;margin-bottom:40px}a{color:#2055ba}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
+article{background:#f4f7fc;padding:18px;border-radius:14px}
+.flow{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin:24px 0}
+.flow article{position:relative;border:2px solid transparent}
+.flow article:not(:last-child):after{content:"→";position:absolute;right:-22px;top:30%;color:#7485a2}
+.flow article[aria-current=true]{background:#e7f0ff;border-color:#2563eb;color:#1645ab}
+.line{justify-content:space-between;border-top:1px solid #dce5f1;padding-top:18px}
+button{font:inherit;font-size:14px;color:white;background:#174fcb;border:0;border-radius:12px;padding:9px 16px;cursor:pointer}
+button:hover{filter:brightness(.9)}button.alt{background:#e6edfa;color:#143e87}
+output{display:block;color:#146253;background:#ebfaf6;padding:12px 16px;border-radius:12px;margin:14px 0}
+.table{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:12px 10px;vertical-align:top;border-bottom:1px solid #e1e7f1}th{background:#f2f6fc}td:first-child{font-weight:650;min-width:95px}
+code{overflow-wrap:anywhere;color:#20449a}li{margin:10px 0}ol,ul{padding-left:22px}
+@media(max-width:650px){.flow{grid-template-columns:1fr;gap:8px}.flow article{padding:8px 14px}.flow article:after{display:none}table{min-width:530px}}
+@media print{body{background:white;font-size:11pt}section,article{break-inside:avoid;box-shadow:none}.actions,button{display:none}main{width:100%}}
+</style>
+<main>
+<header><nav><b>Smark　/　协作设计</b><small>方案评审稿　·　未改变线上任务</small></nav>
+<h1>一篇文本，下一步谁来做？</h1>
+<p>每项任务只在「待标注、待验收、已通过」三处停留。退回时，把意见交给标注员，任务回到待标注。保存只生成版本，提交才交接。</p>
+<a href="#demo">试走一遍</a>　<a href="#data">查看实现</a>　<a href="#cases">核对边界</a></header>
+<section id="demo">
+<small>01　/　交互原型 · 原创示例</small><h2>阅读小组　·　湖畔来信</h2>
+<p>管理员派给林青标注，宋雨验收。试着在提交后再保存一次，观察验收员看到的是哪一版。</p>
+<div class="flow">
+<article><strong>待标注</strong><div>林青 · 编辑与提交</div></article>
+<article><strong>待验收</strong><div>宋雨 · 核对提交版</div></article>
+<article><strong>已通过</strong><div>保留验收依据</div></article>
+</div>
+<div class="line"><strong id="next"></strong><span id="versions"></span></div>
+<output aria-live="polite"></output><div class="actions"></div>
+<p><small>退回路径　待验收 → 填写意见 → 待标注 → 保存新版 → 再提交</small></p>
+<details><summary>本次演示记录</summary><ol id="history"></ol></details>
+</section>
+<section><small>02　/　界面</small><h2>一个任务状态，三种视角</h2>
+<div class="grid">
+<article><h3>我的待办</h3>只列轮到我处理的任务。行内显示文本名、交接人和一个主动作。退回意见紧靠「继续修改」。</article>
+<article><h3>团队进度</h3>按批次显示待标注、待验收、已通过三列。点击数字查看组成该数字的任务，派发入口仅管理员可见。</article>
+<article><h3>文本工作区</h3>显示当前保存版。验收入口固定打开提交版，若共享文本已更新，提供「比较新版」，不悄悄换版。</article>
+</div>
+<p style="margin-top:14px">「未派发」表示没有任务。「未保存」属于编辑器。「运行中」属于模型作业。三者都不加入任务状态。账号只区分管理员与成员，标注员和验收员按每项任务指定，可以在不同任务上互换。</p>
+<h3>批次示例　10 篇中通过 5 篇</h3>
+<div style="display:flex;border-radius:10px;overflow:hidden;color:white;text-align:center;font-size:14px"><div style="width:30%;background:#2458ba;padding:9px 0">待标注 3</div><div style="width:20%;background:#7551ac;padding:9px 0">待验收 2</div><div style="width:50%;background:#117465;padding:9px 0">已通过 5</div></div>
+<p>完成率为 5 ÷ 10。退回一篇后变成 4、1、5，完成率仍为 50%。分母为本批全部任务，归档不抹去历史。零任务显示「尚未派发」。个人待办按下一位处理人计数，不把两人的参与次数加成团队总数。</p>
+</section>
+<section id="data"><small>03　/　数据与接口</small><h2>一个批次包含多篇，一篇只保留一个进行中任务</h2>
+<p>批次 1 → N 任务 N → 1 文本。任务 1 → N 交接事件。每次提交指向一份不可变快照。不同批次可以在前一项通过后再次安排同一文本。</p>
+<div class="table"><table>
+<tr><th>对象</th><th>建议字段与约束</th><th>用途</th></tr>
+<tr><td>批次</td><td><code>assignmentBatch(id, title, createdBy, createdAt)</code></td><td>一次派发一批。只组织任务，不另存状态和完成率。</td></tr>
+<tr><td>任务</td><td><code>annotationAssignment</code> 增加 batchId。保留 documentId、assigneeId、reviewerId、state、snapshotId、rowVersion。</td><td>批次内文本唯一。生成列 activeDocumentId 在通过时为 NULL，其余为 documentId，加唯一索引防止跨批重复派发。两位处理人必须不同。</td></tr>
+<tr><td>交接记录</td><td><code>assignmentEvent</code> 追加 action、requestId。任务与请求号联合唯一，保留操作者、时间、前后状态、意见、快照。</td><td>「退回」和「转派」是事件。退回后保留上次提交版作对比。旧事件没有操作者时显示未知。</td></tr>
+<tr><td>文本与快照</td><td>复用 textDocument、textRevision、annotationSnapshot。派发不复制正文。</td><td>工作版读取文本当前指针。验收只读任务的 snapshotId。共享编辑权限保持不变。</td></tr>
+</table></div>
+<h3>前后端交接</h3>
+<ol>
+<li>Vue 以任务 ID 管理列表和详情。查询返回 state、nextActor、allowedActions、submittedSnapshotId、currentSnapshotId、lastReturnNote 和 rowVersion。待办只看 nextActor。成员切换或过滤条件变化时丢弃旧请求，列表与进度共用同一筛选范围。</li>
+<li>管理员向 <code>POST /assignment-batches</code> 传入明确的文本编号、两名成员与请求号。事务内按固定顺序校验成员、活动任务和文本。任一冲突则整批不写，列出冲突项，调整后再派发。停用仍有待办的账号前，先由管理员转派并记事件。</li>
+<li>沿用任务动作入口，提交携带版本和 expectedSnapshotId。Spring 先锁任务，再锁文本，核对当前角色、修订和快照。只有本次保存的有效版本可提交。退回后须选择不同的新快照。验收不追随共享编辑，退回意见必填。</li>
+<li>事务内同时写任务和事件。重复请求号且参数一致时返回原回执，参数不一致或版本过期返回 409。越权返回 403。前端只在成功后刷新任务和统计，冲突保留意见并展示新版本。归档期间只读，恢复后继续原步骤。</li>
+</ol>
+</section>
+<section id="cases"><small>04　/　落地顺序</small><h2>先统一显示，再调整存储</h2>
+<p><b>第一步</b>　沿用现有四个状态。把 assigned 和 returned 合并显示为待标注，后者带退回意见。submitted 与 accepted 保持原意。按任务编号对照旧统计，确保没有漏项和重复。</p>
+<p><b>第二步</b>　新增批次表和可空外键。旧任务归入「历史任务」展示组，不猜测派发批次。补齐请求号与活动唯一索引，验证后再移除旧的全文本唯一约束。既有任务与事件编号不变。</p>
+<p><b>第三步</b>　仅在全部客户端都支持三态后将 returned 映射到 assigned，原退回事件不改写。灰度期间保持旧写入格式。回退先关闭重复派发入口，已有多轮记录用兼容读取保留，不能直接恢复旧唯一键。</p>
+<div class="table"><table>
+<tr><th>验收场景</th><th>预期</th></tr>
+<tr><td>两人同时派发</td><td>一篇文本最多生成一个活动任务。失败批次没有残留行。</td></tr>
+<tr><td>编辑后未保存</td><td>不能把草稿当提交版。保存后任务仍在待标注。</td></tr>
+<tr><td>提交 1 后保存 2</td><td>验收页固定显示 1，提交版与工作版都可追溯。</td></tr>
+<tr><td>退回后重交</td><td>意见保留，待办移回标注员，旧快照不能重复提交。</td></tr>
+<tr><td>重复点击通过</td><td>仅一个通过事件，完成数只增加一次。未指派的管理员也不能代验。</td></tr>
+</table></div>
+</section>
+</main>
+<script>
+const find=selector=>document.querySelector(selector);
+let stage,work,submitted,returned;
+function action(label,run,alt=false){
+  const b=document.createElement("button");
+  b.textContent=label;
+  b.className=alt?"alt":"";
+  b.onclick=run;
+  find(".actions").append(b);
+}
+function show(note){
+  find("output").textContent=note;
+  const event=document.createElement("li");
+  event.textContent=note;
+  find("#history").prepend(event);
+  document.querySelectorAll(".flow article").forEach((card,i)=>card.setAttribute("aria-current",String(i===stage)));
+  find("#next").textContent=["林青 · "+(returned?"按意见修改":"待标注"),"宋雨 · 待验收","已通过"][stage]||"管理员 · 待派发";
+  find("#versions").textContent="工作版 "+(work||"未保存")+"　提交版 "+(submitted||"无");
+  find(".actions").replaceChildren();
+  if(stage<0)action("派发任务",()=>{stage=0;show("已派给林青，验收员为宋雨。")});
+  if(stage===0||stage===1)action("保存新快照",()=>{work++;show("工作版更新为 "+work+"，任务没有交接。")},stage===1);
+  if(stage===0&&work>submitted)action("提交第 "+work+" 版",()=>{submitted=work;stage=1;returned=false;show("宋雨将验收第 "+submitted+" 版。")});
+  if(stage===1){
+    action("退回并附意见",()=>{stage=0;returned=true;show("宋雨退回第 "+submitted+" 版，请补上第二段的地点。")},true);
+    action("通过第 "+submitted+" 版",()=>{stage=2;show("验收通过，依据为第 "+submitted+" 版。工作版仍是第 "+work+" 版。")});
+  }
+  action("重新演示",reset,true);
+}
+function reset(){stage=-1;work=submitted=0;returned=false;find("#history").replaceChildren();show("当前文本还没有协作任务。")}
+reset();
+</script>
+</html>

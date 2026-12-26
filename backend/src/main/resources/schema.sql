@@ -154,3 +154,13 @@ CREATE TABLE IF NOT EXISTS workspaceNotice (
   seenAt TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (userId, edition)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- Private, bounded dialogue per account and document. "local" is the single-user principal.
+CREATE TABLE IF NOT EXISTS documentChat (
+  documentId CHAR(36) NOT NULL,
+  userId CHAR(36) NOT NULL,
+  turnVersion CHAR(36) NOT NULL,
+  historyJson JSON NOT NULL,
+  PRIMARY KEY (documentId,userId),
+  CONSTRAINT chatDocument FOREIGN KEY (documentId) REFERENCES textDocument(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
