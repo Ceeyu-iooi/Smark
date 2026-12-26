@@ -21,14 +21,19 @@ public class ConversationStore {
         }
         // A new endpoint or revision starts a fresh context without deleting visible history.
         public ArrayNode context(String endpoint, String revision) {
+            return context(endpoint, revision, "main");
+        }
+        public ArrayNode context(String endpoint, String revision, String thread) {
             var result = JsonNodeFactory.instance.arrayNode();
-            for (int i = Math.max(0, lines.size()-24); i < lines.size(); i+=2) {
+            for (int i = 0; i < lines.size(); i+=2) {
                 var question = lines.get(i);
+                if (!thread.equals(question.path("thread").asText("main"))) continue;
                 if (!endpoint.equals(question.path("endpoint").asText()) ||
                     !revision.equals(question.path("revision").asText())) {
                     result.removeAll();
                     continue;
                 }
+                if (result.size() == 24) { result.remove(0); result.remove(0); }
                 for (int index=i; index<i+2; index++) {
                     var line=lines.get(index);
                     result.addObject().put("role",line.path("role").asText()).put("text",line.path("text").asText());
@@ -47,14 +52,20 @@ public class ConversationStore {
 
     public String append(String doc, String user, ThreadView previous, JsonNode body, JsonNode answer, String endpoint) {
         var lines = previous.lines();
-        // Only the latest proposal is actionable. Never forward its baseline or reasoning to a provider.
-        if (!lines.isEmpty()) ((com.fasterxml.jackson.databind.node.ObjectNode)lines.get(lines.size()-1)).remove("proposal");
+        // Keep the most recent proposal per topic. Never send its baseline to another topic.
+        String thread=body.path("thread").asText("main");
+        for (int i=lines.size()-2; i>=0; i-=2) {
+            if (!thread.equals(lines.get(i).path("thread").asText("main"))) continue;
+            ((com.fasterxml.jackson.databind.node.ObjectNode)lines.get(i+1)).remove("proposal");
+            break;
+        }
         while (lines.size() >= 80) { lines.remove(0); lines.remove(0); }
         lines.addObject().put("role","user").put("text",body.path("message").asText().trim())
-            .put("revision",body.path("revisionId").asText()).put("endpoint",endpoint);
+            .put("thread",body.path("thread").asText("main")).put("revision",body.path("revisionId").asText()).put("endpoint",endpoint);
         var line=lines.addObject().put("role","assistant").put("text",answer.path("reply").asText())
             .put("model",body.path("model").asText());
-        if (answer.hasNonNull("reasoning")) line.set("reasoning",answer.get("reasoning"));
+        for (String key : java.util.List.of("reasoning","elapsedMs","thinkingMs","evidence","findings","invalidReview","unchanged"))
+            if (answer.hasNonNull(key)) line.set(key,answer.get(key));
         if (answer.has("task")) {
             var proposal=line.putObject("proposal");
             proposal.set("task",answer.get("task"));
@@ -63,6 +74,28 @@ public class ConversationStore {
             proposal.set("revisionId",body.get("revisionId"));
             proposal.set("layers",body.get("layers"));
         }
+        return write(doc,user,previous);
+    }
+
+    /** Remove both sides under the same version check as append, including legacy turns. */
+    public void removeThread(String doc,String user,String version,String thread) {
+        var view=read(doc,user);
+        view.check(version);
+        var rows=view.lines();
+        int before=rows.size();
+        for (int i=before-2; i>=0; i-=2) {
+            if (thread.equals(rows.get(i).path("thread").asText("main"))) {
+                rows.remove(i+1);
+                rows.remove(i);
+            }
+        }
+        if (before==rows.size()) throw conflict();
+        if (rows.isEmpty()) clear(doc,user,version);
+        else write(doc,user,view);
+    }
+
+    private String write(String doc,String user,ThreadView previous) {
+        var lines=previous.lines();
         String version=UUID.randomUUID().toString();
         if (previous.version().isEmpty()) {
             try {

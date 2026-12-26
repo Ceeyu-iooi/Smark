@@ -65,7 +65,7 @@ public class CollaborationService {
     public void acknowledgeNotice(String edition, String expectedUserId) {
         String id=checkAccount(expectedUserId);
         // Only published bulletin identifiers can be recorded, never arbitrary browser input.
-        if (!"0.1.3.1-7".equals(edition) && !"0.1.3.1-6".equals(edition) && !"0.1.3.1-5".equals(edition) && !"0.1.3.1-4".equals(edition) && !"0.1.3.1-3".equals(edition) && !"0.1.3.1-2".equals(edition) && !"workspace-01".equals(edition) && !"workspace-02".equals(edition)) throw new ApiFailure(400,"invalidEdition","请刷新后查看更新日志。");
+        if (!"0.1.3.1-8".equals(edition) && !"0.1.3.1-7".equals(edition) && !"0.1.3.1-6".equals(edition) && !"0.1.3.1-5".equals(edition) && !"0.1.3.1-4".equals(edition) && !"0.1.3.1-3".equals(edition) && !"0.1.3.1-2".equals(edition) && !"workspace-01".equals(edition) && !"workspace-02".equals(edition)) throw new ApiFailure(400,"invalidEdition","请刷新后查看更新日志。");
         repository.jdbc().update("INSERT IGNORE INTO workspaceNotice(userId,edition) VALUES (?,?)",
                 id, edition);
     }

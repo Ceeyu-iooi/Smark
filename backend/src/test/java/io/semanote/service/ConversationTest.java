@@ -8,6 +8,21 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ConversationTest {
+    @Test void branchesNeverShareMessagesOrConsumeEachOthersContextWindow() {
+        var lines = new ObjectMapper().createArrayNode();
+        for (int i=0; i<30; i++) {
+            lines.addObject().put("endpoint","a").put("revision","r").put("role","user")
+                .put("thread",i%2==0?"first":"second").put("text","q"+i);
+            lines.addObject().put("role","assistant").put("text","a"+i);
+        }
+        var view=new ThreadView("version",lines);
+        assertTrue(view.context("a","r").isEmpty());
+        var window=view.context("a","r","first");
+        assertEquals(24,window.size());
+        assertEquals("q6",window.get(0).path("text").asText());
+        assertEquals("a28",window.get(23).path("text").asText());
+        assertFalse(window.toString().contains("q29"));
+    }
     @Test void contextNeverCrossesProviderOrRevisionOrReplaysReasoning() {
         ArrayNode lines=new ObjectMapper().createArrayNode();
         for (int i=0; i<15; i++) {

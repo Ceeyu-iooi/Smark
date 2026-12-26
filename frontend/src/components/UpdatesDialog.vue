@@ -9,11 +9,11 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
-  id:"0.1.3.1-7",tag:"Preview",
+  id:"0.1.3.1-8",tag:"Preview",
   cards:[
-    {title:"接着上次聊",text:"每篇文本都有自己的对话。可以聊新问题，也能在核对标注差异后直接保存快照。",target:"library",action:"选择文本"},
-    {title:"按文本保留对话",text:"每个账号独立保存记录。切换原文修订或服务地址后，历史问答只供回看。",target:"library",action:"打开文本库"},
-    {title:"读一眼词云",text:"关键词按频次排成奶娃侧影。移到词语上查看次数，展开明细查看完整排名。",target:"statistics",action:"查看统计"}
+    {title:"边聊边核对",text:"回答逐段呈现，思考过程随时展开。对照新旧标签，确认后直接保存快照。",target:"library",action:"选择文本"},
+    {title:"一篇文本，多个话题",text:"在会话菜单切换话题。回复时可以继续输入，收起助手后再从灵动球打开。",target:"library",action:"打开文本库"},
+    {title:"给正文留出空间",text:"拖动侧栏边缘调整宽度，双击还原。设计页的粒子在标识周围轻轻浮动。",target:"appearance",action:"外观设置"}
   ]
 }, ...[
   ["0.1.3.1","你好，Smark","启用新的图标和字标，拖入多个文件即可开始导入。"],
@@ -72,9 +72,10 @@ defineExpose({ show });
             </g>
           </svg>
           <svg v-else viewBox="0 0 240 148">
-            <path v-for="(color,j) in ['#536bea','#13b4a0','#fa8654','#a778df']" :key="j"
-              :d="'M'+(90+20*j)+' 27 C'+(90+20*j)+' 80 '+(42+52*j)+' 68 '+(42+52*j)+' 120'"
-              :stroke="color" stroke-width="20" opacity=".78" fill="none"/>
+            <rect x="36" y="23" width="168" height="102" rx="14" fill="white"/>
+            <rect x="44" y="31" width="52" height="86" rx="8" fill="#cbdaf8"/>
+            <path d="M56 46h27 M56 60h18 M56 74h25 M116 46h67 M116 60h39" stroke="#83a4ef" stroke-width="6" stroke-linecap="round"/>
+            <path d="M101 30v88 M84 94h34 M90 88l-6 6 6 6 M112 88l6 6-6 6" stroke="#275deb" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </div>
         <div v-else class="poster" :style="{backgroundPosition:((card.index??i)%3)*50+'% '+Math.floor((card.index??i)/3)*50+'%'}"></div>

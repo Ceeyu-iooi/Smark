@@ -41,7 +41,7 @@ textarea {
 }
 .workspace-app {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: var(--rail-width,240px) minmax(0, 1fr);
   grid-template-rows: 68px minmax(0, 1fr);
   width: 100%;
   max-width: none;

@@ -33,6 +33,35 @@ const emit = defineEmits([
   "rename",
 ]);
 const collapsed = ref(localStorage.getItem("semanote.sidebar") === "collapsed");
+// Keep the preview, navigation and document grid aligned with the same bounded width.
+const width = ref(240), maximum = ref(392);
+let resizeOrigin=null;
+function resizeSidebar(value,persist=false) {
+  maximum.value=Math.max(216,Math.min(392,Math.floor(innerWidth*.32)));
+  width.value=Math.round(Math.min(maximum.value,Math.max(216,value||240)));
+  document.querySelector(".workspace-app")?.style.setProperty("--rail-width",width.value+"px");
+  if(persist)try { localStorage.setItem("semanote.sidebarWidth",String(width.value)); } catch {}
+}
+function fitRail(){
+  resizeSidebar(Number(localStorage.getItem("semanote.sidebarWidth")));
+}
+function grabRail(event){
+  if(!event.isPrimary||event.button!==0)return;
+  event.currentTarget.setPointerCapture(event.pointerId);
+  resizeOrigin={x:event.clientX,width:width.value,id:event.pointerId};
+  event.currentTarget.closest(".workspace-app").classList.add("rail-drag");
+}
+function moveRail(event){
+  if(resizeOrigin?.id===event.pointerId)resizeSidebar(resizeOrigin.width+event.clientX-resizeOrigin.x);
+}
+function releaseRail(event){
+  if(resizeOrigin?.id!==event.pointerId)return;
+  resizeOrigin=null;
+  resizeSidebar(width.value,true);
+  document.querySelector(".workspace-app")?.classList.remove("rail-drag");
+}
+onMounted(()=>{fitRail();window.addEventListener("resize",fitRail);});
+onUnmounted(()=>window.removeEventListener("resize",fitRail));
 let rememberedPins = [];
 try {
   const stored = JSON.parse(localStorage.getItem("semanote.pinned") || "[]");
@@ -108,7 +137,7 @@ onMounted(() =>
 const peek = ref(false);
 function previewSidebar(event) {
   if (collapsed.value && event.pointerType === "mouse" && innerWidth > 760)
-    peek.value = event.clientX <= 10 || (peek.value && event.clientX <= 264);
+    peek.value = event.clientX <= 10 || (peek.value && event.clientX <= width.value+24);
 }
 onMounted(() => window.addEventListener("pointermove",previewSidebar));
 onUnmounted(() => window.removeEventListener("pointermove",previewSidebar));
@@ -181,6 +210,12 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
     :class="{ 'is-open': expanded, 'is-collapsed': collapsed, 'is-peeking': peek }"
     aria-label="工作区导航"
   >
+    <div v-if="!collapsed" role="separator" class="rail-handle" :aria-valuetext="width+' 像素'" tabindex="0" aria-label="调整侧栏宽度" aria-orientation="vertical"
+      aria-valuemin="216" :aria-valuemax="maximum" :aria-valuenow="width" title="拖动调整宽度，双击还原"
+      @pointerdown.prevent="grabRail" @pointermove="moveRail" @lostpointercapture="releaseRail"
+      @keydown.left.prevent="resizeSidebar(width-12,true)" @keydown.right.prevent="resizeSidebar(width+12,true)"
+      @keydown.home.prevent="resizeSidebar(216,true)" @keydown.end.prevent="resizeSidebar(maximum,true)"
+      @dblclick="resizeSidebar(240,true)"/>
     <header class="sidebar-header">
       <button class="project-switcher" aria-label="Smark 首页" @click="navigate('dashboard')">
         <img class="smark-symbol" :src="logo" alt="" width="32" height="32"/><span class="project-switcher-name"><Wordmark/></span></button

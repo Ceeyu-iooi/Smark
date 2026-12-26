@@ -244,11 +244,21 @@ public class JobService {
     public void clearConversation(String id,String userId,String version) {
         conversations.clear(id,collaboration.checkAccount(userId),version);
     }
+    public void removeThread(String id,String userId,String version,String thread) {
+        conversations.removeThread(id,collaboration.checkAccount(userId),version,thread);
+    }
     private final java.util.Set<String> activeChats=ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.Semaphore assistantSlots = new java.util.concurrent.Semaphore(2);
 
     /** One explicitly approved turn. Neither dialogue nor proposed edits enter job history. */
     public JsonNode assist(String id, JsonNode body) {
+        return assist(id,body,event -> {});
+    }
+
+    public JsonNode assist(String id, JsonNode body, java.util.function.Consumer<JsonNode> progressSink) {
+        String thread=body.path("thread").asText("main");
+        if (!thread.matches("[a-zA-Z0-9_-]{1,64}"))
+            throw new ApiFailure(400,"invalidThread","会话编号无效。");
         requireConsent(body);
         String message = WorkspaceService.requiredText(body, "message");
         JsonNode layers = body.path("layers");
@@ -271,14 +281,14 @@ public class JobService {
         try {
             var previous=conversations.read(id,user);
             previous.check(body.path("version").asText());
-            var history=previous.context(endpoint,revision);
+            var history=previous.context(endpoint,revision,thread);
             if (!assistantSlots.tryAcquire()) throw new ApiFailure(503, "busy", "助手正在处理其他请求，请稍后再试。");
             JsonNode result;
             try {
                 result = bridge.invoke(Map.of("action","assist","thinking",body.path("thinking").asBoolean(false), "remoteConsent",true, "providerConfig",config,
                 "request",Map.of("mode","model"), "revisionId",document.get("currentRevisionId"),
                 "text",repository.parse(repository.json(document.get("revision"))).path("textBody"),
-                "layers",layers, "message",message, "history",history), true);
+                "layers",layers, "message",message, "history",history), true, progressSink);
             } finally { assistantSlots.release(); }
             String version=conversations.append(id,user,previous,body,result,endpoint);
             return ((ObjectNode)result).put("version",version);

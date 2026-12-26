@@ -249,10 +249,12 @@ function formatDataset(label) {
                   {{
                     row.cache === "local"
                       ? "本地复用"
-                      : row.cachedTokens === null
+                      : row.cachedTokens == null
                         ? "未提供"
                         : `${row.cachedTokens} tokens`
                   }}
+                  <span class="cache-share" v-if="row.cache !== 'local' && row.promptTokens > 0 && row.cachedTokens != null"
+                    title="命中量占本次输入的比例">{{(100*row.cachedTokens/row.promptTokens).toFixed(1)}}%</span>
                 </td>
                 <td>
                   <button
@@ -333,6 +335,7 @@ function formatDataset(label) {
 .model-logs .log-table .log-sort { display:inline-flex; align-items:center; gap:6px; color:inherit; }
 .log-sort span { color:var(--text-2); font-variant-numeric:tabular-nums; }
 th[aria-sort] .log-sort span { color:var(--accent); }
+.cache-share{display:inline-block;margin-left:6px;font-size:12px;line-height:1.5;padding:2px 6px;background:var(--accent-soft);color:var(--accent);border-radius:7px}
 .log-record { font-variant-numeric:tabular-nums; }
 .log-record:is(:hover,:focus-within) { background:var(--bg-subtle); }
 .log-record.inspecting { background:var(--accent-soft); }
