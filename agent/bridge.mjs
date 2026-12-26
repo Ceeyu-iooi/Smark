@@ -25,7 +25,9 @@ try {
     new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(buffers)),
   );
   let result;
-  if (envelope.action === "assist") result = await assist(envelope);
+  if (envelope.action === "assist") result = await assist(envelope, undefined, (kind, text) => {
+    process.stdout.write(JSON.stringify({event:"progress",kind,text})+"\n");
+  });
   else if (envelope.action === "manual") result = manual(envelope);
   else if (envelope.action === "validateAutomatic")
     result = validateResponse(envelope.request, envelope.response);

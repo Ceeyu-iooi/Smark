@@ -10,7 +10,9 @@ import {
   promptForTasks,
   buildUserMessage,
 } from "./prompts.js";
-import { readAnnotationCompletion, readProviderEnvelope } from "./providerCompletion.js";
+import { readAnnotationCompletion } from "./providerCompletion.js";
+
+import { readCompletion } from "./chatStream.js";
 
 export const runtimeRoot = resolve(
   process.env.SEMANOTE_RUNTIME_ROOT || "profile/runtime",
@@ -133,7 +135,13 @@ export function buildRequest(config, text, tasks, context = {}) {
     max_tokens: config.maxOutputTokens || 8192,
     stream: false,
   };
-  if (context.assistant) body.messages = context.assistant.messages;
+  if (context.assistant) {
+    body.messages = context.assistant.messages;
+    if (context.assistant.onDelta && ["deepseek","aliyun"].includes(config.id)) {
+      body.stream = true;
+      body.stream_options = { include_usage: true };
+    }
+  }
   if (!context.assistant && config.jsonMode !== false)
     body.response_format = { type: "json_object" };
   if (config.id === "deepseek") body.thinking = { type: context.assistant?.thinking ? "enabled" : "disabled" };
@@ -201,20 +209,7 @@ export async function generate(config, text, tasks, context = {}) {
         "模型服务请求失败，请核对配置或稍后显式重试。",
       );
     }
-    const reader = response.body.getReader(),
-      buffers = [];
-    let length = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      length += value.length;
-      if (length > 8 * 1024 * 1024) {
-        await reader.cancel();
-        requireValue(false, "responseTooLarge");
-      }
-      buffers.push(value);
-    }
-    const data = readProviderEnvelope(Buffer.concat(buffers)),
+    const data = await readCompletion(response, context.assistant?.onDelta),
       usage = data.usage || {};
     const count = (value) =>
       Number.isSafeInteger(value) && value >= 0 ? value : null;

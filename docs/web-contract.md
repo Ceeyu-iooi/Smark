@@ -123,8 +123,10 @@ GET /statistics 的 recentEntities 按保存时间倒序返回全部未归档文
 
 GET /activity 返回最近 30 条任务事件，GET /assignments 额外返回 currentSnapshotId。提交校验见[协作契约](collaboration-contract.md)。
 
-GET /documents/{id}/assistant?userId=… 只读本人会话。POST 同一路径传 userId、version、revisionId、rowVersion、provider、model、baseUrl、remoteConsent、message、layers 和 thinking。服务端核对会话账号、修订与配置，原文取自数据库。首次问答成功才插入 documentChat。POST 子路径 /clear 只接受本人及匹配的 version，清空后回到未创建状态。每人每篇同时处理一轮，实例最多两轮，无自动重试。单问 4000、回答 16000、请求体序列化 300000 个 UTF-16 单元。
+GET /documents/{id}/assistant?userId=… 只读本人会话。POST 同一路径传 userId、version、revisionId、rowVersion、provider、model、baseUrl、remoteConsent、message、layers 和 thinking。服务端核对会话账号、修订与配置，原文取自数据库。首次问答成功才插入 documentChat。thread 可省略，默认 main。POST 子路径 /clear 校验本人和 version，有 thread 时仅删除指定话题，未传则清空本篇记录。每人每篇同时处理一轮，实例最多两轮，无自动重试。单问 4000、回答 16000、请求体序列化 300000 个 UTF-16 单元。
 
-参考 [DeepSeek Chatbot](https://api-docs.deepseek.com/zh-cn/guides/build_a_chatbot/) 与[上下文缓存](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)。系统指令保持固定，首条 user 消息以键名排序的附件开头，再追加历史问答与当前问题。保留最近 40 轮，携带同修订、同供应商和地址的连续末尾最多 12 轮。窗口滑动时资料仍位于首部。模型的思考内容不进入下轮上下文。调用日志中前缀长度仅为估算，实际命中量依赖供应商 usage，缺失时为未知。
+POST 子路径 /stream 与原 POST 共用鉴权、限流和版本检查。响应为逐行 JSON，progress 带 kind（reasoning 或 reply）和 text，complete 带已保存的 result。已开始输出后失败时返回 error。未收到 complete 则重新读取，不凭片段保存或自动重发。DeepSeek 和百炼请求流式响应并读取用量，其他兼容端点支持整包响应。
 
-回复包含 reply、version，可选 reasoning 和经人工标注契约校验的 task、items。普通回答作为文本显示，只有指定格式的单层建议进入差异卡。最新建议连同原图层、行版本和修订保存供重开比对。点击保存时调用既有快照接口，核对账号、原文修订与行版本并重新读取。关闭窗口不取消已发送的请求。
+参考 [chat-demo](https://github.com/deepseek-ai/chat-demo)、[DeepSeek Chatbot](https://api-docs.deepseek.com/zh-cn/guides/build_a_chatbot/) 与[上下文缓存](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)。系统指令保持固定，首条 user 消息按原文、分词、词性、其余图层排列附件，其余图层内对象按键名排序，再追加历史问答与当前问题。保留最近 40 轮，仅携带同话题、同修订、同供应商和地址的连续末尾最多 12 轮。窗口滑动时资料仍位于首部。模型的思考内容不进入下轮上下文。调用日志中前缀长度仅为估算，实际命中量依赖供应商 usage，缺失时为未知。
+
+回复包含 reply、version、elapsedMs，可选 reasoning、thinkingMs、findings（核查依据）、evidence（原标注摘要） 和经人工标注契约校验的 task、items。普通回答作为文本显示，只有指定格式的单层建议进入差异卡。模型可返回单层完整数组或按原索引、词面和原标签定位的局部改动。校验后从有效条目重建预览和保存内容。每个话题末轮建议连同原图层、行版本和修订保存供重开比对。点击保存时调用既有快照接口，核对账号、原文修订与行版本并重新读取。关闭窗口不取消已发送的请求。

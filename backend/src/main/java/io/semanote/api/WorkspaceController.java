@@ -149,13 +149,43 @@ public class WorkspaceController {
     @PostMapping("/documents/{id}/assistant/clear")
     public Object clearConversation(@PathVariable String id, @RequestBody JsonNode body) {
         collaboration.requireWrite(id);
-        jobs.clearConversation(id,body.path("userId").asText(),body.path("version").asText());
+        if (body.has("thread")) jobs.removeThread(id,body.path("userId").asText(),body.path("version").asText(),body.path("thread").asText());
+        else jobs.clearConversation(id,body.path("userId").asText(),body.path("version").asText());
         return Map.of("cleared",true);
     }
     @PostMapping("/documents/{id}/assistant")
     public JsonNode assist(@PathVariable String id, @RequestBody JsonNode body) {
         collaboration.requireWrite(id);
         return jobs.assist(id, body);
+    }
+
+    /** The bridge serializes deltas before returning. Only the final event confirms persistence. */
+    @PostMapping("/documents/{id}/assistant/stream")
+    public void streamChat(@PathVariable String id, @RequestBody JsonNode body,
+                           jakarta.servlet.http.HttpServletResponse response) throws IOException {
+        collaboration.requireWrite(id);
+        response.setContentType("application/x-ndjson;charset=UTF-8");
+        response.setHeader("Cache-Control","no-store, no-transform");
+        response.setHeader("X-Accel-Buffering","no");
+        try {
+            var result=jobs.assist(id,body,event -> {
+                try { writeFrame(response,event); }
+                catch (IOException closed) { throw new java.io.UncheckedIOException(closed); }
+            });
+            writeFrame(response,com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                .put("event","complete").set("result",result));
+        } catch (RuntimeException failure) {
+            if (!response.isCommitted()) throw failure;
+            var error=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("event","error");
+            if (failure instanceof ApiFailure known) error.put("code",known.code).put("message",known.getMessage());
+            else error.put("message","回复中断，请重新加载会话。");
+            writeFrame(response,error);
+        }
+    }
+
+    private static void writeFrame(jakarta.servlet.http.HttpServletResponse response,JsonNode data) throws IOException {
+        response.getOutputStream().write((data.toString()+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        response.flushBuffer();
     }
 
     @PostMapping("/documents/{id}/snapshots") public Object saveSnapshot(@PathVariable String id, @RequestBody JsonNode body) {

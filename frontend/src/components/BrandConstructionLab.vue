@@ -21,8 +21,8 @@ function sample(){
     const x=Math.floor(Math.random()*600),y=Math.floor(Math.random()*600);
     const offset=(y*600+x)*4;
     if(data[offset+2]-data[offset]<38||data[offset+2]<122)continue;
-    particles.push({x,y,phase:Math.random()*6.28,speed:.8+Math.random()*.9,
-      size:.55+Math.random()*1.45,drift:(x<300?-1:1)*(9+Math.random()*68)});
+    particles.push({x,y,phase:Math.random()*6.28,speed:.36+Math.random()*.62,
+      size:.44+Math.random()*1.12,drift:.6+Math.random()*3.6});
   }
   sync();
 }
@@ -33,15 +33,14 @@ function animate(now){
   context.clearRect(0,0,600,600);
   for(const grain of particles){
     const t=now*.001*grain.speed+grain.phase;
-    const wave=(1-Math.cos(t))*.5;
-    const glint=Math.pow(Math.max(0,Math.cos(now*.0028-grain.x*.013-grain.y*.004)),10);
-    const x=grain.x+grain.drift*wave,y=grain.y-grain.drift*wave*.45+Math.sin(t*2+grain.x*.018)*10;
+    const glint=Math.pow(Math.max(0,Math.cos(t*1.8)),6);
+    const x=grain.x+grain.drift*Math.cos(t),y=grain.y+grain.drift*Math.sin(t*.83+grain.phase);
     const dx=x-pointer.x,dy=y-pointer.y;
     const push=Math.max(0,1-(dx*dx+dy*dy)/5400)**2;
-    context.globalAlpha=.15+.48*(1-wave)+.36*glint;
+    context.globalAlpha=.28+.28*glint+.17*push;
     context.fillStyle=glint>.45||grain.size>1.65?"#75caff":"#214aff";
-    const radius=grain.size*(1+glint*.9);
-    context.fillRect(x+dx*push,y+dy*push,radius,radius);
+    const radius=grain.size*(1+glint*.25);
+    context.fillRect(x+dx*push*.08,y+dy*push*.08,radius,radius);
   }
 }
 function sync(){

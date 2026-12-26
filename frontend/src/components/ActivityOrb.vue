@@ -58,7 +58,6 @@ watch(()=>[props.submission?.start,props.progress?.name],async ([start,file],[la
       <template #trigger><OrbFace :state="importing||active.length||submission?'busy':jobs[0]?.state"/></template>
       <template #default="{close}">
         <div class="activity-list">
-          <button v-if="canAssist" class="btn btn-primary" @click="close();emit('assist')">打开对话助手</button>
           <div class="switcher" v-slide><button v-for="mode in [false,true]" :aria-pressed="finished===mode" @click="finished=mode">{{mode?'已结束':'进行中'}}</button></div>
           <div class="activity-feed">
             <div v-if="!finished&&importing" class="activity-row">
@@ -84,9 +83,18 @@ watch(()=>[props.submission?.start,props.progress?.name],async ([start,file],[la
               {{finished?'暂无已结束任务':'暂无进行中的任务'}}
             </div>
           </div>
-          <button class="btn btn-primary" @click="close();$emit('queue')">查看任务队列 →</button>
+          <div class="orb-actions">
+            <button class="btn btn-primary" @click="close();$emit('queue')">查看任务队列 →</button>
+            <button v-if="canAssist" class="btn btn-primary open-assistant" @click="close();emit('assist')">打开对话助手</button>
+          </div>
         </div>
       </template>
     </HoverCard>
   </div>
 </template>
+<style scoped>
+.orb-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.orb-actions .btn.open-assistant{background:#106be4;color:#fff;border-color:#106be4;box-shadow:0 4px 12px #1267e62a}
+.orb-actions .btn.open-assistant:hover{background:#075ac8}
+@media(max-width:440px){.orb-actions .btn{padding-inline:10px;font-size:12px}}
+</style>

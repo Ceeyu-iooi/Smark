@@ -4,15 +4,18 @@ const inFlight=new Map();
 </script>
 <script setup>
 import {computed,ref,nextTick,onMounted,onBeforeUnmount,watch} from "vue";
-import {request,send,taskNames,labelNames,entityNames} from "../api.js";
+import {request,send,taskNames} from "../api.js";
 import {sessionUser} from "../session.js";
-import ModelPicker from "./ModelPicker.vue";
+import ChatModel from "./ChatModel.vue";
+import ChatMessage from "./ChatMessage.vue";
+import {sendChat,playback,reducedMotion} from "../chatStream.js";
+import {compareLayer,tagCode,tagText} from "../chatPresentation.js";
 import OrbFace from "./OrbFace.vue";
 import AppIcon from "./AppIcon.vue";
 
-const props=defineProps({document:Object,provider:String,saving:Boolean,providers:Array,layers:Object});
+const props=defineProps({visible:Boolean,document:Object,provider:String,saving:Boolean,providers:Array,layers:Object});
 const emit=defineEmits(["close","apply","reload","configure"]);
-const chat=ref([]), pending=ref(false), input=ref(""), error=ref(""), proposal=ref(null), log=ref(), field=ref();
+const pending=ref(false), input=ref(""), error=ref(""), log=ref(), field=ref();
 const selected=ref(props.provider);
 watch(()=>props.providers,rows=>{
   if(!rows.some(row=>row.id===selected.value))selected.value=rows.find(row=>row.id===props.provider)?.id||rows[0]?.id;
@@ -32,7 +35,7 @@ function place(x,y){
   };
 }
 function fit(){
-  if(!position.value||!panel.value)return;
+  if(!props.visible||!position.value||!panel.value)return;
   place(panel.value.offsetLeft,panel.value.offsetTop);
 }
 function startDrag(event){
@@ -47,7 +50,7 @@ function dock(){
   place(panel.value.offsetLeft > 16 ? 12 : window.innerWidth,panel.value.offsetTop);
 }
 
-const version=ref(""), ready=ref(false), thinking=ref(false), clearing=ref(false);
+const version=ref(""), ready=ref(false), thinking=ref(false);
 const userId=sessionUser.value.id;
 const url="/documents/"+props.document.id+"/assistant";
 const thread=userId+":"+url;
@@ -66,43 +69,82 @@ const suggestions=computed(()=>{
     props.layers.segmentation?.length ? "核对分词对应的词性并纠错" : "找出关键词并按重要性排序"
   ];
 });
-const changes=computed(()=>{
-  if(!proposal.value)return [];
-  const {task,items}=proposal.value;
-  const describe=(item,i)=>({
-    name:item.itemText??props.layers.segmentation?.[item.tokenIndex]?.itemText,
-    position:task==="keywords"?"排名 "+(i+1):item.tokenIndex!=null?"第 "+(item.tokenIndex+1)+" 词":"第 "+((item.occurrence??0)+1)+" 处",
-    label:entityNames[item.label]||labelNames[item.label]||item.label,
-    note:[item.suggestion,item.explanation].filter(Boolean).join(" · ")
-  });
-  const old=(props.layers[task]||[]).map(describe), next=items.map(describe);
-  const difference=(rows,base,add)=>{
-    const known=new Set(base.map(row=>JSON.stringify(row)));
-    return rows.filter(row=>!known.has(JSON.stringify(row))).map(row=>({...row,add}));
-  };
-  return [...difference(old,next,false),...difference(next,old,true)];
+const lines=ref([]),active=ref("main"),drawer=ref(false),deleting=ref("");
+const live=ref(null),saved=ref(null),following=ref(true),drawerButton=ref(),newButton=ref();
+let player,clock,closing=false;
+const drafts=new Map(), failures=ref(new Map());
+const failed=computed(()=>failures.value.get(active.value));
+function recoverQuestion(){
+  const question=failed.value;
+  if(input.value)failures.value.set(active.value,input.value);
+  else failures.value.delete(active.value);
+  input.value=question;
+  field.value?.focus();
+}
+const topics=computed(()=>{
+  const groups=new Map();
+  for(let i=0;i<lines.value.length;i+=2){
+    const question=lines.value[i], id=question.thread||"main";
+    const group=groups.get(id)||{id,title:question.text,rows:[]};
+    group.rows.push(question,lines.value[i+1]);
+    groups.delete(id);
+    groups.set(id,group);
+  }
+  return [...groups.values()].reverse();
 });
+const chat=computed(()=>topics.value.find(row=>row.id===active.value)?.rows||[]);
+const proposal=computed(()=>chat.value.at(-1)?.proposal);
+const stale=computed(()=>{
+  const row=proposal.value;
+  return !row||fingerprint(row.revisionId,row.rowVersion,row.layers)!==signature.value;
+});
+const changes=computed(()=>{
+  const row=proposal.value;
+  return row?compareLayer(row.task,row.items,row.layers):[];
+});
+const seconds=ms=>(ms/1000).toFixed(1)+" 秒";
+function track(){
+  const el=log.value;
+  following.value=el.scrollHeight-el.scrollTop-el.clientHeight<48;
+}
 async function scrollToLast(){
   await nextTick();
-  if(log.value)log.value.scrollTop=log.value.scrollHeight;
+  if(log.value&&following.value)log.value.scrollTop=log.value.scrollHeight;
 }
-async function restore(){
+function selectTopic(id){
+  if(pending.value)return;
+  if(active.value!==id){
+    if(input.value)drafts.set(active.value,input.value);
+    else drafts.delete(active.value);
+    input.value=drafts.get(id)||"";
+  }
+  active.value=id;
+  if(ready.value)error.value="";
+  drawer.value=false;
+  deleting.value="";
+  const endpoint=chat.value.at(-2)?.endpoint;
+  const prior=props.providers.find(row=>row.id+"|"+row.baseUrl===endpoint);
+  if(prior)selected.value=prior.id;
+  following.value=true;
+  scrollToLast();
+  nextTick(()=>field.value?.focus({preventScroll:true}));
+}
+function newThread(){
+  if(!chat.value.length)return selectTopic(active.value);
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  selectTopic([...bytes].map(x=>x.toString(16).padStart(2,"0")).join(""));
+}
+async function restore(prefer){
   ready.value=false;
   error.value="";
   try{
     if(inFlight.has(thread))await inFlight.get(thread).catch(()=>{});
     const data=await request(url+"?userId="+encodeURIComponent(userId));
     version.value=data.version;
-    chat.value=data.lines;
-    const endpoint=data.lines.at(-2)?.endpoint;
-    const prior=props.providers.find(row=>row.id+"|"+row.baseUrl===endpoint);
-    if(prior)selected.value=prior.id;
-    const last=data.lines.at(-1)?.proposal;
-    proposal.value=last?{task:last.task,items:last.items,before:fingerprint(last.revisionId,last.rowVersion,last.layers)}:null;
+    lines.value=data.lines;
     ready.value=true;
-    await scrollToLast();
-    field.value?.focus({preventScroll:true});
-  }catch(failure){error.value=failure.message;}
+    selectTopic(prefer||topics.value[0]?.id||"main");
+  }catch{error.value="会话加载失败，请重新加载。";}
 }
 onMounted(()=>{
   observer=new ResizeObserver(fit);
@@ -111,68 +153,122 @@ onMounted(()=>{
   restore();
 });
 onBeforeUnmount(()=>{
+  player?.close();
+  clearInterval(clock);
   observer.disconnect();
   window.removeEventListener("resize",fit);
 });
-async function clearChat(){
-  if(!clearing.value){clearing.value=true;return;}
+async function removeTopic(id){
+  if(pending.value)return;
   pending.value=true;
   try{
-    await send(url+"/clear",{userId,version:version.value});
-    version.value="";
-    chat.value=[];
-    proposal.value=null;
-    error.value="";
-  }catch(failure){error.value=failure.message;ready.value=false;}
-  finally{pending.value=false;clearing.value=false;}
+    await send(url+"/clear",{thread:id,userId,version:version.value});
+    drafts.delete(id);
+    failures.value.delete(id);
+    if(active.value===id)input.value="";
+    pending.value=false;
+    await restore(id===active.value?undefined:active.value);
+  }catch(failure){
+    drawer.value=false;
+    error.value=failure.message;
+    ready.value=false;
+  }finally{pending.value=false;deleting.value="";}
 }
+function toggleDrawer(){
+  drawer.value=!drawer.value;
+  deleting.value="";
+  nextTick(()=>(drawer.value?newButton:drawerButton).value?.focus());
+}
+async function close(){
+  if(drawer.value)return toggleDrawer();
+  if(closing)return;
+  closing=true;
+  const panelEl=panel.value;
+  let flight;
+  const orb=window.document.querySelector(".orb-anchor button");
+  if(!reducedMotion()&&orb&&panelEl.animate){
+    const from=panelEl.getBoundingClientRect(),to=orb.getBoundingClientRect();
+    const x=to.x+to.width/2-from.x-from.width/2, y=to.y+to.height/2-from.y-from.height/2;
+    flight=panelEl.animate([
+      {transform:"translate(0,0) scale(1)",opacity:1},
+      {transform:"translate("+x+"px,"+y+"px) scale(.055)",opacity:0}
+    ],{duration:340,easing:"cubic-bezier(.5,.04,.26,1)",fill:"forwards"});
+    await flight.finished.catch(()=>{});
+  }
+  if(panel.value){emit("close");orb?.focus({preventScroll:true});}
+  await nextTick();
+  flight?.cancel();
+  closing=false;
+}
+watch(()=>props.visible,async visible=>{
+  if(!visible)return;
+  await nextTick();
+  fit();
+  scrollToLast();
+  field.value?.focus({preventScroll:true});
+});
 function enter(event){
-  if(event.isComposing||event.shiftKey)return;
+  if(event.isComposing||event.shiftKey||pending.value)return;
   event.preventDefault();
   ask();
 }
 async function ask(){
   if(!ready.value||props.saving||pending.value||!model.value||!input.value.trim())return;
-  const message=input.value.trim(), before=signature.value, doc=props.document, target=model.value;
+  const message=input.value.trim(),doc=props.document,target=model.value;
   if(!target.hasApiKey){error.value="请先在模型设置中配置密钥。";return;}
+  const body={rowVersion:doc.rowVersion,revisionId:doc.currentRevisionId,provider:target.id,
+    model:target.model,baseUrl:target.baseUrl,remoteConsent:true,message,
+    layers:JSON.parse(JSON.stringify(props.layers)),userId,thread:active.value,version:version.value,
+    thinking:thinking.value&&["deepseek","aliyun"].includes(target.id)};
   pending.value=true;
-  clearing.value=false;
+  following.value=true;
   error.value="";
   sending.value=message;
   input.value="";
+  live.value={text:"",reasoning:"",elapsed:0,thinking:body.thinking};
+  const start=performance.now();
+  clock=setInterval(()=>{if(live.value)live.value.elapsed=performance.now()-start;},100);
+  player=playback((reasoning,text,reviewing)=>{
+    Object.assign(live.value,{reasoning,text,reviewing});
+    scrollToLast();
+  });
   scrollToLast();
   try{
-    const call=send(url,{
-      rowVersion:doc.rowVersion,revisionId:doc.currentRevisionId,provider:target.id,
-      model:target.model,baseUrl:target.baseUrl,remoteConsent:true,message,layers:props.layers,
-      userId,version:version.value,thinking:thinking.value
-    });
+    const call=sendChat(url,body,player.receive);
     inFlight.set(thread,call);
     const result=await call;
     if(!field.value)return;
+    await player.finish(result);
+    if(!field.value)return;
     version.value=result.version;
-    chat.value=[...chat.value.slice(-78),{role:"user",text:message},
-      {role:"assistant",text:result.reply,model:target.model,reasoning:result.reasoning}];
-    proposal.value=result.task?{...result,before}:null;
+    const last=chat.value.at(-1);
+    if(last)delete last.proposal;
+    const answer={...result,role:"assistant",text:result.reply,model:target.model};
+    if(result.task)answer.proposal={task:result.task,items:result.items,revisionId:body.revisionId,
+      rowVersion:body.rowVersion,layers:body.layers};
+    lines.value=[...lines.value.slice(-78),{role:"user",text:message,thread:body.thread,revision:body.revisionId,
+      endpoint:target.id+"|"+target.baseUrl},answer];
   }catch(failure){
-    input.value=message;
-    error.value=failure.message;
-    if(failure.code==="chatConflict")ready.value=false;
+    if(!input.value)input.value=message;
+    else failures.value.set(active.value,message);
+    error.value=failure.code?failure.message:"回复中断，请重新加载会话后核对。";
+    if(!failure.code||failure.code==="chatConflict")ready.value=false;
   }finally{
+    player.close();
+    clearInterval(clock);
     inFlight.delete(thread);
+    live.value=null;
     sending.value="";
     pending.value=false;
     await scrollToLast();
-    field.value?.focus({preventScroll:true});
   }
 }
-const saved=ref("");
 function apply(){
-  if(props.saving||proposal.value?.before!==signature.value||pending.value)return;
-  const turn=version.value;
+  if(props.saving||stale.value||pending.value||!proposal.value)return;
+  const turn=proposal.value;
   emit("apply",proposal.value,(ok,reason)=>{
-    if(turn!==version.value)return;
-    if(ok){proposal.value=null;saved.value=turn;}
+    if(turn!==proposal.value)return;
+    if(ok){saved.value=turn;}
     else error.value=reason||"没有确认保存，请在工作区核对。";
   });
 }
@@ -182,139 +278,202 @@ async function copy(text){
 }
 </script>
 <template>
-  <aside ref="panel" :style="position" class="annotation-chat" aria-label="对话助手" @keydown.esc="emit('close')">
-    <header>
+  <aside ref="panel" :style="position" class="annotation-chat" aria-label="对话助手" @keydown.esc.stop="close">
+    <header :inert="drawer">
+      <button ref="drawerButton" class="tool-button" aria-label="会话管理" title="会话管理" :aria-expanded="drawer" @click="toggleDrawer"><AppIcon name="rows" :size="18"/></button>
       <div class="chat-grip" title="拖动窗口" @pointerdown="startDrag" @pointermove="move" @lostpointercapture="drag=null">
-        <AppIcon name="pin" :size="16"/><strong :title="document.title">{{document.title}}</strong>
-        <span>{{Object.keys(layers).length}} 层标注</span>
+        <AppIcon name="pin" :size="15"/><strong :title="document.title">{{document.title}}</strong>
+        <span>{{Object.keys(layers).length}} 层</span>
       </div>
-      <button v-if="chat.length" class="tool-button" :disabled="pending" title="清空本篇会话" aria-label="清空本篇会话" @click="clearing=!clearing"><AppIcon name="trash" :size="17"/></button>
       <button class="tool-button" title="左右停靠" aria-label="左右停靠" @click="dock"><AppIcon name="panel" :size="17"/></button>
-      <button aria-label="关闭助手" class="tool-button" @click="emit('close')"><AppIcon name="close"/></button>
+      <button aria-label="关闭助手" class="tool-button" @click="close"><AppIcon name="close"/></button>
     </header>
-    <div v-if="clearing" class="clear-row">删除本篇的个人对话？<button @click="clearing=false">取消</button><button :disabled="pending" @click="clearChat">确认清空</button></div>
     <span v-if="!ready&&!error" role="status">正在加载会话…</span>
-    <div ref="log" class="chat-log" role="log" aria-live="polite">
+    <div ref="log" class="chat-log" role="log" :inert="drawer" @scroll="track">
       <section v-if="!chat.length&&!sending&&ready" class="welcome">
         <span class="assistant-orb"><OrbFace state="idle"/></span>
         <h2>今天想聊些什么？</h2>
-        <button v-for="(question,i) in suggestions" :key="question" class="chat-choice" :style="{'--i':i}" @click="input=question;field.focus()">{{question}}<AppIcon name="arrow" :size="17"/></button>
+        <button v-for="(question,i) in suggestions" :key="question" class="chat-choice" :style="{'--i':i}" @click="input=question;field.focus()">
+          <AppIcon :name="['paragraphs','ner','pos'][i]" :size="16"/><span>{{question}}</span><AppIcon name="arrow" :size="16"/>
+        </button>
       </section>
       <template v-for="(line,i) in chat" :key="i">
-        <p v-if="line.role==='user'" class="user">{{line.text}}</p>
+        <p v-if="line.role==='user'" class="user"><small v-if="line.revision&&line.revision!==document.currentRevisionId">来自旧修订 · </small>{{line.text}}</p>
         <article v-else class="answer">
-          <span class="assistant-orb"><OrbFace state="idle"/></span>
-          <div>
-            <details v-if="line.reasoning"><summary>思考过程</summary><p>{{line.reasoning}}</p></details>
-            <template v-for="(part,k) in line.text.split('&#96;&#96;&#96;')" :key="k">
-              <pre v-if="k%2">{{part.trim()}}</pre>
-              <p v-else><template v-for="(chunk,j) in part.split('**')" :key="j"><strong v-if="j%2">{{chunk}}</strong><template v-else>{{chunk}}</template></template></p>
-            </template>
-            <div class="answer-tools"><span>{{line.model}}</span><button @click="copy(line.text)">复制</button>
-              <button v-if="i===chat.length-1" :disabled="pending" @click="input=chat[i-1].text;field.focus()">重新提问</button>
+          <div class="byline">
+            <span class="assistant-orb"><OrbFace state="idle"/></span><strong>{{line.model}}</strong>
+            <small v-if="line.elapsedMs!=null">{{seconds(line.elapsedMs)}}</small>
+          </div>
+          <details v-if="line.reasoning"><summary>已思考 {{line.thinkingMs!=null?seconds(line.thinkingMs):''}}</summary><p>{{line.reasoning}}</p></details>
+          <ChatMessage :line="line"/>
+          <section v-if="line.proposal&&i===chat.length-1" class="proposal">
+            <strong>{{taskNames[proposal.task]}} · {{changes.length}} 项变更</strong>
+            <div class="edits">
+              <div v-for="({before,after},k) in changes" :key="k" class="delta">
+                <div><b :class="!after?'removed':!before?'added':''">{{!after?'移除':!before?'新增':'修改'}}</b>
+                  <strong>{{(after||before).word}}</strong><small>{{(after||before).position}}</small></div>
+                <div v-if="before?.label||after?.label">
+                  <span v-if="before?.label" class="chat-tag" :class="'tag-'+(tagCode(before.label)||'other')">{{tagText(before.label)}}</span>
+                  <AppIcon v-if="before&&after" name="arrow" :size="15"/>
+                  <span v-if="after?.label" class="chat-tag" :class="'tag-'+(tagCode(after.label)||'other')">{{tagText(after.label)}}</span>
+                </div>
+                <small v-if="before?.note">{{before.note}}</small>
+                <small v-if="after?.note">{{after.note}}</small>
+              </div>
             </div>
+            <p v-if="saved===line.proposal" class="confirmed" role="status">已保存至原文标注</p>
+            <p v-else-if="stale">标注版本已变化，请重新核对。</p>
+            <template v-else-if="changes.length">
+              <p v-if="proposal.task==='segmentation'&&layers.pos">更改分词后，需重新标注词性。</p>
+              <button class="apply" :disabled="pending||saving" @click="apply">{{saving?'保存中…':'应用并保存快照'}}</button>
+              <small>一并保存其他图层的当前改动</small>
+            </template>
+          </section>
+          <div class="answer-tools">
+            <button @click="copy(line.text)">复制</button>
+            <button v-if="i===chat.length-1" :disabled="pending" @click="input=chat[i-1].text;field.focus()">重新提问</button>
           </div>
         </article>
       </template>
-      <template v-if="sending">
+      <template v-if="live">
         <p class="user">{{sending}}</p>
-        <article class="answer"><span class="assistant-orb working"><OrbFace state="busy"/></span><span role="status">正在回答…</span></article>
-      </template>
-      <div v-if="proposal&&!sending" class="proposal">
-        <strong>{{taskNames[proposal.task]}} · {{proposal.items.length}} 条</strong>
-        <p v-if="proposal.before!==signature">当前版本已变化，请重新提问。</p>
-        <template v-else-if="changes.length">
-          <div v-for="(change,i) in changes" :key="i" class="delta" :class="{add:change.add}">
-            <b>{{change.add?"新增":"移除"}}</b>{{change.name}}<em v-if="change.label">{{change.label}}</em>
-            <small>{{change.position}} {{change.note}}</small>
+        <article class="answer live" aria-live="off">
+          <div class="byline">
+            <span class="assistant-orb working"><OrbFace state="busy"/></span>
+            <strong>{{live.reviewing?'核对标注':live.text?'正在回答':live.reasoning||live.thinking?'思考中':'正在连接'}}</strong>
+            <small>{{seconds(live.elapsed)}}</small>
           </div>
-          <button class="btn btn-primary" :disabled="pending||saving" @click="apply">保存为快照</button>
-          <small>包含当前其他图层的改动</small>
-        </template>
-        <p v-else>与当前标注一致</p>
-      </div>
-      <p v-if="saved && saved===version" role="status">快照已保存</p>
+          <details v-if="live.reasoning" :open="!live.text"><summary>思考过程</summary><p>{{live.reasoning}}</p></details>
+          <ChatMessage :line="live"/>
+        </article>
+      </template>
     </div>
-    <div v-if="error" role="alert">{{error}} <button v-if="!ready" @click="restore">重新加载</button></div>
-    <form @submit.prevent="ask">
-      <textarea ref="field" v-model="input" maxlength="4000" rows="2" aria-label="输入消息" placeholder="询问这篇文本，或聊点别的…" :disabled="pending" @keydown.enter="enter"/>
+    <div v-if="error" role="alert">{{error}} <button v-if="!ready" @click="restore(active)">重新加载</button></div>
+    <div class="recovery" v-if="failed" :inert="drawer">
+      <span :title="failed">{{failed}}</span><button @click="recoverQuestion">{{input?'交换草稿':'恢复问题'}}</button>
+      <button aria-label="丢弃未发出的问题" @click="failures.delete(active)"><AppIcon name="close" :size="14"/></button>
+    </div>
+    <form @submit.prevent="ask" :inert="drawer">
+      <textarea ref="field" v-model="input" maxlength="4000" rows="2" aria-label="输入消息" placeholder="询问这篇文本，或聊点别的…" @keydown.enter="enter"/>
       <footer>
-        <button v-if="!providers.length" type="button" class="chat-new" @click="emit('reload')">重新加载模型</button>
-        <div v-else class="picker-shell" :inert="pending"><ModelPicker v-model="selected" :providers="providers" @configure="emit('configure')"/></div>
-        <button v-if="['deepseek','aliyun'].includes(selected)" type="button" class="think" :disabled="pending" :aria-pressed="thinking" @click="thinking=!thinking">深度思考</button>
+        <button v-if="!providers.length" type="button" @click="emit('reload')">重新加载模型</button>
+        <ChatModel v-else v-model="selected" :providers="providers" @configure="emit('configure')"/>
+        <button v-if="['deepseek','aliyun'].includes(selected)" type="button" class="think" :aria-pressed="thinking" @click="thinking=!thinking">
+          <AppIcon name="spark" :size="15"/>深度思考</button>
         <button class="send" aria-label="发送" :disabled="!ready||saving||pending||!model||!input.trim()"><AppIcon name="arrow"/></button>
       </footer>
     </form>
     <small class="disclosure" :title="model?.baseUrl">发送将附上原文、标注和相关对话，使用{{model?.name||'模型'}}额度</small>
+    <Transition name="drawer">
+      <div v-if="drawer" class="drawer-backdrop" @click.self="toggleDrawer">
+        <nav aria-label="本篇会话">
+          <div class="drawer-title"><strong>本篇会话</strong><button class="tool-button" aria-label="收起会话" @click="toggleDrawer"><AppIcon name="panel" :size="17"/></button></div>
+          <button class="start" ref="newButton" :disabled="pending||!ready" @click="newThread"><AppIcon name="plus" :size="16"/>开启新对话</button>
+          <p v-if="pending">回复结束后可切换会话</p>
+          <p v-else-if="!topics.length">还没有会话</p>
+          <section v-for="topic in topics" :key="topic.id" :class="{current:active===topic.id}">
+            <button class="topic" :title="topic.title" :disabled="pending||!ready" @click="selectTopic(topic.id)">{{topic.title}}</button>
+            <button class="tool-button" :disabled="pending||!ready" aria-label="删除会话" @click="deleting=topic.id"><AppIcon name="trash" :size="15"/></button>
+            <div v-if="deleting===topic.id" class="confirm">删除此会话？<button @click="deleting=''">取消</button><button :disabled="pending" @click="removeTopic(topic.id)">删除</button></div>
+          </section>
+        </nav>
+      </div>
+    </Transition>
   </aside>
 </template>
 <style scoped>
 .annotation-chat{
-  position:fixed;right:clamp(12px,2vw,32px);bottom:18px;z-index:1050;
-  width:min(438px,calc(100vw - 24px));height:min(734px,calc(100dvh - 52px));
-  display:flex;flex-direction:column;gap:12px;padding:16px;
-  background:radial-gradient(ellipse 92% 50% at 68% 0%,color-mix(in srgb,var(--accent) 10%,transparent),transparent),var(--raised);
-  color:var(--text);border:1px solid var(--ring);border-radius:26px;
-  box-shadow:0 20px 68px #10245026,0 3px 12px #12254d10;
+  position:fixed;right:clamp(12px,2vw,32px);bottom:18px;z-index:1050;isolation:isolate;overflow:hidden;
+  width:min(462px,calc(100vw - 20px));height:min(754px,calc(100dvh - 52px));
+  display:flex;flex-direction:column;gap:11px;padding:14px;
+  background:radial-gradient(ellipse 84% 32% at 62% 0%,color-mix(in srgb,var(--accent) 7%,transparent),transparent),var(--raised);
+  color:var(--text);border:1px solid var(--ring);border-radius:26px;box-shadow:0 20px 68px #10245026,0 3px 12px #12254d10;
   font-size:14px;line-height:1.7;overflow-wrap:anywhere;
 }
-header,footer,.chat-grip,.answer-tools,.clear-row,.delta{display:flex;align-items:center;gap:7px}
+header,footer,.chat-grip,.answer-tools,.byline,.delta>div,.drawer-title,.start,.think,.confirm{display:flex;align-items:center;gap:7px}
 header,footer{flex-wrap:nowrap}
 button{color:inherit;background:transparent;border:0}
+button:disabled{opacity:.48;cursor:default}
+button:enabled:hover,summary:hover{color:var(--accent)}
+.tool-button{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;flex:none;padding:0}
+.tool-button:hover,.answer-tools button:hover{background:var(--bg-hover)}
 .chat-grip{flex:1;cursor:grab;min-width:0;user-select:none;touch-action:none;padding:7px 10px;
-  background:var(--raised);border:1px dashed var(--ring);border-radius:12px;font-size:13px}
+  background:var(--raised);border:1px solid var(--line);border-radius:12px;font-size:13px}
 .chat-grip:active{cursor:grabbing}
-.chat-grip strong,.answer-tools span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chat-grip span,small,.answer-tools,summary{font-size:12px;color:var(--text-2)}
-.chat-grip span,.answer-tools button{white-space:nowrap}
-.chat-grip svg{color:var(--accent);flex:none}
-.clear-row{font-size:13px;justify-content:end}
-.clear-row button:last-child,[role=alert]{color:var(--danger,#c13540)}
-.chat-log{min-height:0;flex:1;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;padding:4px}
-.welcome{display:grid;gap:10px;align-content:center;min-height:100%;padding:12px}
-.welcome h2{text-align:center;font-size:21px;letter-spacing:-.5px;margin:12px 0 22px}
+.chat-grip strong,.byline strong,.topic{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-grip span,small,.answer-tools,summary,.drawer-backdrop p{font-size:12px;color:var(--text-2)}
+.chat-grip span,.byline small,.delta small:first-of-type{margin-left:auto;white-space:nowrap}
+.chat-grip svg,.chat-choice svg{color:var(--accent);flex:none}
+.chat-log{min-height:0;flex:1;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;padding:6px 4px;overflow-anchor:none}
+.welcome{display:grid;gap:9px;align-content:center;min-height:100%;padding:12px}
+.welcome h2{text-align:center;font-size:22px;letter-spacing:-.5px;margin:12px 0 20px}
 .annotation-chat .assistant-orb{position:relative;inset:auto;justify-self:center}
-.chat-choice{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;
-  background:var(--raised);border-radius:16px;padding:12px 16px;border:1px solid var(--line);box-shadow:0 3px 9px #132a5009}
-.chat-choice svg{color:var(--accent);flex:none}
-.chat-log p{white-space:pre-wrap;margin:0 0 10px}
-.user{width:fit-content;max-width:86%;margin:0 0 20px auto!important;background:var(--accent-soft);border-radius:19px 19px 5px;padding:10px 16px}
-.answer{display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;margin-bottom:22px}
-.answer .assistant-orb{transform:scale(.63);margin:-10px}
-.answer-tools{gap:10px}
-.answer-tools span{margin-right:auto}
-.answer-tools button:hover,summary:hover{color:var(--accent)}
-details p{font-size:13px;color:var(--text-2);border-left:2px solid var(--ring);padding-left:10px}
+.annotation-chat .welcome .chat-choice{display:flex;align-items:center;gap:10px;text-align:left;min-height:44px;
+  background:var(--raised);border-radius:15px;padding:11px 14px;border:1px solid var(--line);box-shadow:0 3px 9px #132a5009}
+.chat-choice span{flex:1}
+.user{width:fit-content;max-width:86%;margin:0 0 14px auto;white-space:pre-wrap;background:var(--accent-soft);border-radius:19px 19px 5px;padding:9px 15px}
+.answer{border:1px solid var(--line);border-radius:21px;padding:12px 15px 10px;margin:0 0 24px;box-shadow:0 4px 14px #283f7610;background:var(--raised)}
+.byline{font-size:12px;margin-bottom:10px;min-height:29px}
+.byline .assistant-orb{transform:scale(.56);margin:-12px -6px -12px -13px;flex:none}
+.live .byline strong{color:var(--accent)}
+.answer-tools{justify-content:end}
+.answer-tools button{padding:3px 7px;border-radius:7px}
+details p{font-size:13px;color:var(--text-2);border-left:2px solid var(--ring);padding-left:10px;white-space:pre-wrap;margin:6px 0 14px}
 summary{margin-bottom:8px;cursor:pointer}
-pre,.proposal{background:var(--bg-muted);padding:12px;border-radius:14px}
-.proposal button{margin:12px 8px 0 0}
-.delta{flex-wrap:wrap;margin-top:8px;font-size:13px}
-.delta b,.delta em{border-radius:7px;font-size:12px;padding:2px 7px;font-style:normal;background:var(--accent-soft);color:var(--accent)}
-.delta b{background:#ffe6e4;color:#a62a33}
-.delta.add b{background:#d9f7ec;color:#086b50}
-.delta small{margin-left:auto}
-form{border-radius:21px;box-shadow:0 4px 20px #14254a0c;border:1px solid var(--line);background:var(--raised);padding:12px}
-form:focus-within{border-color:var(--ring);box-shadow:0 4px 22px #2166f113}
-textarea{width:100%;border:0;outline:none;resize:none;background:none;color:inherit;padding:0 4px}
-.picker-shell{flex:1;min-width:0}
-.picker-shell :deep(.agent-picker-trigger){max-width:100%;font-size:12px;box-shadow:none;padding:6px 9px;min-height:34px;height:auto}
-.picker-shell :deep(.agent-picker-trigger small){display:none}
-.think,.send{border-radius:30px;background:var(--bg-muted);font-size:12px;white-space:nowrap;padding:7px 11px}
-.think[aria-pressed=true]{color:var(--accent);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--ring)}
-.send{background:var(--accent);color:white;width:36px;height:36px;display:grid;place-items:center;padding:0}
+.annotation-chat :deep(.chat-tag){display:inline-block;background:var(--wash,var(--accent-soft));color:var(--tag,var(--accent));font-size:12px;border-radius:7px;padding:1px 6px;margin-inline:2px;font-weight:550}
+.proposal{padding:12px;margin:10px 0;background:color-mix(in srgb,var(--accent) 3%,var(--raised));border-radius:15px;border:1px solid var(--ring)}
+.edits{max-height:240px;overflow:auto;overscroll-behavior:contain;margin:8px 0}
+.delta{border-top:1px solid var(--line);padding:9px 0;display:grid;gap:6px;font-size:13px}
+.delta b{border-radius:7px;font-size:12px;padding:2px 7px;background:var(--accent-soft);color:var(--accent);flex:none}
+.delta .removed{background:#ffe6e4;color:#a62a33}
+.delta .added,.confirmed{background:#d9f7ec;color:#086b50}
+.delta>small:first-of-type{white-space:normal;margin:0}
+.proposal p{font-size:13px;margin:6px 0}
+.proposal>small{display:block;text-align:center;margin:5px 0 0}
+form{position:relative;border-radius:22px;box-shadow:0 4px 20px #14254a0c;border:1px solid var(--line);background:var(--raised);padding:11px;transition:border-color .18s,box-shadow .18s}
+form:focus-within{border-color:var(--ring);box-shadow:0 4px 22px #2166f113,0 0 0 2px var(--accent-soft)}
+.annotation-chat form textarea,.annotation-chat form textarea:focus-visible{display:block;width:100%;border:0;outline:none!important;box-shadow:none!important;resize:none;background:none;color:inherit;padding:1px 4px;margin:0 0 8px;font:inherit}
+.think,.send,.apply,.start{border-radius:99px;white-space:nowrap;font-size:12px;padding:7px 11px;justify-content:center}
+.think,.start{border:1px solid var(--line)}
+.think[aria-pressed=true]{color:var(--accent);background:var(--accent-soft);border-color:var(--ring)}
+.send,.apply,.send:enabled:hover,.apply:enabled:hover{background:var(--accent);color:white}
+.send{width:36px;height:36px;display:grid;place-items:center;padding:0;flex:none}
 .send svg{rotate:-90deg}
-.send:disabled{opacity:.4}
+.apply,.start{width:100%;font-size:13px}
 .disclosure{text-align:center;font-size:11px}
+.recovery{display:flex;align-items:center;gap:5px;font-size:12px}
+.recovery span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.recovery button{color:var(--accent)}
+.drawer-backdrop{position:absolute;inset:0;background:#1524471a;z-index:5}
+nav{height:100%;width:min(306px,86%);padding:16px;background:var(--raised);box-shadow:8px 0 35px #1b305318;overflow:auto;overscroll-behavior:contain}
+.drawer-title{justify-content:space-between}
+.start{margin:15px 0;box-shadow:var(--lift);min-height:40px}
+nav section{display:grid;grid-template-columns:minmax(0,1fr) 34px;align-items:center;margin:4px 0;padding:4px;border-radius:12px}
+nav section:hover{background:var(--bg-hover)}
+nav section.current{background:var(--accent-soft);color:var(--accent)}
+.topic{padding:7px 9px;text-align:left}
+.confirm{grid-column:1/-1;justify-content:flex-end;font-size:12px}
+.confirm button:last-child,[role=alert]{color:var(--danger,#bc2945)}
+[role=alert]{max-height:85px;overflow:auto}
 @media(max-width:480px),(max-height:500px){
-  .annotation-chat{gap:6px;padding:10px;bottom:10px}
+  .annotation-chat{gap:7px;padding:10px;bottom:10px;right:10px}
   .welcome{padding:4px}
-  .chat-grip span{font-size:10px}
   .chat-grip{padding-inline:6px;gap:4px}
-  .picker-shell :deep(.agent-picker-trigger span){max-width:16vw}
+  .think{gap:4px;padding-inline:7px}
+  .answer{padding:11px}
+  .chat-grip span{font-size:11px}
 }
+@media(max-width:360px){.think svg,.chat-grip span{display:none}}
 @media(max-height:500px){textarea{height:30px}.welcome h2,.welcome .assistant-orb{display:none}}
 @media(prefers-reduced-motion:no-preference){
   :global(html:not([data-motion=reduced]) .annotation-chat .chat-choice){animation:choice-in .38s ease-out backwards;animation-delay:calc(var(--i)*65ms)}
+  :global(html:not([data-motion=reduced]) .annotation-chat .live .byline strong){animation:pulse-chat 1.6s ease-in-out infinite alternate}
+  :global(html[data-motion=reduced] .annotation-chat .drawer-backdrop),:global(html[data-motion=reduced] .annotation-chat .drawer-backdrop nav){transition:none!important}
+  .drawer-enter-active,.drawer-leave-active{transition:opacity .23s ease}
+  .drawer-enter-active nav,.drawer-leave-active nav{transition:transform .23s cubic-bezier(.18,.8,.22,1)}
+  .drawer-enter-from,.drawer-leave-to{opacity:0}
+  .drawer-enter-from nav,.drawer-leave-to nav{transform:translateX(-100%)}
 }
+@keyframes pulse-chat{to{opacity:.53}}
 @keyframes choice-in{from{opacity:0;translate:0 8px}}
 </style>

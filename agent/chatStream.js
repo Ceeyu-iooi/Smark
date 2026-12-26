@@ -1,0 +1,48 @@
+import { requireValue } from "./contract.js";
+import { parseStrictJson } from "./json.js";
+import { readProviderEnvelope } from "./providerCompletion.js";
+
+/** Decode a single OpenAI-compatible completion. A usage-only frame may follow stop.
+ * Never retry the provider, forward diagnostic frames or accept a truncated stream. */
+export async function readCompletion(response, emit) {
+  const stream = emit && response.headers.get("content-type")?.includes("text/event-stream");
+  const buffers = [], decoder = new TextDecoder("utf-8", {fatal:true});
+  const message = {content:"", reasoning_content:""};
+  const choice = {message};
+  const result = {choices:[choice]};
+  let length = 0, partial = "", done = false;
+  function event(data) {
+    if (!data) return;
+    requireValue(!done, "invalidProviderResponse");
+    if (data === "[DONE]") { done = true; return; }
+    const frame = parseStrictJson(data);
+    requireValue(!frame.error && Array.isArray(frame.choices) && frame.choices.length <= 1, "invalidProviderResponse");
+    for (const key of ["id","model","usage"]) if (frame[key] != null) result[key] = frame[key];
+    if (!frame.choices.length) return;
+    const {delta = {}, finish_reason, index = 0} = frame.choices[0];
+    requireValue(index === 0 && !choice.finish_reason && !delta?.refusal &&
+      !delta?.tool_calls?.length && !delta?.function_call, "invalidProviderResponse");
+    for (const key of ["reasoning_content","content"]) {
+      const value = delta?.[key];
+      if (!value) continue;
+      requireValue(typeof value === "string" && message[key].length + value.length <= 16000, "responseTooLarge");
+      message[key] += value;
+      emit(key === "content" ? "reply" : "reasoning", value);
+    }
+    if (finish_reason) choice.finish_reason = finish_reason;
+  }
+  for await (const bytes of response.body) {
+    length += bytes.length;
+    requireValue(length <= 8 * 1024 * 1024, "responseTooLarge");
+    if (!stream) { buffers.push(bytes); continue; }
+    partial += decoder.decode(bytes, {stream:true});
+    const frames = partial.split(/\r?\n\r?\n/);
+    partial = frames.pop();
+    requireValue(partial.length <= 256 * 1024, "responseTooLarge");
+    for (const frame of frames) event(frame.split(/\r?\n/).filter(s => s.startsWith("data:"))
+      .map(s => s.slice(5).trimStart()).join("\n").trim());
+  }
+  if (!stream) return readProviderEnvelope(Buffer.concat(buffers));
+  requireValue(done && !(partial + decoder.decode()).trim(), "incompleteCompletion");
+  return result;
+}

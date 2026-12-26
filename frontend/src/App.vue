@@ -1854,7 +1854,8 @@ function discardChanges() {
   notice.value = "没有需要放弃的修改。";
 }
 
-const chatting=ref(false), overText=ref(false);
+const chatting=ref(false), chatLoaded=ref(false), overText=ref(false);
+watch(chatting,visible=>{if(visible)chatLoaded.value=true;});
 const assistantAvailable=computed(()=>page.value==="workspace" && current.value && canAnnotate.value &&
   !isHistorical.value && !sourceEditing.value && !processing.value &&
   !current.value.archived && !conflictPending.value);
@@ -1862,6 +1863,7 @@ const canAssist=computed(()=>assistantAvailable.value && !saving.value);
 const assistantLayers=computed(()=>editing.value?draftLayers.value:rawFromLayers(visibleLayers.value,displayText.value));
 watch([()=>current.value?.id,()=>current.value?.currentRevisionId,()=>page.value],()=>{
   chatting.value=false;
+  chatLoaded.value=false;
   overText.value=false;
 });
 async function applySuggestion({task,items},done){
@@ -1870,6 +1872,7 @@ async function applySuggestion({task,items},done){
   if(!editing.value)return;
   remember(task);
   draftLayers.value[task]=items;
+  if(task==="segmentation")delete draftLayers.value.pos;
   activeLayer.value=task;
   hiddenTags.value=[];
   // The chat action explicitly saves the entire current layer set as a snapshot.
@@ -1888,7 +1891,7 @@ async function applySuggestion({task,items},done){
   >
     <ToastStack :notice="notice" @received="notice = ''" />
     <UpdatesDialog ref="updates" :ready="!loading && !loadError" @explore="exploreUpdate"/>
-    <AnnotationChat v-if="chatting && assistantAvailable" :key="current.id" @configure="settingsTab='model'; openSettings()" :saving="saving" @reload="loadModelPreferences"
+    <AnnotationChat v-if="chatLoaded && assistantAvailable" v-show="chatting" :visible="chatting" :key="current.id" @configure="settingsTab='model'; openSettings()" :saving="saving" @reload="loadModelPreferences"
       :providers="modelPreferences.providers" :document="current" :provider="provider"
       :layers="assistantLayers" @close="chatting=false" @apply="applySuggestion"/>
     <TopNavigation :can-assist="!!canAssist" @assist="chatting=true" @over="overText=$event"

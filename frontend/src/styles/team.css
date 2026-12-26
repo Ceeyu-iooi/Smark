@@ -19,9 +19,15 @@
 .avatar-picker button {padding:3px;border:1px solid transparent; border-radius:50%; background:transparent}
 .avatar-picker button:hover {background:var(--accent-soft)}
 .avatar-picker button[aria-pressed=true] {border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft)}
+@media(max-width:760px){.rail-handle{display:none}}
 @media(min-width:761px) {
   .workspace-app {transition:grid-template-columns .24s ease}
-  .workspace-app > .sidebar {width:240px; transition:transform .24s ease,visibility .24s; background:var(--sidebar)}
+  .workspace-app.rail-drag {transition:none;user-select:none;cursor:col-resize}
+  .workspace-app > .sidebar:not(.is-collapsed) {position:relative}
+  .rail-handle {position:absolute;right:-5px;inset-block:0;z-index:3;width:10px;cursor:col-resize;touch-action:none}
+  .rail-handle::after{content:"";display:block;margin:5vh auto;width:3px;height:90%;background:var(--accent);opacity:0;border-radius:6px;transition:opacity .18s}
+  .rail-handle:is(:hover,:focus-visible)::after,.rail-drag .rail-handle::after{opacity:.55}
+  .workspace-app > .sidebar {width:var(--rail-width,240px); transition:transform .24s ease,visibility .24s; background:var(--sidebar)}
   .workspace-app > .sidebar.is-collapsed {transform:translateX(-102%);pointer-events:none}
   .workspace-app > .sidebar.is-peeking {position:fixed; inset:8px auto 8px 8px; height:auto; transform:none; visibility:visible; pointer-events:auto; border:1px solid var(--line); border-radius:16px; box-shadow:0 12px 42px #13172926;z-index:60}
   .workspace-app.sidebar-collapsed .workspace-navigation .sidebar-toggle {position:absolute;left:12px}
