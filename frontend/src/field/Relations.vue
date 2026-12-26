@@ -1,6 +1,11 @@
 <script setup>
-import {ref} from 'vue'
+import {ref,onBeforeUnmount} from 'vue'
 const editor=ref()
+const frame=ref()
+onBeforeUnmount(()=>{
+  if(document.fullscreenElement===editor.value) document.exitFullscreen().catch(()=>{})
+  if(frame.value) frame.value.src="about:blank"
+})
 function expand(){
   if(document.fullscreenElement)document.exitFullscreen()
   else editor.value.requestFullscreen()
@@ -13,7 +18,7 @@ function expand(){
 
       <button class="tool-button" @click="expand">切换全屏</button></details>
 
-    <iframe title="drawDB 数据库设计器" src="/diagram/index.html" allowfullscreen/>
+    <iframe ref="frame" title="drawDB 数据库设计器" src="/diagram/index.html" allowfullscreen/>
   </section>
 </template>
 <style scoped>

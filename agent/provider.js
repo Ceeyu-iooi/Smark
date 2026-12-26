@@ -133,6 +133,7 @@ export function buildRequest(config, text, tasks, context = {}) {
     max_tokens: config.maxOutputTokens || 8192,
     stream: false,
   };
+  if (context.assistant) body.messages = context.assistant.messages;
   if (config.jsonMode !== false)
     body.response_format = { type: "json_object" };
   if (config.id === "deepseek") body.thinking = { type: "disabled" };
@@ -161,10 +162,10 @@ export async function generate(config, text, tasks, context = {}) {
     totalTokens: null,
     durationMs: null,
     errorCode: null,
-    promptVersion,
+    promptVersion: context.assistant?.version ?? promptVersion,
     // 仅说明本次请求是否具备可复用的稳定前缀，以及估算长度（estimate，不是计费数字）。
     cacheScope: "prefix",
-    stablePrefixTokensEstimate: estimateStablePrefixTokens(systemPrompt),
+    stablePrefixTokensEstimate: estimateStablePrefixTokens(context.assistant?.messages[0].content ?? systemPrompt),
   };
   const logPath = resolve(runtimeRoot, "model-logs", id + ".json");
   await atomicJson(logPath, log);

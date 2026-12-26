@@ -11,9 +11,9 @@ import AppIcon from "./AppIcon.vue";
 import { sessionUser } from "../session.js";
 import { indexDocumentStatus } from "../annotationPresentation.js";
 import { avatars } from "../avatars.js";
-import logo from "../assets/semanote.svg";
+import logo from "../assets/semanote-logo.png";
 const props = defineProps({
-  providers: Array, submission:Object, recentImports:Array,
+  canAssist:Boolean, providers: Array, submission:Object, recentImports:Array,
   jobs: { type: Array, default: () => [] },
   page: String, currentJob:Object, progress:Object, importing:Boolean,
   activeCount: Number,
@@ -24,7 +24,7 @@ const props = defineProps({
 });
 const provider = defineModel("provider");
 const emit = defineEmits([
-  "create", "configure",
+  "create", "configure", "assist", "over",
   "navigate",
   "settings", "updates",
   "exit",
@@ -281,7 +281,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
         <AppIcon :name="icon" :size="16"/>{{ label }}
       </button>
     </nav>
-    <ActivityOrb :submission="submission" :recent-imports="recentImports" :jobs="jobs" :current-job="currentJob" :progress="progress" :importing="importing" @queue="navigate('jobs')" />
+    <ActivityOrb :can-assist="canAssist" @assist="emit('assist')" @over="emit('over',$event)" :submission="submission" :recent-imports="recentImports" :jobs="jobs" :current-job="currentJob" :progress="progress" :importing="importing" @queue="navigate('jobs')" />
     <ModelPicker v-model="provider" :providers="providers" @configure="emit('configure')"/>
   </header>
 </template>

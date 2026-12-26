@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { assist } from "./assistant.js";
 import { annotate, manual } from "./agent.js";
 import { validateResponse, requireValue } from "./contract.js";
 import { parseStrictJson } from "./json.js";
@@ -24,7 +25,8 @@ try {
     new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(buffers)),
   );
   let result;
-  if (envelope.action === "manual") result = manual(envelope);
+  if (envelope.action === "assist") result = await assist(envelope);
+  else if (envelope.action === "manual") result = manual(envelope);
   else if (envelope.action === "validateAutomatic")
     result = validateResponse(envelope.request, envelope.response);
   else {

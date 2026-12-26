@@ -4,7 +4,8 @@ import AppIcon from "./AppIcon.vue";
 import LingxiChart from "./charts/LingxiChart.vue";
 import AnimatedNumber from "./AnimatedNumber.vue";
 import { dashboardModel } from "../dashboardModel.js";
-import { indexDocumentStatus } from "../annotationPresentation.js";
+import LayerFlow from "./LayerFlow.vue";
+import TeamActivity from "./TeamActivity.vue";
 
 const props = defineProps({
   documents: Array,
@@ -15,22 +16,11 @@ const emit = defineEmits(["navigate", "open", "create"]);
 const model = computed(() =>
   dashboardModel(props.documents, props.jobs, props.statistics),
 );
-const recent = computed(() => model.value.recent);
-const statuses = computed(() => indexDocumentStatus(recent.value, props.jobs));
 const running = computed(() => model.value.running);
 const failed = computed(() => model.value.failed);
 const rows = computed(() => model.value.rows);
 const entities = computed(() => model.value.entities);
 const entityTotal = computed(() => model.value.entityTotal);
-function date(value) {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? "—"
-    : new Intl.DateTimeFormat("zh-CN", {
-        month: "2-digit",
-        day: "2-digit",
-      }).format(parsed);
-}
 </script>
 
 <template>
@@ -108,61 +98,7 @@ function date(value) {
           ><small v-else>暂无失败或中断</small>
         </div>
       </article>
-      <article class="dashboard-panel dashboard-recent">
-        <div class="panel-heading">
-          <div>
-            <h2>最近文本</h2>
-            <p>按最近更新排序</p>
-          </div>
-          <button class="dashboard-link" @click="emit('navigate', 'library')">
-            全部文本 <AppIcon name="arrow" />
-          </button>
-        </div>
-        <div class="dashboard-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>更新</th>
-                <th>标题</th>
-                <th>状态</th>
-                <th><span class="visually-hidden">操作</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="document in recent" :key="document.id">
-                <td>{{ date(document.updatedAt) }}</td>
-                <td>
-                  <button
-                    class="document-link"
-                    @click="emit('open', document.id)"
-                  >
-                    {{ document.title }}
-                  </button>
-                </td>
-                <td>
-                  <span
-                    class="status-dot"
-                    :class="{ saved: document.currentSnapshotId }"
-                  ></span
-                  >{{ statuses.get(document.id) }}
-                </td>
-                <td>
-                  <button
-                    class="table-open"
-                    :aria-label="`打开 ${document.title}`"
-                    @click="emit('open', document.id)"
-                  >
-                    <AppIcon name="arrow" />
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="!recent.length" class="dashboard-empty">
-            还没有文本，创建或导入后会显示在这里。
-          </p>
-        </div>
-      </article>
+      <TeamActivity @open="emit('open',$event)" @team="emit('navigate','collaboration')"/>
       <article class="dashboard-panel dashboard-distribution">
         <div class="panel-heading">
           <div>
@@ -176,19 +112,7 @@ function date(value) {
             查看统计 <AppIcon name="arrow" />
           </button>
         </div>
-        <LingxiChart
-          v-if="rows.length"
-          type="bar"
-          :rows="
-            rows.map((item) => ({
-              date: item.name,
-              label: item.name,
-              total: item.value,
-            }))
-          "
-          unit="条"
-          title="标注图层"
-        />
+        <LayerFlow v-if="rows.length" :statistics="statistics"/>
         <p v-else class="dashboard-empty">
           保存标注后，这里会展示各图层条目数。
         </p>

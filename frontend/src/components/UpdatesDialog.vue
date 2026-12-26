@@ -9,11 +9,11 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
-  id:"0.1.3.1-5",tag:"Preview",
+  id:"0.1.3.1-6",tag:"Preview",
   cards:[
-    {title:"奶豆来值班",text:"切到新粗野主义，奶豆以原素材的无手造型跟随任务变换神情。经典和液态玻璃保留原来的灵动球。",target:"appearance",action:"选个主题"},
-    {title:"在原文里校对",text:"悬停圆角标签查看词频，点选标签切换显示。版本对比能逐项核对标签，也能并排看 JSON。",target:"library",action:"打开文本库"},
-    {title:"从单篇读到全库",text:"实体玫瑰图和词性桑基图恢复显示。词云用文字勾勒轮廓，文本预览有了独立卡片。",target:"statistics",action:"查看统计"}
+    {title:"拖入灵动球校对",text:"把灵动球拖到原文，向助手提问。发送会使用模型额度，建议先进入草稿。",target:"library",action:"选择文本"},
+    {title:"一起核对提交版",text:"在团队进度里按分工筛选任务。即使共享文本继续修改，验收仍以提交时的快照为准。",target:"collaboration",action:"查看任务"},
+    {title:"按图层查看分支",text:"总览按类别展开标注。逐篇实体图默认展示最近 50 篇，也能查看全部保存记录。",target:"statistics",action:"查看统计"}
   ]
 }, ...[
   ["0.1.3.1","你好，Smark","启用新的图标和字标，拖入多个文件即可开始导入。"],
@@ -61,7 +61,23 @@ defineExpose({ show });
     </nav>
     <div class="stories" :key="selected.id">
       <article v-for="(card,i) in selected.cards" :key="card.title">
-        <div class="poster" :style="{backgroundPosition:((card.index??i)%3)*50+'% '+Math.floor((card.index??i)/3)*50+'%'}"></div>
+        <div v-if="selected.tag==='Preview'" class="new-poster" aria-hidden="true">
+          <img v-if="i===0" src="../assets/smark-particles.png" alt="">
+          <svg v-else-if="i===1" viewBox="0 0 240 148">
+            <rect x="44" y="27" width="152" height="94" rx="16" fill="white"/>
+            <g v-for="n in 3" :key="n" :transform="'translate(64 '+(46+n*20-16)+')'">
+              <circle r="7" :fill="['#536bea','#11ac93','#ef935b'][n-1]"/>
+              <path d="M16 0H75" stroke="#d1daee" stroke-width="6" stroke-linecap="round"/>
+              <path d="M93 0l4 4 8-9" stroke="#138871" stroke-width="3" fill="none"/>
+            </g>
+          </svg>
+          <svg v-else viewBox="0 0 240 148">
+            <path v-for="(color,j) in ['#536bea','#13b4a0','#fa8654','#a778df']" :key="j"
+              :d="'M'+(90+20*j)+' 27 C'+(90+20*j)+' 80 '+(42+52*j)+' 68 '+(42+52*j)+' 120'"
+              :stroke="color" stroke-width="20" opacity=".78" fill="none"/>
+          </svg>
+        </div>
+        <div v-else class="poster" :style="{backgroundPosition:((card.index??i)%3)*50+'% '+Math.floor((card.index??i)/3)*50+'%'}"></div>
         <div><h3>{{card.title}}</h3><p>{{card.text}}</p>
         <button v-if="card.target" class="explore" @click="dialog.close();emit('explore',card.target)">{{card.action}} <AppIcon name="arrow" :size="16"/></button>
         <a v-else :href="'https://github.com/Ceeyu-iooi/Smark/releases/tag/'+selected.tag" target="_blank" rel="noopener">完整发布说明 ↗</a></div>
@@ -83,6 +99,8 @@ nav button[aria-pressed=true],button:hover { background:var(--accent-soft); colo
 .stories{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:14px}
 article{overflow:hidden;border-radius:18px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column}
 article>div:last-child{padding:18px;display:flex;flex:1;flex-direction:column;align-items:start}
+.new-poster{aspect-ratio:1.52;background:#e9effb;overflow:hidden}
+.new-poster>*{width:100%;height:100%;object-fit:cover}
 .poster{aspect-ratio:1.52;background:url('/release-art.png') no-repeat;background-size:302% 308%}
 h3{font-size:18px;font-weight:700}
 p{line-height:1.75;color:var(--text-2);font-size:14px}

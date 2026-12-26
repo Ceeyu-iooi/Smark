@@ -131,10 +131,10 @@ async function verifyGit(expectGit) {
       "assets/readme/annotation-demo.png",
       "assets/readme/archify-system.png",
       "assets/readme/system-framework.svg",
-      "frontend/src/assets/semanote.svg",
+      "frontend/src/assets/semanote-logo.png",
+      "frontend/src/assets/smark-particles.png",
       ...["png","jpg","png","jpg","png","png","png","jpg"].map((ext,i) => "frontend/public/avatars/"+i+"."+ext),
       "frontend/src/assets/deepseek.svg",
-      "frontend/src/assets/semanote-mark.svg",
     ]);
   const tracked = (await git("ls-files")).split("\n");
   for (const name of tracked) {

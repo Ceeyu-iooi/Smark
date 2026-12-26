@@ -74,15 +74,12 @@ export async function syncReference() {
     ]);
   copies.push(
     ["docs/changelog.html", "frontend/dist/reference/changelog.html"],
+    ["frontend/src/assets/smark-particles.png","frontend/dist/frontend/src/assets/smark-particles.png"],
     ["README.md", "frontend/dist/README.md"],
     ["LICENSE", "frontend/dist/LICENSE"],
     [
-      "frontend/src/assets/semanote-mark.svg",
-      "frontend/dist/frontend/src/assets/semanote-mark.svg",
-    ],
-    [
-      "frontend/src/assets/semanote.svg",
-      "frontend/dist/frontend/src/assets/semanote.svg",
+      "frontend/src/assets/semanote-logo.png",
+      "frontend/dist/frontend/src/assets/semanote-logo.png",
     ],
   );
   for (const name of await readdir(resolve(projectRoot, "docs/licenses")))

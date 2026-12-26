@@ -34,6 +34,7 @@ public class CollaborationController {
     @PostMapping("/assignments/batch") public Object batch(@RequestBody JsonNode body){return collaboration.batch(body);}
     @GetMapping("/users") public Object users(){return collaboration.users();}
     @PostMapping("/users") public Object createUser(@RequestBody JsonNode body){return collaboration.createUser(body);}
+    @GetMapping("/activity") public Object activity(){return collaboration.activity();}
     @GetMapping("/assignments") public Object assignments(){return collaboration.assignments();}
     @PostMapping("/assignments") public Object assign(@RequestBody JsonNode body){return collaboration.assign(body);}
     @PostMapping("/assignments/{id}/transition") public Object transition(@PathVariable String id,@RequestBody JsonNode body){return collaboration.transition(id,body);}

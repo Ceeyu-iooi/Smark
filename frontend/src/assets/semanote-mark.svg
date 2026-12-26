@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="smark-title">
-  <title id="smark-title">Smark · 批注浮雕</title>
-  <path id="ink" fill="#171d2d" fill-rule="evenodd" d="M19 63Q19 27 54 27H82Q104 27 104 52Q104 76 82 78L58 78Q40 78 31 99Q19 84 19 63Z M48 57v-7a3 3 0 0 1 6 0v7a3 3 0 0 1 -6 0Z M62 56v-7a3 3 0 0 1 6 0v7a3 3 0 0 1 -6 0Z"/>
-  <path id="paper" fill="#4357df" d="M49 91Q79 96 105 69Q96 102 74 105Q59 106 49 91Z"/>
-</svg>
