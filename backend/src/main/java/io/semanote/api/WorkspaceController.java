@@ -141,13 +141,28 @@ public class WorkspaceController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(jobs.retryPlan(id));
     }
     @PostMapping("/jobs/{id}/retry") public ResponseEntity<?> retry(@PathVariable String id, @RequestBody JsonNode body) { return ResponseEntity.accepted().body(jobs.retry(id, body)); }
+    @GetMapping("/documents/{id}/assistant")
+    public ResponseEntity<?> conversation(@PathVariable String id,@RequestParam String userId) {
+        collaboration.requireRead(id);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(jobs.conversation(id,userId));
+    }
+    @PostMapping("/documents/{id}/assistant/clear")
+    public Object clearConversation(@PathVariable String id, @RequestBody JsonNode body) {
+        collaboration.requireWrite(id);
+        jobs.clearConversation(id,body.path("userId").asText(),body.path("version").asText());
+        return Map.of("cleared",true);
+    }
     @PostMapping("/documents/{id}/assistant")
     public JsonNode assist(@PathVariable String id, @RequestBody JsonNode body) {
         collaboration.requireWrite(id);
         return jobs.assist(id, body);
     }
 
-    @PostMapping("/documents/{id}/snapshots") public Object saveSnapshot(@PathVariable String id, @RequestBody JsonNode body) { collaboration.requireWrite(id); return workspace.saveSnapshot(id, body); }
+    @PostMapping("/documents/{id}/snapshots") public Object saveSnapshot(@PathVariable String id, @RequestBody JsonNode body) {
+        collaboration.requireWrite(id);
+        if (body.has("userId")) collaboration.checkAccount(body.path("userId").asText());
+        return workspace.saveSnapshot(id, body);
+    }
     @GetMapping("/documents/{id}/snapshots/{snapshotId}") public Object snapshot(@PathVariable String id, @PathVariable String snapshotId) { return workspace.snapshot(id, snapshotId); }
     @GetMapping(value="/documents/{id}/exports/{snapshotId}")
     public ResponseEntity<?> export(@PathVariable String id, @PathVariable String snapshotId, @RequestParam(defaultValue="json") String format) throws com.fasterxml.jackson.core.JsonProcessingException {
@@ -165,7 +180,7 @@ public class WorkspaceController {
     @GetMapping("/models") public Object availableModels() {
         JsonNode stored = modelSettings.read();
         var providers = new java.util.ArrayList<Map<String,Object>>();
-        for (JsonNode entry : stored.path("providers")) providers.add(Map.of("id",entry.path("id").asText(),"name",entry.path("name").asText(),"model",entry.path("model").asText(),"hasApiKey",entry.path("hasApiKey").asBoolean()));
+        for (JsonNode entry : stored.path("providers")) providers.add(Map.of("id",entry.path("id").asText(),"name",entry.path("name").asText(),"model",entry.path("model").asText(),"baseUrl",entry.path("baseUrl").asText(),"hasApiKey",entry.path("hasApiKey").asBoolean()));
         return Map.of("provider",stored.path("provider").asText(),"providers",providers);
     }
     @PutMapping("/settings/model") public Object updateModelSettings(@RequestBody JsonNode body) { collaboration.current(); return modelSettings.save(body); }

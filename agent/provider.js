@@ -134,10 +134,10 @@ export function buildRequest(config, text, tasks, context = {}) {
     stream: false,
   };
   if (context.assistant) body.messages = context.assistant.messages;
-  if (config.jsonMode !== false)
+  if (!context.assistant && config.jsonMode !== false)
     body.response_format = { type: "json_object" };
-  if (config.id === "deepseek") body.thinking = { type: "disabled" };
-  if (config.id === "aliyun") body.enable_thinking = false;
+  if (config.id === "deepseek") body.thinking = { type: context.assistant?.thinking ? "enabled" : "disabled" };
+  if (config.id === "aliyun") body.enable_thinking = context.assistant?.thinking === true;
   return body;
 }
 
@@ -165,7 +165,7 @@ export async function generate(config, text, tasks, context = {}) {
     promptVersion: context.assistant?.version ?? promptVersion,
     // 仅说明本次请求是否具备可复用的稳定前缀，以及估算长度（estimate，不是计费数字）。
     cacheScope: "prefix",
-    stablePrefixTokensEstimate: estimateStablePrefixTokens(context.assistant?.messages[0].content ?? systemPrompt),
+    stablePrefixTokensEstimate: estimateStablePrefixTokens(context.assistant?.prefix ?? systemPrompt),
   };
   const logPath = resolve(runtimeRoot, "model-logs", id + ".json");
   await atomicJson(logPath, log);
@@ -234,7 +234,7 @@ export async function generate(config, text, tasks, context = {}) {
       typeof data.id === "string" ? data.id.slice(0, 200) : null;
     log.resolvedModel =
       typeof data.model === "string" ? data.model.slice(0, 120) : null;
-    const payload = readAnnotationCompletion(data.choices[0], log);
+    const payload = readAnnotationCompletion(data.choices[0], log, !!context.assistant);
     log.state = "success";
     return { payload, log };
   } catch (error) {

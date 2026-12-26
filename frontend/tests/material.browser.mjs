@@ -23,8 +23,8 @@ try {
     if (url.pathname === '/api/v1/auth/me') return route.fulfill(session
       ? {json:{seenEditions,id:'demo',username:'demo',role:'member',authEnabled:true}}
       : {status:401,json:{error:{message:'请登录'}}});
-    if (url.pathname === '/api/v1/auth/notices/0.1.3.1-6' && route.request().method() === 'POST') {
-      seenEditions = ['0.1.3.1-6'];
+    if (url.pathname === '/api/v1/auth/notices/0.1.3.1-7' && route.request().method() === 'POST') {
+      seenEditions = ['0.1.3.1-7'];
       return route.fulfill({json:{}});
     }
     if (url.pathname.startsWith('/api/v1/')) return route.fulfill({json:api[url.pathname.slice(7)] ?? {}});
@@ -68,7 +68,7 @@ try {
   assert.equal(await material(),'glass');
   await page.locator('.dashboard-grid').waitFor();
   assert.equal(await page.locator('.bulletin').isVisible(),false);
-  assert.deepEqual(seenEditions,['0.1.3.1-6']);
+  assert.deepEqual(seenEditions,['0.1.3.1-7']);
   const peer = await ctx.newPage(); await peer.goto(origin + '/developer');
   await peer.locator('.developer-topbar').waitFor();
   assert.equal(await peer.locator('html').getAttribute('data-material'),'glass');

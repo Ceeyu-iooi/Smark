@@ -1211,6 +1211,7 @@ async function saveAnnotation(automatic = false) {
     const body = {
       rowVersion: current.value.rowVersion,
       revisionId: current.value.currentRevisionId,
+      userId: viewer,
       allowPartial: allowPartial.value,
     };
     if (automatic) body.candidateId = candidate.value.id;
@@ -1863,7 +1864,7 @@ watch([()=>current.value?.id,()=>current.value?.currentRevisionId,()=>page.value
   chatting.value=false;
   overText.value=false;
 });
-function applySuggestion({task,items}){
+async function applySuggestion({task,items},done){
   if(!canAssist.value)return;
   if(!editing.value)beginEditing(task);
   if(!editing.value)return;
@@ -1871,7 +1872,11 @@ function applySuggestion({task,items}){
   draftLayers.value[task]=items;
   activeLayer.value=task;
   hiddenTags.value=[];
-  notice.value="已应用到草稿，可撤销。核对后请保存。";
+  // The chat action explicitly saves the entire current layer set as a snapshot.
+  allowPartial.value=true;
+  const previous=current.value.currentSnapshotId;
+  await saveAnnotation();
+  done(current.value?.currentSnapshotId!==previous && !actionError.value,actionError.value);
 }
 </script>
 
@@ -1883,7 +1888,7 @@ function applySuggestion({task,items}){
   >
     <ToastStack :notice="notice" @received="notice = ''" />
     <UpdatesDialog ref="updates" :ready="!loading && !loadError" @explore="exploreUpdate"/>
-    <AnnotationChat v-if="chatting && assistantAvailable" :saving="saving" @reload="loadModelPreferences"
+    <AnnotationChat v-if="chatting && assistantAvailable" :key="current.id" @configure="settingsTab='model'; openSettings()" :saving="saving" @reload="loadModelPreferences"
       :providers="modelPreferences.providers" :document="current" :provider="provider"
       :layers="assistantLayers" @close="chatting=false" @apply="applySuggestion"/>
     <TopNavigation :can-assist="!!canAssist" @assist="chatting=true" @over="overText=$event"
@@ -2235,10 +2240,6 @@ function applySuggestion({task,items}){
                     <div class="document-running-label" v-if="processing">
                       <span class="loading-indicator"></span>正在分析 ·
                       已返回图层实时呈现
-                    </div>
-                    <div v-else class="reading-label">
-                      <span>{{current.source.kind==='corpus'?'原始语料':'原始文本'}}</span>
-                      <button v-if="canAssist" class="text-action" title="也可拖动顶部灵动球到正文" @click="chatting=true">标注助手</button>
                     </div>
                     <AnnotationCanvas
                       :text="displayText"

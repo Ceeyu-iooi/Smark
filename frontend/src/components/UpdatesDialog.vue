@@ -9,11 +9,11 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
-  id:"0.1.3.1-6",tag:"Preview",
+  id:"0.1.3.1-7",tag:"Preview",
   cards:[
-    {title:"拖入灵动球校对",text:"把灵动球拖到原文，向助手提问。发送会使用模型额度，建议先进入草稿。",target:"library",action:"选择文本"},
-    {title:"一起核对提交版",text:"在团队进度里按分工筛选任务。即使共享文本继续修改，验收仍以提交时的快照为准。",target:"collaboration",action:"查看任务"},
-    {title:"按图层查看分支",text:"总览按类别展开标注。逐篇实体图默认展示最近 50 篇，也能查看全部保存记录。",target:"statistics",action:"查看统计"}
+    {title:"接着上次聊",text:"每篇文本都有自己的对话。可以聊新问题，也能在核对标注差异后直接保存快照。",target:"library",action:"选择文本"},
+    {title:"按文本保留对话",text:"每个账号独立保存记录。切换原文修订或服务地址后，历史问答只供回看。",target:"library",action:"打开文本库"},
+    {title:"读一眼词云",text:"关键词按频次排成奶娃侧影。移到词语上查看次数，展开明细查看完整排名。",target:"statistics",action:"查看统计"}
   ]
 }, ...[
   ["0.1.3.1","你好，Smark","启用新的图标和字标，拖入多个文件即可开始导入。"],
@@ -62,7 +62,7 @@ defineExpose({ show });
     <div class="stories" :key="selected.id">
       <article v-for="(card,i) in selected.cards" :key="card.title">
         <div v-if="selected.tag==='Preview'" class="new-poster" aria-hidden="true">
-          <img v-if="i===0" src="../assets/smark-particles.png" alt="">
+          <img v-if="i===0" src="../assets/chat-preview.png" alt="">
           <svg v-else-if="i===1" viewBox="0 0 240 148">
             <rect x="44" y="27" width="152" height="94" rx="16" fill="white"/>
             <g v-for="n in 3" :key="n" :transform="'translate(64 '+(46+n*20-16)+')'">

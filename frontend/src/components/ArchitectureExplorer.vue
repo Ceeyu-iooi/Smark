@@ -5,9 +5,11 @@ const emit = defineEmits(["navigate"]);
 const frame = ref(null);
 function syncTheme() {
   const doc = frame.value?.contentDocument;
-  const theme = document.documentElement.dataset.theme || 'light';
+  const theme = 'light';
   if (doc?.documentElement.dataset.theme !== theme) doc?.getElementById('btn-theme')?.click();
   if (doc) {
+    doc.documentElement.style.setProperty("--bg","#fff","important");
+    doc.body.style.backgroundColor="#fff";
     if (document.documentElement.dataset.motion === 'reduced') doc.documentElement.dataset.motion = 'still';
     else delete doc.documentElement.dataset.motion;
   }
@@ -64,11 +66,7 @@ function connect() {
         系统总览</button
       ><template v-if="view.id !== 'system'"
         ><span>›</span><strong>{{ view.name }}</strong></template
-      ><span class="architecture-hint">{{
-        view.id === "system"
-          ? "选择框架，进入对应实现"
-          : "独立框架 · 可缩放与查看源码"
-      }}</span>
+      >
     </div>
     <Transition name="architecture-zoom" mode="out-in"
       ><iframe

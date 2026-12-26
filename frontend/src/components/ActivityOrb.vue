@@ -58,6 +58,7 @@ watch(()=>[props.submission?.start,props.progress?.name],async ([start,file],[la
       <template #trigger><OrbFace :state="importing||active.length||submission?'busy':jobs[0]?.state"/></template>
       <template #default="{close}">
         <div class="activity-list">
+          <button v-if="canAssist" class="btn btn-primary" @click="close();emit('assist')">打开对话助手</button>
           <div class="switcher" v-slide><button v-for="mode in [false,true]" :aria-pressed="finished===mode" @click="finished=mode">{{mode?'已结束':'进行中'}}</button></div>
           <div class="activity-feed">
             <div v-if="!finished&&importing" class="activity-row">

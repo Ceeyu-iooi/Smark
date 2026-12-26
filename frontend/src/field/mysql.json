@@ -1522,6 +1522,74 @@
       "x": 450,
       "y": 1422,
       "width": 310
+    },
+    {
+      "name": "documentChat",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "p8Iz4AhpDvlNyw65LAVs1",
+          "name": "documentId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "oTsNA9u278-zbnp-_8NtY",
+          "name": "userId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "OkADBU0bS3_YHx3dzNoJM",
+          "name": "turnVersion",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "F7XKaGXU9JMP6FuUUEa7D",
+          "name": "historyJson",
+          "type": "JSON",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "gEjXtYxvrSUk31YlTrT3q",
+      "x": 60,
+      "y": 1640,
+      "width": 310
     }
   ],
   "relationships": [
@@ -1863,6 +1931,23 @@
       "id": "RgxB6toAtAI5u7XBS7a9v",
       "updateConstraint": "No action",
       "deleteConstraint": "No action",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "chatDocument",
+      "startTableId": "gEjXtYxvrSUk31YlTrT3q",
+      "endTableId": "CGDO9iO2HQm-fEVTUyiX1",
+      "fields": [
+        {
+          "startFieldId": "p8Iz4AhpDvlNyw65LAVs1",
+          "endFieldId": "Q9k7mlNRRmeN36SnkSzcB"
+        }
+      ],
+      "endFieldId": "Q9k7mlNRRmeN36SnkSzcB",
+      "startFieldId": "p8Iz4AhpDvlNyw65LAVs1",
+      "id": "cLN7ig3nZwcIt4FMcIsP5",
+      "updateConstraint": "No action",
+      "deleteConstraint": "Cascade",
       "cardinality": "many_to_one"
     }
   ],

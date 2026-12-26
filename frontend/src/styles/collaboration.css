@@ -4,11 +4,8 @@
 .session-form p { margin: 0; }
 .session-form label { margin-bottom: -8px; }
 .session-form .btn { margin-top: 8px; }
-.smark-symbol {border-radius:24%; object-fit:contain}
-[data-theme="dark"] .smark-symbol { background: #f7f8fc; border-radius: 24%; }
-@media (forced-colors: active) {
-  .smark-symbol { forced-color-adjust: none; background: #fff; border-radius: 24%; }
-}
+.smark-symbol {object-fit:contain; background:transparent}
+[data-theme="dark"] .smark-symbol { filter:drop-shadow(0 1px 3px #cadbff66) }
 .collaboration-view { display: grid; gap: 24px; }
 .collaboration-view .section-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .collaboration-view .section-header h1 { margin: 0 0 8px; font-size: 32px; font-weight: 500; }

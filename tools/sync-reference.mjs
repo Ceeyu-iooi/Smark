@@ -43,7 +43,7 @@ export async function syncReference() {
   await writeFile(resolve(projectRoot, "docs/changelog.html"), page);
   const destination = resolve(projectRoot, "frontend/dist/reference");
   await mkdir(destination, { recursive: true });
-  const copies = [];
+  const copies = [["docs/collaboration-plan.html","frontend/dist/reference/collaboration-plan.html"]];
   for (const name of [
     "dashboard-preview.html",
     "preview.html",

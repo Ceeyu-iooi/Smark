@@ -4,29 +4,29 @@ const props=defineProps({words:{type:Array,default:()=>[]}})
 const active=ref(null)
 watch(()=>props.words,()=>{active.value=null})
 // The contour is only a placement mask. No word is repeated to fill space.
-const contour='M122 224 C108 133 148 32 238 28 C339 21 380 94 363 218 Q360 245 341 260 C406 297 442 368 410 387 Q393 401 374 374 Q384 432 357 491 L363 533 Q364 551 287 542 L273 512 Q231 510 197 522 L180 548 Q133 560 91 546 L102 477 Q50 444 47 400 Q48 390 106 416 L113 326 Q48 345 80 279 Q93 251 122 244 Z'
+const contour='M54 555 Q120 440 78 317 Q70 291 32 254 Q17 242 37 210 Q20 172 52 144 C109 48 250 27 319 110 C358 153 362 203 404 271 Q461 361 419 554 Q232 570 54 555 Z'
 const layout=computed(()=>{
   const ctx=document.createElement('canvas').getContext('2d')
   const mask=new Path2D(contour)
   const occupied=[]
   const results=[]
   const palette=['#23688a','#287e7b','#c26326','#484996','#986224','#71469a']
-  // Place high frequency words near the belly; then fill gaps in the head, arms and feet.
+  // Place high frequency words near the centre, leaving smaller words to define the beak and neck.
   const points=[]
-  for(let y=40;y<550;y+=6)for(let x=50;x<422;x+=7)
+  for(let y=54;y<562;y+=5)for(let x=22;x<444;x+=6)
     if(ctx.isPointInPath(mask,x,y)) points.push([x,y])
   points.sort(([x,y],[a,b])=>Math.hypot(x-232,y-326)-Math.hypot(a-232,b-326))
   // Distribute smaller words around the perimeter before packing the centre.
   const edge=document.createElementNS('http://www.w3.org/2000/svg','path')
   edge.setAttribute('d',contour)
   const words=props.words.slice(0,220)
-  const rim=Math.min(34,Math.floor(words.length*.42))
+  const rim=Math.min(44,Math.floor(words.length*.38))
   const length=edge.getTotalLength()
   const ordered=[...words.slice(words.length-rim),...words.slice(0,words.length-rim)]
   for(const [index,word] of ordered.entries()){
     const anchor=index<rim?edge.getPointAtLength(index*length/rim):null
     const candidates=anchor?points.slice().sort(([x,y],[a,b])=>(x-anchor.x)**2+(y-anchor.y)**2-(a-anchor.x)**2-(b-anchor.y)**2):points
-    const size=Math.round(14+31*Math.sqrt(word.count/props.words[0].count))
+    const size=Math.round(13+32*Math.sqrt(word.count/props.words[0].count))
     ctx.font='650 '+size+'px system-ui'
     const w=ctx.measureText(word.itemText).width+3,h=size*1.1+2
     if(w>300)continue
@@ -46,7 +46,7 @@ const layout=computed(()=>{
 <template>
   <p v-if="!words.length" class="muted">暂无保存的关键词</p>
   <figure v-else>
-    <svg viewBox="0 0 460 570" role="group" aria-label="奶龙关键词云">
+    <svg viewBox="0 0 460 570" role="group" aria-label="奶娃侧影关键词云">
       <text v-for="(word,i) in layout" :key="word.itemText" :x="word.x" :y="word.y" :fill="word.color"
         :font-size="word.size" text-anchor="middle" dominant-baseline="central" tabindex="0"
         :style="{animationDelay:i*7+'ms'}" @focus="active=word" @pointerenter="active=word" @click="active=word">

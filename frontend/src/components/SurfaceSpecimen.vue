@@ -23,7 +23,7 @@ const cssText = computed(() => '.annotation-card {\n  background: var(--raised);
     </div>
     <div class="editor-body"><div class="sample-frame">
       <article v-if="mode==='preview'" class="annotation-card" :style="cardStyle"><div class="sample-meta"><span :style="{background:color[2],color:color[3]}" class="tag">命名实体</span><small>NER · 01</small></div>
-      <p>雨后的<mark>东湖</mark>，藏着另一种蓝。</p><div class="sample-foot"><span class="key">地名</span><span class="evidence">东湖</span><span aria-hidden="true">↗</span></div></article>
+      <p>雨后的<mark>东湖</mark>，藏着另一种蓝。</p><div class="sample-foot"><span class="key">地点</span><span class="evidence">东湖</span><span aria-hidden="true">↗</span></div></article>
       <pre v-else tabindex="0" aria-label="当前卡片的 CSS"><code>{{ cssText }}</code></pre>
     </div>
     <fieldset><legend>外观参数</legend>
