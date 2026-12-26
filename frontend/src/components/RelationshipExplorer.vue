@@ -156,7 +156,7 @@ const eventModel = computed(() => ({
       label: sameDay ? "同日 · 按原文排列" : "日期先后" }];
   }),
 }));
-const sharedModel=computed(()=>({title:'事件关系图',narrow:narrow.value,nodes:eventModel.value.nodes,links:associations()}))
+const sharedModel=computed(()=>({title:'事件关系图',isolatedLabel:'未关联的事件',narrow:narrow.value,nodes:eventModel.value.nodes,links:associations()}))
 const model = computed(() => tab.value === "events" ? eventModel.value : tab.value==='shared'?sharedModel.value:relationModel.value);
 // A readable alternative for narrow viewports, dense graphs and keyboard-only review.
 const rows = computed(() => tab.value === "events" ? eventModel.value.nodes
@@ -387,7 +387,7 @@ onUnmounted(() => {
         {{ source.name }} <span>{{ source.count }}</span>
       </span>
       <span v-if="tab === 'events'" class="judgment-note">时间顺序不代表因果关系</span>
-      <span v-if="tab==='shared'" class="judgment-note">按共同参与者、对象和地点连线</span>
+      <span v-else-if="tab==='shared'" class="judgment-note">按共同参与者、对象和地点连线</span>
       <span v-else-if="sharedNames.size" class="judgment-note">{{ sharedNameNote }}</span>
     </div>
     <p v-if="!model.nodes.length" class="empty-state">本篇暂无对应标注。</p>

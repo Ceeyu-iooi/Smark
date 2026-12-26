@@ -1,7 +1,8 @@
 <script setup>
-import {computed,ref} from 'vue'
-const props=defineProps({words:Array})
+import {computed,ref,watch} from 'vue'
+const props=defineProps({words:{type:Array,default:()=>[]}})
 const active=ref(null)
+watch(()=>props.words,()=>{active.value=null})
 // The contour is only a placement mask. No word is repeated to fill space.
 const contour='M122 224 C108 133 148 32 238 28 C339 21 380 94 363 218 Q360 245 341 260 C406 297 442 368 410 387 Q393 401 374 374 Q384 432 357 491 L363 533 Q364 551 287 542 L273 512 Q231 510 197 522 L180 548 Q133 560 91 546 L102 477 Q50 444 47 400 Q48 390 106 416 L113 326 Q48 345 80 279 Q93 251 122 244 Z'
 const layout=computed(()=>{

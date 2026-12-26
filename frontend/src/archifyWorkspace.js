@@ -80,7 +80,7 @@ export function workspaceDiagram(template, diagram, theme, reduced) {
   if (!svg?.querySelector("[data-node-id]")) throw new Error('invalidGraphTemplate');
   const { width, height, positions, groups, routes } = diagram.timeline
     ? eventLayout(diagram.nodes, diagram.narrow)
-    : relationshipLayout(diagram.nodes, diagram.links, diagram.narrow);
+    : relationshipLayout(diagram.nodes, diagram.links, diagram.narrow, diagram.isolatedLabel);
   const pointById = new Map(diagram.nodes.map((node, index) => [node.id, positions[index]]));
   const make = (kind, attrs, wording) => {
     const element = doc.createElementNS(ns, kind);

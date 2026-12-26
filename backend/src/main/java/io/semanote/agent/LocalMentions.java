@@ -15,7 +15,7 @@ import java.util.Set;
 
 /** Offline hints only. No accepted labels or source strings in the in-memory cache. */
 final class LocalMentions {
-    private static final Set<String> TASKS = Set.of("ner", "relations", "events", "segmentation", "pos", "keywords");
+    private static final Set<String> TASKS = Set.of("ner", "relations", "events", "segmentation", "pos", "keywords", "errors");
     private static final LinkedHashMap<String, List<Hint>> CACHE = new LinkedHashMap<>(64, .75f, true);
     record Hint(int start, int end, String label) {}
 

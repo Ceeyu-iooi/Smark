@@ -687,7 +687,7 @@ export function paragraphs(text, semantic = []) {
   const legal = /(?:原告|被告|本院|诉讼请求)/u.test(text);
   const units = paragraphUnits(text).flatMap(unit=>{
     if(!legal)return [unit];
-    const parts=unit.itemText.split(/(?<=[：:，,])(?= *(?:事实[和与及]理由|本院经审理|[0-9]{1,2}[、.．](?![0-9])|(?:委托(?:诉讼)?代理人|原告|被告人?)[：:]))/u);
+    const parts=unit.itemText.split(/(?<=[：:，,][ \t\u3000]*)(?=(?:事实[和与及]理由|本院经审理|[0-9]{1,2}[、.．](?![0-9])|(?:委托(?:诉讼)?代理人|原告|被告人?)[：:]))/u);
     let start=unit.spans[0].start;
     return parts.map(itemText=>{
       const span={start,end:start+Array.from(itemText).length};
@@ -1025,10 +1025,13 @@ export async function annotate(
       variants.map(variant =>
         resolve(runtimeRoot, "annotation-cache", cacheIdentity(variant, source) + (mode === "model" ? ".model" : "") + ".json"))
     ) : [];
+    const retainedPosPath = useCache && chunk.previousTokens?.length && remoteTasks.includes("pos")
+      ? resolve(runtimeRoot, "annotation-cache", hash(JSON.stringify([mode === "model" ? "retained-pos-model-v1" : "retained-pos-v1", cacheIdentity(variants[0], chunk.text), chunk.previousTokens])) + ".json")
+      : null;
     const posKey = chunk.alternatePos
       ? hash(JSON.stringify([mode === "model" ? "retained-pos-model-v1" : "retained-pos-v1", cacheIdentity(variants[0], chunk.text), chunk.previousTokens]))
       : null;
-    if (posKey) cachePaths.unshift(resolve(runtimeRoot, "annotation-cache", posKey + ".json"));
+    if (posKey) cachePaths.unshift(retainedPosPath);
     // Additional dictionaries use their own key under the same tokenization.
     // Independent layers can still fall back to the ordinary and legacy keys.
     const results = [];
@@ -1041,7 +1044,7 @@ export async function annotate(
       }
       const release = useCache ? await lockCache(paths[0], (config.timeoutSeconds + 30) * 1000) : null;
       try {
-        results.push(await processGroup(context, paths, {}, sentences, context.hints));
+        results.push(await processGroup(context, paths, {}, sentences, context.hints, retainedPosPath));
       } finally {
         await release?.();
       }
@@ -1050,8 +1053,11 @@ export async function annotate(
   });
   const completed = batches.flat();
 
-  async function processGroup(chunk, cachePaths, failures, sentences, hints) {
+  async function processGroup(chunk, cachePaths, failures, sentences, hints, retainedPosPath = null) {
     const cachePath = cachePaths[0];
+    const readPathsFor = task => task === "pos" && retainedPosPath && !cachePaths.includes(retainedPosPath)
+      ? [retainedPosPath, ...cachePaths] : cachePaths;
+    let isolatedPosEntry = null;
     // A repeated chunk can follow different headings. Never let a bad
     // assertion lock a failed layer into an endless cache-hit retry loop.
     const cacheable = (task, items) => !judgment || !assertionTasks.has(task) || !items.length ||
@@ -1112,7 +1118,7 @@ export async function annotate(
     const { previousTokens } = chunk;
     for (const task of remoteTasks) {
       if (task==="pos" && badFixedModelPos) { failures.pos="retainedSegmentationMismatch"; continue; }
-      for (const path of cachePaths) {
+      for (const path of readPathsFor(task)) {
         const entry = await readEntry(path);
         if (!Array.isArray(entry[task])) continue;
         // Old normalized POS rows cannot show whether a newly recognized,
@@ -1175,14 +1181,18 @@ export async function annotate(
               }
             }
           }
-          stored[task] = raw;
-          if (mode === "model" && task === "semantic") stored.semanticConsensusVersion = 1;
-          if (mode === "hybrid" && task === "semantic") stored.hybridSemanticConsensusVersion = 1;
-          if (mode === "model" && assertionTasks.has(task)) stored[task+"QuoteVersion"] = 2;
-          if (mode === "hybrid" && assertionTasks.has(task)) stored[task+"HybridMirrorVersion"] = 1;
-          if (task === "pos") {
-            stored.segmentation = entry.segmentation;
-            if (mode === "model") stampModelPosEvidence(stored);
+          const externalRetainedPos = task === "pos" && path === retainedPosPath && path !== cachePath &&
+            !(Array.isArray(stored.segmentation) && isDeepStrictEqual(stored.segmentation.map(row => row?.itemText), entry.segmentation?.map(row => row?.itemText)));
+          if (!externalRetainedPos) {
+            stored[task] = raw;
+            if (mode === "model" && task === "semantic") stored.semanticConsensusVersion = 1;
+            if (mode === "hybrid" && task === "semantic") stored.hybridSemanticConsensusVersion = 1;
+            if (mode === "model" && assertionTasks.has(task)) stored[task+"QuoteVersion"] = 2;
+            if (mode === "hybrid" && assertionTasks.has(task)) stored[task+"HybridMirrorVersion"] = 1;
+            if (task === "pos") {
+              stored.segmentation = entry.segmentation;
+              if (mode === "model") stampModelPosEvidence(stored);
+            }
           }
           break;
         } catch { /* Revalidate the next exact source variant before a remote call. */ }
@@ -1306,8 +1316,7 @@ export async function annotate(
                   "retainedSegmentationMismatch",
                 );
               if (modelTasks.includes("pos") && !modelTasks.includes("segmentation")) {
-                stored.segmentation = retainedTokens.map(itemText => ({ itemText }));
-                chunkTokens = convertItems("segmentation", stored.segmentation, chunk.text);
+                chunkTokens = convertItems("segmentation", retainedTokens.map(itemText => ({ itemText })), chunk.text);
               }
             } catch (error) {
               if (attempted.includes("segmentation")) failures.segmentation = error.code || "tokenMismatch";
@@ -1320,7 +1329,9 @@ export async function annotate(
           )) {
             // A preprocessing failure must not turn into an empty POS cache hit.
             if (failures[task]) {
-              if (attempted.includes(task)) delete stored[task];
+              const keepPrimaryPos = task === "pos" && !modelTasks.includes("segmentation") && retainedTokens?.length &&
+                !(Array.isArray(stored.segmentation) && isDeepStrictEqual(stored.segmentation.map(row => row?.itemText), retainedTokens));
+              if (attempted.includes(task) && !keepPrimaryPos) delete stored[task];
               continue;
             }
             try {
@@ -1420,21 +1431,41 @@ export async function annotate(
               }
               valid[task] = items;
               if (!locallyRepaired && !discarded && (!useCache || cacheable(task, items))) {
-                stored[task] = validated;
-                if (mode === "model" && task === "pos") stampModelPosEvidence(stored);
+                const separateRetainedPos = task === "pos" && !modelTasks.includes("segmentation") && retainedTokens?.length &&
+                  retainedPosPath && retainedPosPath !== cachePath &&
+                  !(Array.isArray(stored.segmentation) && isDeepStrictEqual(stored.segmentation.map(row => row?.itemText), retainedTokens));
+                if (separateRetainedPos) {
+                  isolatedPosEntry = {
+                    segmentation: retainedTokens.map(itemText => ({ itemText })),
+                    pos: validated,
+                  };
+                  if (mode === "model") stampModelPosEvidence(isolatedPosEntry);
+                } else {
+                  stored[task] = validated;
+                  if (task === "pos" && !modelTasks.includes("segmentation") && retainedTokens?.length) {
+                    stored.segmentation = retainedTokens.map(itemText => ({ itemText }));
+                  }
+                  if (mode === "model" && task === "pos") stampModelPosEvidence(stored);
+                }
                 if (mode === "model" && task === "semantic") stored.semanticConsensusVersion = 1;
                 if (mode === "hybrid" && task === "semantic") stored.hybridSemanticConsensusVersion = 1;
                 if (mode === "model" && assertionTasks.has(task)) stored[task+"QuoteVersion"] = 2;
                 if (mode === "hybrid" && assertionTasks.has(task)) stored[task+"HybridMirrorVersion"] = 1;
               }
-              else delete stored[task];
+              else {
+                const keepPrimaryPos = task === "pos" && !modelTasks.includes("segmentation") && retainedTokens?.length &&
+                  !(Array.isArray(stored.segmentation) && isDeepStrictEqual(stored.segmentation.map(row => row?.itemText), retainedTokens));
+                if (!keepPrimaryPos) delete stored[task];
+              }
             } catch (error) {
               failures[task] = error.code || "invalidAnnotation";
               if(assertionTasks.has(task)) {
                 const notes=assertionDiagnostics(task,reply.payload,chunk.text,sentences,hints,mode === "hybrid" && judgment,clauses,mode === "model");
                 if(notes) assertionChecks[task]=notes;
               }
-              if (attempted.includes(task)) delete stored[task];
+              const keepPrimaryPos = task === "pos" && !modelTasks.includes("segmentation") && retainedTokens?.length &&
+                !(Array.isArray(stored.segmentation) && isDeepStrictEqual(stored.segmentation.map(row => row?.itemText), retainedTokens));
+              if (attempted.includes(task) && !keepPrimaryPos) delete stored[task];
             }
           }
           if (useCache && valid.segmentation && attempted.includes("segmentation") && !remoteTasks.includes("pos")) {
@@ -1491,6 +1522,12 @@ export async function annotate(
       repair = true;
     }
     if (valid.ner && pinnedWords.size) stored.nerPinned = 1;
+    if (useCache && isolatedPosEntry && retainedPosPath) {
+      const releasePos = await lockCache(retainedPosPath, (config.timeoutSeconds + 30) * 1000);
+      try { await atomicJson(retainedPosPath, isolatedPosEntry); }
+      catch { counters.cacheWriteFailures = (counters.cacheWriteFailures || 0) + 1; }
+      finally { await releasePos?.(); }
+    }
     if (useCache && (promote || receivedPayload)) {
       if (mode === "model" && !hasModelPosEvidence(stored)) {
         delete stored.posEvidenceVersion;
@@ -1729,10 +1766,13 @@ export async function annotate(
         const local = mode === "hybrid" && !fromLocal ? localResult("ner") : null;
         layerItems = recordEntities(request.text,layerItems,local ?? []);
       }
-      // Apply after all local NLP, date and record reconciliation
+      if (task === "ner" && (mode === "local" || mode === "hybrid" && (align || fromLocal))) {
+        layerItems = enrichEntities(request.text, layerItems);
+        if (mode === "hybrid" && fromLocal) layerItems = excludeLocalTitleTimes(request.text, layerItems);
+      }
+      // Apply after all local NLP, date, taxonomy and record reconciliation
       // so a title candidate cannot be restored by another evidence path.
       if (mode === "local" && task === "ner") layerItems = finalizeLocalNer(layerItems);
-      if (task === "ner" && (mode === "local" || mode === "hybrid" && (align || fromLocal))) layerItems=enrichEntities(request.text,layerItems);
       if (align && task === "keywords") {
         const local = mode === "local" || fromLocal ? layerItems : localResult("keywords");
         if (local?.length) layerItems = recordKeywords(request.text,local,
@@ -1934,17 +1974,18 @@ export async function annotate(
       if (recoveryReason) (counters.localFallbackReasons ??= {})[task] =
         /^[a-z][a-zA-Z0-9]{0,60}$/u.test(recoveryReason) ? recoveryReason : "invalidAnnotation";
     }
+    const localParagraphs = task === "paragraphs";
     layers[task].attempts.push({
       attemptId: randomUUID(),
-      provider: fromLocal ? "local" : config?.id || "local",
-      model: (mode === "local" || fromLocal) && hasLocalSixLayer(task) ? "localRules" : fromLocal ? localNlp?.engine || "localNlp" : config?.model || (mode === "local" && task !== "paragraphs" ? localNlp?.engine || "localNlp" : "localParagraphs"),
-      resolvedModel: !fromLocal && resolvedModels.size === 1 ? [...resolvedModels][0] : null,
+      provider: localParagraphs || fromLocal ? "local" : config?.id || "local",
+      model: localParagraphs ? "localParagraphs" : (mode === "local" || fromLocal) && hasLocalSixLayer(task) ? "localRules" : fromLocal ? localNlp?.engine || "localNlp" : config?.model || (mode === "local" ? localNlp?.engine || "localNlp" : "localParagraphs"),
+      resolvedModel: !localParagraphs && !fromLocal && resolvedModels.size === 1 ? [...resolvedModels][0] : null,
       adapterVersion,
       promptVersion,
       startedAt,
       finishedAt: new Date().toISOString(),
       status: layers[task].status,
-      providerRequestId: !fromLocal && requestIds.size === 1 ? [...requestIds][0] : null,
+      providerRequestId: !localParagraphs && !fromLocal && requestIds.size === 1 ? [...requestIds][0] : null,
       error: layers[task].error,
     });
     onProgress({

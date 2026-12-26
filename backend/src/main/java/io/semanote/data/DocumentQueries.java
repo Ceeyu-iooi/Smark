@@ -65,7 +65,9 @@ public final class DocumentQueries {
     /** WHERE clause shared by the count and page statements; parameters are appended in order. */
     private static String where(Filters filters, String scope) {
         StringBuilder sql = new StringBuilder(" WHERE ").append(scope);
-        if (filters.pending() || filters.annotated()) {
+        if (filters.pending() && filters.annotated()) {
+            sql.append(" AND 1=0");
+        } else if (filters.pending() || filters.annotated()) {
             sql.append(filters.pending() ? " AND NOT (" : " AND (");
             sql.append("d.currentSnapshotId IS NOT NULL OR EXISTS (SELECT 1 FROM annotationJob j "
                     + "WHERE j.documentId=d.id AND j.revisionId=d.currentRevisionId "

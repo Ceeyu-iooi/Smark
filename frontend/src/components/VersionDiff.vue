@@ -67,6 +67,12 @@ const changes=computed(()=>{
   }
   return result
 })
+function formatTime(value){
+  if(!value)return ''
+  const date=new Date(value)
+  if(Number.isNaN(date.getTime()))return value
+  return new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(date)
+}
 function display(item,key){
   const value=item?.[key]
   if(!item)return '—'
@@ -86,7 +92,7 @@ function display(item,key){
       <p v-else-if="busy">读取上一版…</p>
       <p v-else-if="error">{{error}}</p>
       <template v-else>
-        <small>{{before?'相对上一版':'首份快照'}} · {{job?.createdAt||snapshot?.createdAt||''}} {{job?.provider||''}} {{job||!draft&&snapshot?.jobId?' · 任务 '+(job?.id||snapshot.jobId):''}}</small>
+        <small>{{before?'相对上一版':'首份快照'}} · {{formatTime(job?.createdAt||snapshot?.createdAt)}} {{job?.provider||''}} {{job||!draft&&snapshot?.jobId?' · 任务 '+(job?.id||snapshot.jobId):''}}</small>
         <p v-if="!changes.length">没有标注变化</p>
         <div v-else class="rows">
           <div v-for="({a,b,item,keys,action},i) in changes" :key="i" class="change">

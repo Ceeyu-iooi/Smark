@@ -56,7 +56,8 @@ public class WorkspaceService {
     }
     private String title(JsonNode body) {
         String value = requiredText(body, "title").strip();
-        if (value.isEmpty() || value.length() > 200) throw new ApiFailure(400, "invalidTitle", "标题需为 1–200 个字符。");
+        ImportParser.validateUnicode(value);
+        if (value.isEmpty() || value.codePointCount(0, value.length()) > 200) throw new ApiFailure(400, "invalidTitle", "标题需为 1–200 个字符。");
         return value;
     }
     private static String fingerprint(String text) {
@@ -267,19 +268,22 @@ public class WorkspaceService {
     // Batch values come only from the confirmed selection. A later conflict rolls back earlier chunks.
     private void purgeVersions(Map<String, Long> versions) {
         var entries = new ArrayList<>(versions.entrySet());
+        entries.sort(Map.Entry.comparingByKey());
         transaction.executeWithoutResult(status -> {
             var db = repository.jdbc();
             for (int offset = 0; offset < entries.size(); offset += 300) {
                 var chunk = entries.subList(offset, Math.min(entries.size(), offset + 300));
+                Object[] ids = chunk.stream().map(Map.Entry::getKey).toArray();
+                String in = " IN (" + String.join(",", java.util.Collections.nCopies(ids.length, "?")) + ")";
+                // Acquire annotationAssignment locks before textDocument to match saveSnapshot/transition lock order.
+                boolean hasAssignments = !db.queryForList(
+                        "SELECT id FROM annotationAssignment WHERE documentId" + in + " ORDER BY documentId FOR UPDATE", ids).isEmpty();
                 var params = new ArrayList<Object>();
                 chunk.forEach(entry -> { params.add(entry.getKey()); params.add(entry.getValue()); });
                 String pairs = String.join(",", java.util.Collections.nCopies(chunk.size(), "(?,?)"));
                 if (db.queryForList("SELECT id FROM textDocument WHERE archived=TRUE AND (id,rowVersion) IN ("
                         + pairs + ") ORDER BY id FOR UPDATE", params.toArray()).size() != chunk.size()) conflict();
-                Object[] ids = chunk.stream().map(Map.Entry::getKey).toArray();
-                String in = " IN (" + String.join(",", java.util.Collections.nCopies(ids.length, "?")) + ")";
-                if (!db.queryForList("SELECT id FROM annotationAssignment WHERE documentId" + in + " FOR UPDATE", ids).isEmpty()
-                        || !db.queryForList("SELECT id FROM annotationJob WHERE documentId" + in
+                if (hasAssignments || !db.queryForList("SELECT id FROM annotationJob WHERE documentId" + in
                         + " AND state IN ('queued','running') FOR UPDATE", ids).isEmpty())
                     throw new ApiFailure(409,"linkedDocument","选中文本关联协作记录或未结束的任务，本次未删除任何文本。");
                 for (String table : List.of("textRevision","annotationSnapshot"))
@@ -329,7 +333,8 @@ public class WorkspaceService {
         var selected = limit == null ? parsed.texts() : parsed.texts().subList(0, limit);
         progress.accept(0, selected.size());
         String safeName = fileName.replace('\\', '/'); safeName = safeName.substring(safeName.lastIndexOf('/') + 1);
-        if (safeName.length() > 255) throw new ApiFailure(400, "invalidFileName", "文件名过长。");
+        ImportParser.validateUnicode(safeName);
+        if (safeName.codePointCount(0, safeName.length()) > 255) throw new ApiFailure(400, "invalidFileName", "文件名过长。");
         String batchId = identity();
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("batchId", batchId); summary.put("importedCount", selected.size()); summary.put("skippedCount", parsed.skippedCount());
@@ -521,6 +526,7 @@ public class WorkspaceService {
     }
 
     private Map<String, Object> statisticsFromCounters() {
+        if (metrics == null || !metrics.ready()) return statisticsFromJson();
         try {
             return statisticsFromCountersUnchecked();
         } catch (org.springframework.dao.DataAccessException unavailable) {

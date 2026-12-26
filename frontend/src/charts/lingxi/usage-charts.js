@@ -419,14 +419,16 @@ import { tooltipMarkup, positionTooltip } from "./host.js";
           { length: Math.round((upper - lower) / step) + 1 },
           (_, i) => lower + i * step,
         ),
-        count = Math.min(width < 420 ? 3 : 5, rows.length);
-      const indices = [
-        ...new Set(
-          Array.from({ length: count }, (_, i) =>
-            Math.round((i / Math.max(1, count - 1)) * (rows.length - 1)),
-          ),
-        ),
-      ];
+        count = !dated && rows.length <= 8 ? rows.length : Math.min(width < 420 ? 3 : 5, rows.length);
+      const indices = !dated && rows.length <= 8
+        ? rows.map((_, i) => i)
+        : [
+            ...new Set(
+              Array.from({ length: count }, (_, i) =>
+                Math.round((i / Math.max(1, count - 1)) * (rows.length - 1)),
+              ),
+            ),
+          ];
       const tickLabel = (n) => host.dataset.format==='rate'?n.toFixed(Math.min(8,Math.max(4,-Math.floor(Math.log10(step))+1))):host.dataset.axisInset === "fixed" && host.dataset.metric !== "cost" ? value(host,n).replace(/\.00(?=\s|$)/g,"") : value(host,n);
       const linePath=points=>host.dataset.interpolation==='step'&&points.length?'M '+points[0].join(' ')+points.slice(1).map(p=>' H '+p[0]+' V '+p[1]).join(''):smooth(points);
       const baseline=layout.y(Math.max(lower,Math.min(upper,0)));
@@ -716,7 +718,7 @@ import { tooltipMarkup, positionTooltip } from "./host.js";
       });
       const labels=[...svg.querySelectorAll('.usage-date-tick')],keep=new Set(right-left<96?[labels.length-1]:[0,labels.length-1]);
       if(right-left>=240)keep.add(Math.floor((labels.length-1)/2));
-      if(right-left>=420)labels.forEach((_,i)=>keep.add(i));
+      if((!dated && labels.length<=8 && right-left>=labels.length*32) || right-left>=420)labels.forEach((_,i)=>keep.add(i));
       labels.forEach((label,i)=>label.style.display=keep.has(i)?'':'none');
       svg.querySelector(".usage-date-axis-label")?.setAttribute("x", right);
       svg

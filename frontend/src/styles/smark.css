@@ -64,8 +64,10 @@ progress[value="100"]::-webkit-progress-value{background:#1dae77}
 @keyframes sweep{to{background-position:-200% 0}}
 .sk-line i{height:36px;max-width:40%}.sk-metrics i{height:124px}.sk-panels i{height:260px}.sk-row i{height:18px}.sk-row i:first-child{flex:3}
 .text-insights .frequency-details{overflow:hidden;grid-template-rows:minmax(0,1fr);align-items:stretch}
-.text-insights .frequency-chart-column{min-height:0}
-.text-insights .frequency-evidence{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.text-insights .frequency-chart-column{min-height:0;min-width:0;overflow:hidden}
+.text-insights .frequency-chart-column .frequency-donut-layout{grid-template-columns:minmax(0,1fr) minmax(112px,.85fr);min-width:0}
+.text-insights .frequency-chart-column .frequency-donut-layout>*{min-width:0}
+.text-insights .frequency-evidence{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden}
 .text-insights .frequency-occurrences{overflow:auto;min-height:0}
 .text-insights .frequency-donut-layout .frequency-donut-legend{max-height:clamp(170px,27vh,280px)}
 .word-cloud .frequency-row .frequency-name strong{color:var(--cloud-ink);font-weight:600;letter-spacing:.02em}

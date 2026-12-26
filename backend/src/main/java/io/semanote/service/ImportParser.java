@@ -25,16 +25,20 @@ public final class ImportParser {
         String content;
         String extension = fileName.toLowerCase(java.util.Locale.ROOT);
         boolean isCsv = extension.endsWith(".csv");
+        boolean isDocx = extension.endsWith(".docx");
+        boolean isPlain = extension.endsWith(".txt") || extension.endsWith(".md");
+        if (!isCsv && !isDocx && !isPlain)
+            throw new ApiFailure(400, "unsupportedFile", "请选择 DOCX、UTF-8 TXT、MD 或三列 CSV 文件。");
         if (bytes.length > (isCsv ? MAX_CSV_BYTES : MAX_FILE_BYTES))
             throw new ApiFailure(413, "fileTooLarge", isCsv ? "CSV 文件超过 64 MiB。" : "文件超过 5 MiB。");
         try {
-            content = extension.endsWith(".docx") ? docx(bytes) : StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+            content = isDocx ? docx(bytes) : StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
         } catch (CharacterCodingException exception) { throw new ApiFailure(400, "invalidEncoding", "请将文件另存为 UTF-8 后导入。"); }
         if (content.startsWith("\uFEFF")) content = content.substring(1);
         List<ImportedText> texts = new ArrayList<>();
         int skippedCount = 0;
-        if (extension.endsWith(".txt") || extension.endsWith(".md") || extension.endsWith(".docx")) {
+        if (isPlain || isDocx) {
             if (isBlank(content)) skippedCount++;
             else { validateText(content); texts.add(new ImportedText(content, 1, 1, "text")); }
         } else if (isCsv) {
@@ -75,15 +79,34 @@ public final class ImportParser {
                 factory.setXMLResolver((publicId, systemId, baseUri, namespace) -> { throw new javax.xml.stream.XMLStreamException("External resource rejected"); });
                 var reader = factory.createXMLStreamReader(new ByteArrayInputStream(xml), "UTF-8");
                 StringBuilder text = new StringBuilder();
+                final String wordNs = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+                final String mcNs = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+                int fallbackDepth = 0;
                 while (reader.hasNext()) {
                     int event = reader.next();
                     if (event == XMLStreamConstants.DTD) throw new IllegalArgumentException("DTD rejected");
                     if (event == XMLStreamConstants.START_ELEMENT) {
                         String name = reader.getLocalName();
-                        if ("t".equals(name)) text.append(reader.getElementText());
-                        else if ("tab".equals(name)) text.append('\t');
-                        else if ("br".equals(name) || "cr".equals(name)) text.append('\n');
-                    } else if (event == XMLStreamConstants.END_ELEMENT && "p".equals(reader.getLocalName())) text.append('\n');
+                        String ns = reader.getNamespaceURI();
+                        if ("Fallback".equals(name) && (mcNs.equals(ns) || ns == null || ns.isEmpty())) {
+                            fallbackDepth++;
+                            continue;
+                        }
+                        if (fallbackDepth > 0) continue;
+                        if (wordNs.equals(ns) || ns == null || ns.isEmpty()) {
+                            if ("t".equals(name)) text.append(reader.getElementText());
+                            else if ("tab".equals(name)) text.append('\t');
+                            else if ("br".equals(name) || "cr".equals(name)) text.append('\n');
+                        }
+                    } else if (event == XMLStreamConstants.END_ELEMENT) {
+                        String name = reader.getLocalName();
+                        String ns = reader.getNamespaceURI();
+                        if ("Fallback".equals(name) && (mcNs.equals(ns) || ns == null || ns.isEmpty()) && fallbackDepth > 0) {
+                            fallbackDepth--;
+                        } else if (fallbackDepth == 0 && "p".equals(name) && (wordNs.equals(ns) || ns == null || ns.isEmpty())) {
+                            text.append('\n');
+                        }
+                    }
                 }
                 reader.close();
                 return text.toString();
@@ -97,9 +120,7 @@ public final class ImportParser {
         return text.codePoints().allMatch(codePoint -> Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint));
     }
 
-    public static void validateText(String text) {
-        if (isBlank(text)) throw new ApiFailure(400, "emptyText", "请输入非空白文本。");
-        if (text.codePointCount(0, text.length()) > 10000) throw new ApiFailure(413, "textTooLong", "单文本最多 10,000 个 Unicode 码点。");
+    public static void validateUnicode(String text) {
         // MySQL/UTF-8 cannot preserve unpaired UTF-16 surrogates. Reject, never normalize.
         for (int index = 0; index < text.length(); index++) {
             char character = text.charAt(index);
@@ -107,6 +128,12 @@ public final class ImportParser {
                 if (index + 1 >= text.length() || !Character.isLowSurrogate(text.charAt(++index))) throw new ApiFailure(400, "invalidUnicode", "文本包含无效 Unicode 字符。");
             } else if (Character.isLowSurrogate(character) || character == 0) throw new ApiFailure(400, "invalidUnicode", "文本包含无效 Unicode 字符。");
         }
+    }
+
+    public static void validateText(String text) {
+        if (isBlank(text)) throw new ApiFailure(400, "emptyText", "请输入非空白文本。");
+        if (text.codePointCount(0, text.length()) > 10000) throw new ApiFailure(413, "textTooLong", "单文本最多 10,000 个 Unicode 码点。");
+        validateUnicode(text);
     }
 
     static List<List<String>> csv(String content) {

@@ -17,4 +17,14 @@ class ModelSettingsTest {
  @Test void customProviderCanBeAddedAndSelected() throws Exception {
   var service=new ModelSettingsService(mapper,root.toString());var settings=(com.fasterxml.jackson.databind.node.ObjectNode)service.read();settings.put("provider","custom");((com.fasterxml.jackson.databind.node.ArrayNode)settings.path("providers")).addObject().put("id","custom").put("name","自定义").put("baseUrl","https://example.org/v1").put("model","model").put("apiKey","fixture-only").put("timeoutSeconds",120).put("maxOutputTokens",8192);assertEquals("custom",service.save(settings).path("provider").asText());
  }
+ @Test void rejectsNullFieldsReservedLocalIdAndWhitespaceApiKey() throws Exception {
+  var service=new ModelSettingsService(mapper,root.toString());
+  var withNull=mapper.readTree("{\"provider\":null,\"providers\":[{\"id\":null,\"name\":null,\"baseUrl\":\"https://example.org/v1\",\"model\":null,\"timeoutSeconds\":60,\"maxOutputTokens\":1024}]}");
+  assertThrows(io.semanote.api.ApiFailure.class,()->service.save(withNull));
+  var withLocal=mapper.readTree("{\"provider\":\"local\",\"providers\":[{\"id\":\"local\",\"name\":\"Local\",\"baseUrl\":\"https://example.org/v1\",\"model\":\"m\",\"timeoutSeconds\":60,\"maxOutputTokens\":1024}]}");
+  assertThrows(io.semanote.api.ApiFailure.class,()->service.save(withLocal));
+  var saved=(com.fasterxml.jackson.databind.node.ObjectNode)service.read();
+  ((com.fasterxml.jackson.databind.node.ObjectNode)saved.path("providers").get(0)).put("apiKey","   ");
+  assertThrows(io.semanote.api.ApiFailure.class,()->service.save(saved));
+ }
 }

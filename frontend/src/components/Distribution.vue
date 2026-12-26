@@ -19,17 +19,17 @@ const option=computed(()=>{
     }
     for(const [target,value] of groups)links.push({source:'词性',target,value})
     const data=Array.from(new Set(links.flatMap(l=>[l.source,l.target])),name=>({name}))
-    return {...base,color:['#ff9163','#308faf','#9c86e4','#e1b358','#3fb99a'],series:[{type:'sankey',data,links,left:6,right:96,top:14,bottom:14,nodeWidth:9,nodeGap:12,
-      draggable:true,emphasis:{focus:'adjacency'},lineStyle:{color:'gradient',curveness:.52,opacity:.4},label:{fontSize:12,formatter:p=>p.name+' '+p.value}}]}
+    return {...base,color:['#ff9163','#308faf','#9c86e4','#e1b358','#3fb99a'],series:[{type:'sankey',data,links,left:6,right:112,top:14,bottom:14,nodeWidth:9,nodeGap:16,layoutIterations:32,
+      draggable:true,emphasis:{focus:'adjacency'},lineStyle:{color:'gradient',curveness:.52,opacity:.4},label:{fontSize:12,formatter:p=>p.name+' '+p.value},labelLayout:{moveOverlap:'shiftY'}}]}
   }
   const data=rows.map(([key,value],i)=>({name:entityNames[key]||key,value,itemStyle:{color:{type:'linear',x:0,y:0,x2:0,y2:1,colorStops:[
     {offset:0,color:['#ffcead','#ffe0c6','#ffc6a3'][i%3]},{offset:1,color:['#497dcc','#469eb9','#7774c9'][i%3]}]}}}))
-  return {...base,tooltip:{...base.tooltip,formatter:'{b}  {c}  ·  {d}%'},series:[{type:'pie',roseType:'area',radius:['9%','69%'],data,
-    label:{formatter:'{b}\n{d}%',lineHeight:16},labelLine:{length:10,length2:6},labelLayout:{hideOverlap:true},
+  return {...base,tooltip:{...base.tooltip,formatter:'{b}  {c}  ·  {d}%'},series:[{type:'pie',roseType:'area',minAngle:8,radius:['14%','56%'],data,
+    label:{formatter:'{b}\n{d}%',lineHeight:16},labelLine:{length:10,length2:8},labelLayout:{hideOverlap:true},
     selectedMode:'single',itemStyle:{borderColor:'#fff',borderWidth:1.6,borderRadius:3},emphasis:{scaleSize:7,itemStyle:{shadowBlur:20,shadowOffsetY:8,shadowColor:'#26437444'}}}]}
 })
 </script>
-<template><Plot :class="{rose:!flow}" :option="option" :style="{height:flow?Math.max(320,rows.length*23)+'px':'320px'}"/></template><style>
+<template><Plot :class="{rose:!flow}" :option="option" :style="{height:flow?Math.max(360,rows.length*26)+'px':'320px'}"/></template><style>
 @media(prefers-reduced-motion:no-preference){
   html:not([data-motion=reduced]) .rose{animation:unfoldRose .75s cubic-bezier(.18,.78,.23,1) backwards}
 }

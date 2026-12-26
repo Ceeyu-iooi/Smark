@@ -53,12 +53,32 @@ public class SchemaIndexes {
             new IndexSpec("snapshotsByDocument", "annotationSnapshot",
                     "CREATE INDEX snapshotsByDocument ON annotationSnapshot (documentId, createdAt DESC, id)"));
 
+    private static final List<String> BINARY_COLLATED_TABLES = List.of("workspaceAvatar", "versionAuthor");
+
     private final JdbcTemplate jdbc;
 
     public SchemaIndexes(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     @jakarta.annotation.PostConstruct public void installAll() {
         for (IndexSpec spec : REQUIRED) install(spec);
+        for (String table : BINARY_COLLATED_TABLES) ensureBinaryCollation(table);
+    }
+
+    /** Align legacy tables with utf8mb4_0900_bin so PK lookups and joins stay index-backed. */
+    public boolean ensureBinaryCollation(String table) {
+        if (!BINARY_COLLATED_TABLES.contains(table)) throw new IllegalArgumentException("Unexpected table: " + table);
+        try {
+            List<String> collations = jdbc.queryForList(
+                    "SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?",
+                    String.class, table);
+            if (collations.isEmpty() || "utf8mb4_0900_bin".equals(collations.getFirst())) return false;
+            jdbc.execute("ALTER TABLE " + table + " CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin");
+            log.info("Converted table {} collation from {} to utf8mb4_0900_bin", table, collations.getFirst());
+            return true;
+        } catch (org.springframework.dao.DataAccessException failure) {
+            log.warn("Collation alignment on {} skipped: {}", table, failure.getClass().getSimpleName());
+            return false;
+        }
     }
 
     /** Creates one index when absent. Returns true when this call created it. */
