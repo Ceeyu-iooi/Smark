@@ -232,6 +232,34 @@ public class JobService {
         return requested;
     }
 
+    private final java.util.concurrent.Semaphore assistantSlots = new java.util.concurrent.Semaphore(2);
+
+    /** One explicitly approved turn. Neither dialogue nor proposed edits enter job history. */
+    public JsonNode assist(String id, JsonNode body) {
+        requireConsent(body);
+        String message = WorkspaceService.requiredText(body, "message");
+        JsonNode layers = body.path("layers"), history = body.path("history");
+        if (message.length() > 1000 || !layers.isObject() || !history.isArray() || history.size() > 6
+                || repository.json(body).length() > 300000)
+            throw new ApiFailure(400, "assistantLimit", "对话或标注过长，请缩短后再试。");
+        var document = workspace.document(id);
+        if (!body.path("revisionId").asText().equals(document.get("currentRevisionId"))
+                || WorkspaceService.expectedVersion(body) != ((Number)document.get("rowVersion")).longValue()
+                || Boolean.TRUE.equals(document.get("archived")))
+            throw new ApiFailure(409, "staleRevision", "文本已变化，请重新打开后再试。");
+        var config = modelSettings.executionConfig(WorkspaceService.requiredText(body, "provider"));
+        for (String key : java.util.List.of("model", "baseUrl"))
+            if (!config.path(key).equals(body.path(key)))
+                throw new ApiFailure(409, "providerChanged", "模型配置已变化，请刷新后重新确认。");
+        if (!assistantSlots.tryAcquire()) throw new ApiFailure(503, "busy", "助手正在处理其他请求，请稍后再试。");
+        try {
+            return bridge.invoke(Map.of("action","assist", "remoteConsent",true, "providerConfig",config,
+                "request",Map.of("mode","model"), "revisionId",document.get("currentRevisionId"),
+                "text",repository.parse(repository.json(document.get("revision"))).path("textBody"),
+                "layers",layers, "message",message, "history",history), true);
+        } finally { assistantSlots.release(); }
+    }
+
     private static void requireConsent(JsonNode body) {
         if (!body.path("remoteConsent").isBoolean() || !body.path("remoteConsent").asBoolean()) throw new ApiFailure(400, "remoteConsentRequired", "自动标注会发送文本到所选模型；请先确认有权发送。");
     }

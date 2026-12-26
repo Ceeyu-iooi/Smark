@@ -140,6 +140,12 @@ public class WorkspaceController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(jobs.retryPlan(id));
     }
     @PostMapping("/jobs/{id}/retry") public ResponseEntity<?> retry(@PathVariable String id, @RequestBody JsonNode body) { return ResponseEntity.accepted().body(jobs.retry(id, body)); }
+    @PostMapping("/documents/{id}/assistant")
+    public JsonNode assist(@PathVariable String id, @RequestBody JsonNode body) {
+        collaboration.requireWrite(id);
+        return jobs.assist(id, body);
+    }
+
     @PostMapping("/documents/{id}/snapshots") public Object saveSnapshot(@PathVariable String id, @RequestBody JsonNode body) { collaboration.requireWrite(id); return workspace.saveSnapshot(id, body); }
     @GetMapping("/documents/{id}/snapshots/{snapshotId}") public Object snapshot(@PathVariable String id, @PathVariable String snapshotId) { return workspace.snapshot(id, snapshotId); }
     @GetMapping(value="/documents/{id}/exports/{snapshotId}")

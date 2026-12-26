@@ -117,7 +117,7 @@ await call(userA,`/assignments/${task.id}/transition`,{action:"submit",rowVersio
 task=(await call(reviewer,"/assignments")).payload.find(t=>t.id===task.id);
 await call(reviewer,`/assignments/${task.id}/transition`,{action:"accept",rowVersion:task.rowVersion,note:"已核对"});
 const history=(await call(userA,`/assignments/${task.id}/events`)).payload;
-check("return resubmit and acceptance persist audit history",history.length===4 && history.filter(e=>e.snapshotId===snapshotId).length===2 && history.filter(e=>e.snapshotId===corrected.currentSnapshotId).length===2);
+check("return resubmit and acceptance persist audit history",history.length===5 && history.some(e=>e.toState==="assigned") && history.filter(e=>e.snapshotId===snapshotId).length===2 && history.filter(e=>e.snapshotId===corrected.currentSnapshotId).length===2);
 check("statistics share the workspace scope",(await call(userA,"/statistics")).payload.documentCount>=2);
 const response=await fetch(base+"/api/v1/auth/logout",{method:"POST",headers:{Cookie:userB,"Content-Type":"application/json"},body:"{}"});assert.equal(response.status,200);
 await call(userB,"/documents",undefined,"GET",401);check("logout invalidates server session",true);

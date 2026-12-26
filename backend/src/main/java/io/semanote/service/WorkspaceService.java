@@ -595,7 +595,7 @@ public class WorkspaceService {
             Map<String,Integer> counts = new LinkedHashMap<>();
             if (!layers.isNull()) {
                 savedCount++;
-                if (recent.size() < 48) recent.add(counts);
+                recent.add(counts);
             }
             for (String task : itemCounts.keySet()) {
                 JsonNode layer = layers.path(task);
