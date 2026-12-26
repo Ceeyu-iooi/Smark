@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 @org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization
 public class JobService {
     @org.springframework.beans.factory.annotation.Autowired private CollaborationService collaboration;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private org.springframework.transaction.support.TransactionTemplate transaction;
     private final WorkspaceRepository repository;
     private final WorkspaceService workspace;
     private final AgentBridge bridge;
@@ -98,18 +99,22 @@ public class JobService {
         JsonNode repairOption = body.path("autoRepair");
         if (!repairOption.isMissingNode() && !repairOption.isBoolean()) throw new ApiFailure(400, "invalidAutoRepair", "自动补跑选项必须为布尔值。");
         boolean autoRepair = usesRemote(mode, tasks) && repairOption.asBoolean(false);
-        List<Map<String, Object>> existing = repository.jdbc().queryForList("SELECT id,documentId,revisionId,provider,requestJson FROM annotationJob WHERE id=?", jobId);
+        List<Map<String, Object>> existing = repository.jdbc().queryForList("SELECT id,documentId,revisionId,previousJobId,provider,requestJson FROM annotationJob WHERE id=?", jobId);
         if (!existing.isEmpty()) {
             Map<String, Object> old = existing.getFirst();
             JsonNode oldRequest = repository.parse(old.get("requestJson"));
-            if (!documentId.equals(old.get("documentId")) || !revisionId.equals(old.get("revisionId")) || !provider.equals(old.get("provider")) || !tasks.equals(oldRequest.path("tasks")) || !mode.equals(annotationMode(oldRequest)) || autoRepair != oldRequest.path("autoRepair").asBoolean(false)) throw new ApiFailure(409, "requestIdConflict", "同一请求身份不能用于不同输入。");
+            if (old.get("previousJobId") != null || !documentId.equals(old.get("documentId")) || !revisionId.equals(old.get("revisionId")) || !provider.equals(old.get("provider")) || !tasks.equals(oldRequest.path("tasks")) || !mode.equals(annotationMode(oldRequest)) || autoRepair != oldRequest.path("autoRepair").asBoolean(false)) throw new ApiFailure(409, "requestIdConflict", "同一请求身份不能用于不同输入。");
             return job(jobId);
         }
         Map<String, Object> document = workspace.document(documentId);
         if (!revisionId.equals(document.get("currentRevisionId")) || Boolean.TRUE.equals(document.get("archived"))) throw new ApiFailure(409, "staleRevision", "请选择未归档文本的当前修订。");
         JsonNode revision = repository.parse(repository.json(document.get("revision")));
-        String batchId = body.path("batchId").asText(jobId);
-        if (body.has("batchId") && !batchId.matches("(?i)[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")) throw new ApiFailure(400,"batchId","请重新选择文本。");
+        String batchId = jobId;
+        if (body.has("batchId")) {
+            if (!body.path("batchId").isTextual() || !body.path("batchId").asText().matches("(?i)[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}"))
+                throw new ApiFailure(400,"batchId","请重新选择文本。");
+            batchId = body.path("batchId").asText();
+        }
         Map<String, Object> request = Map.of("batchId",batchId,"requestId", jobId, "revisionId", revisionId, "text", revision.path("textBody").asText(), "tasks", tasks, "autoRepair", autoRepair, "mode", mode);
         return enqueue(jobId, documentId, revisionId, provider, request, null, null);
     }
@@ -244,7 +249,18 @@ public class JobService {
         boolean remote = usesRemote(annotationMode(requestNode), tasks, previousResponse);
         JsonNode providerConfig = remote ? modelSettings.executionConfig(provider) : repository.parse(repository.json(Map.of("id", provider)));
         String timestamp = WorkspaceService.now();
-        repository.jdbc().update("INSERT INTO annotationJob(id,documentId,revisionId,previousJobId,provider,state,requestJson,createdAt,updatedAt) VALUES (?,?,?,?,?,'queued',?,?,?)", id, documentId, revisionId, previousId, provider, repository.json(request), timestamp, timestamp);
+        Runnable insertRow = () -> repository.jdbc().update("INSERT INTO annotationJob(id,documentId,revisionId,previousJobId,provider,state,requestJson,createdAt,updatedAt) VALUES (?,?,?,?,?,'queued',?,?,?)", id, documentId, revisionId, previousId, provider, repository.json(request), timestamp, timestamp);
+        if (transaction != null) {
+            transaction.executeWithoutResult(status -> {
+                List<Map<String, Object>> locked = repository.jdbc().queryForList(
+                        "SELECT currentRevisionId,archived FROM textDocument WHERE id=? FOR SHARE", documentId);
+                if (locked.isEmpty() || !revisionId.equals(locked.getFirst().get("currentRevisionId")) || Boolean.TRUE.equals(locked.getFirst().get("archived")))
+                    throw new ApiFailure(409, "staleRevision", "请选择未归档文本的当前修订。");
+                insertRow.run();
+            });
+        } else {
+            insertRow.run();
+        }
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("action", "annotate"); envelope.put("remoteConsent", remote); envelope.put("streamProgress", true); envelope.put("request", request); envelope.put("provider", provider);
         envelope.put("providerConfig", providerConfig);
@@ -263,7 +279,7 @@ public class JobService {
             });
         } catch (java.util.concurrent.RejectedExecutionException rejected) {
             scheduled.decrementAndGet();
-            attempt.update(repository, "queued", "state='interrupted',updatedAt=?", WorkspaceService.now());
+            repository.jdbc().update("DELETE FROM annotationJob WHERE id=? AND documentId=? AND revisionId=? AND createdAt=? AND state='queued'", id, documentId, revisionId, timestamp);
             throw new ApiFailure(503, "queueUnavailable", "任务队列暂不可用，请稍后重试。");
         }
         return job(id);

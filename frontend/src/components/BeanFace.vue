@@ -12,7 +12,7 @@ const scene=new T.Scene(), camera=new T.PerspectiveCamera(36,1,.1,20)
 camera.position.z=5.1
 const bean=new T.Group()
 scene.add(bean)
-let renderer, frame, observer, sensor, inView=true, gaze=0, tilt=0, hover=false
+let renderer, context, frame, observer, sensor, inView=true, gaze=0, tilt=0, hover=false
 let lookX=0, lookY=0
 const eyes=[], comets=[]
 const yellow=new T.MeshStandardMaterial({color:0xffd64a,roughness:.52})
@@ -111,10 +111,13 @@ watch(()=>props.state,restart)
 onMounted(async()=>{
   const signal=stop.signal
   try{
-    const data=await fetch(bodyUrl,{signal}).then(r=>r.arrayBuffer())
-    if(signal.aborted)return
-    const context=canvas.value.getContext('webgl2',{alpha:true,antialias:true})
+    const response=await fetch(bodyUrl,{signal})
+    if(!response.ok)throw new Error('HTTP '+response.status)
+    const data=await response.arrayBuffer()
+    if(signal.aborted||!canvas.value)return
+    context=canvas.value.getContext('webgl2',{alpha:true,antialias:true})
     if(!context)return
+    canvas.value.addEventListener('webglcontextlost',event=>{event.preventDefault();cancelAnimationFrame(frame);ready.value=false},{signal})
     renderer=new T.WebGLRenderer({canvas:canvas.value,context,alpha:true,antialias:true})
     const resolution=canvas.value.closest('.entry-face')?540:136
     renderer.setSize(resolution,resolution,false)
@@ -135,6 +138,11 @@ onBeforeUnmount(()=>{
   observer?.disconnect()
   cancelAnimationFrame(frame)
   scene.traverse(node=>{node.geometry?.dispose();node.material?.dispose()})
+  yellow.dispose()
+  ink.dispose()
+  shine.dispose()
+  sphere.dispose()
+  if(context && !context.isContextLost())renderer?.forceContextLoss()
   renderer?.dispose()
 })
 </script>

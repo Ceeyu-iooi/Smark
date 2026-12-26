@@ -598,6 +598,12 @@ input[type="radio"] {
   color: var(--text-2);
   min-width: 0;
 }
+.provider-fields label.checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
 .provider-number-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

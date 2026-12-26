@@ -25,6 +25,13 @@ public class ModelLogService {
     private final ObjectMapper mapper;
     private final Map<Path, JsonNode> completed = new java.util.HashMap<>();
 
+    private static final java.time.format.DateTimeFormatter SET_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Shanghai"));
+    private static String formatSetTime(String raw) {
+        if (raw == null || raw.isBlank()) return "";
+        try { return SET_TIME.format(Instant.parse(raw)); }
+        catch (java.time.DateTimeException ignored) { return raw; }
+    }
     private record LogSnapshot(List<JsonNode> rows, int unreadable) {}
     private synchronized LogSnapshot readRows() {
         List<JsonNode> rows = new ArrayList<>();
@@ -107,14 +114,15 @@ public class ModelLogService {
         Map<String,String> jobSets = new java.util.HashMap<>();
         Map<String,String> sets = new LinkedHashMap<>();
         if (jdbc != null && !snapshot.rows().isEmpty()) {
-            jdbc.query("SELECT j.id, COALESCE(d.sourceJson->>'$.batchId','manual') AS batch FROM annotationJob j JOIN textDocument d ON j.documentId=d.id",
+            jdbc.query("SELECT j.id, COALESCE(d.sourceJson->>'$.batchId', IF(d.sourceJson->>'$.kind'='corpus','corpus','manual')) AS batch FROM annotationJob j JOIN textDocument d ON j.documentId=d.id",
                     (org.springframework.jdbc.core.RowCallbackHandler) rs -> jobSets.put(rs.getString(1),rs.getString(2)));
             jdbc.query("SELECT id,fileName,createdAt FROM importBatch ORDER BY createdAt DESC",
-                    (org.springframework.jdbc.core.RowCallbackHandler) rs -> sets.put(rs.getString(1),rs.getString(2)+" · "+rs.getString(3)));
+                    (org.springframework.jdbc.core.RowCallbackHandler) rs -> sets.put(rs.getString(1),rs.getString(2)+" · "+formatSetTime(rs.getString(3))));
         }
+        sets.put("corpus","内置示例");
         sets.put("manual","单独创建");
         sets.put("unknown","未关联文本");
-        java.util.function.Function<JsonNode,String> group = row -> jobSets.getOrDefault(row.path("jobId").asText(),"unknown");
+        java.util.function.Function<JsonNode,String> group = row -> jobSets.getOrDefault(row.path("jobId").asText(""),"unknown");
         List<JsonNode> all = snapshot.rows();
         List<JsonNode> filtered=all.stream()
                 .filter(row -> dataset.isEmpty() || dataset.equals(group.apply(row)))
@@ -126,15 +134,15 @@ public class ModelLogService {
                         return !call.isBefore(lower) && call.isBefore(upper);
                     } catch(java.time.DateTimeException invalid) {return false;}
                 })
-                .filter(row->(provider.isEmpty()||provider.equals(row.path("provider").asText()))&&(model.isEmpty()||model.equals(row.path("model").asText()))&&(state.isEmpty()||state.equals(row.path("state").asText()))&&(cache.isEmpty()||cache.equals(row.path("cache").asText())||("remote".equals(cache)&&!"local".equals(row.path("cache").asText())))&&(query.isEmpty()||(row.path("id").asText()+row.path("jobId").asText()+row.path("model").asText()).contains(query))).sorted(order(sort)).toList();
+                .filter(row->(provider.isEmpty()||provider.equals(row.path("provider").asText("")))&&(model.isEmpty()||model.equals(row.path("model").asText("")))&&(state.isEmpty()||state.equals(row.path("state").asText("")))&&(cache.isEmpty()||cache.equals(row.path("cache").asText(""))||("remote".equals(cache)&&!"local".equals(row.path("cache").asText(""))))&&(query.isEmpty()||(row.path("id").asText("")+row.path("jobId").asText("")+row.path("model").asText("")).contains(query))).sorted(order(sort)).toList();
         Map<String,Long> counts=new LinkedHashMap<>();for(String key:List.of("calls","localHits","failures","promptTokens","completionTokens","cachedTokens","durationMs","unknownUsage","unknownCacheUsage"))counts.put(key,0L);
         for(JsonNode row:filtered){boolean local="local".equals(row.path("cache").asText());counts.merge(local?"localHits":"calls",1L,Long::sum);if("failed".equals(row.path("state").asText()))counts.merge("failures",1L,Long::sum);if(!local&&(!row.path("promptTokens").isNumber()||!row.path("completionTokens").isNumber()))counts.merge("unknownUsage",1L,Long::sum);if(!local&&!row.path("cachedTokens").isNumber())counts.merge("unknownCacheUsage",1L,Long::sum);for(String key:List.of("promptTokens","completionTokens","cachedTokens","durationMs"))counts.merge(key,row.path(key).asLong(0),Long::sum);}
         int safeSize=Math.clamp(size,1,100),safePage=Math.max(1,page),start=(int)Math.min((long)(safePage-1)*safeSize,filtered.size());
         // Group the filtered call records by real job identity before applying table pagination.
         Map<String,List<JsonNode>> jobs = new LinkedHashMap<>();
-        filtered.stream().filter(row -> !row.path("jobId").asText().isBlank())
-            .sorted(Comparator.comparing((JsonNode row) -> row.path("startedAt").asText()).reversed())
-            .forEach(row -> jobs.computeIfAbsent(row.path("jobId").asText(), key -> new ArrayList<>()).add(row));
+        filtered.stream().filter(row -> !row.path("jobId").asText("").isBlank())
+            .sorted(Comparator.comparing((JsonNode row) -> row.path("startedAt").asText("")).reversed())
+            .forEach(row -> jobs.computeIfAbsent(row.path("jobId").asText(""), key -> new ArrayList<>()).add(row));
         List<Map<String,Object>> taskSeries = new ArrayList<>();
         for (var entry : jobs.entrySet()) {
             if (taskSeries.size() == 50) break;
@@ -193,13 +201,14 @@ public class ModelLogService {
                 try {
                     var stamp = Instant.parse(row.path("startedAt").asText()).atZone(ZoneId.of("Asia/Shanghai"));
                     long[] bin = hourly[24 * (stamp.getDayOfWeek().getValue() % 7) + stamp.getHour()];
-                    bin[0] += row.path("promptTokens").asLong() + row.path("completionTokens").asLong();
-                    if (value != null) bin[1] += Math.round(value * 1_000_000);
-                    bin[2] += row.path("durationMs").asLong();
+                    boolean tokensKnown = row.path("promptTokens").isNumber() && row.path("completionTokens").isNumber();
+                    if (tokensKnown) {
+                        bin[0] += row.path("promptTokens").asLong() + row.path("completionTokens").asLong();
+                        bin[4]++;
+                    }
+                    if (value != null) { bin[1] += Math.round(value * 1_000_000); bin[5]++; }
+                    if (row.path("durationMs").isNumber()) { bin[2] += row.path("durationMs").asLong(); bin[6]++; }
                     bin[3]++;
-                    if (row.path("promptTokens").isNumber() && row.path("completionTokens").isNumber()) bin[4]++;
-                    if (value != null) bin[5]++;
-                    if (row.path("durationMs").isNumber()) bin[6]++;
                 } catch (java.time.DateTimeException ignored) { /* A date alone has no hour. */ }
             }
             if (value == null) unpriced++;

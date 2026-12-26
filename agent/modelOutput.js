@@ -235,17 +235,19 @@ function echoedMention(input, hints, sentences) {
     word.endsWith(ref[0]);
   if (!extension && !grouped) return;
   const sentence = sentences[index].itemText;
-  const start = positions(sentence,ref[0])[nth] - (grouped ? word.length - ref[0].length : 0);
+  const wordLength = Array.from(word).length;
+  const start = positions(sentence,ref[0])[nth] - (grouped ? wordLength - Array.from(ref[0]).length : 0);
   const local = positions(sentence,word).indexOf(start);
   if (local < 0) return;
   const chars = Array.from(sentence);
-  if (extension && /\d/u.test(chars[start + word.length] ?? "")) return;
+  if (extension && /\d/u.test(chars[start + wordLength] ?? "")) return;
   if (grouped && /\d/u.test(chars[start - 1] ?? "")) {
     // A numbered pseudonym can run into an amount. Require the same
     // complete name elsewhere, followed by an unambiguous boundary.
     const name = /[\p{Script=Han}]某{1,2}\d{1,4}$/u.exec(chars.slice(Math.max(0,start-7),start).join(""))?.[0];
+    const nameLength = name ? Array.from(name).length : 0;
     if (!name || !sentences.some(s => positions(s.itemText,name).some(offset =>
-      !/\d/u.test(Array.from(s.itemText)[offset + name.length] ?? "")))) return;
+      !/\d/u.test(Array.from(s.itemText)[offset + nameLength] ?? "")))) return;
   }
   return [word,label,index,local];
 }

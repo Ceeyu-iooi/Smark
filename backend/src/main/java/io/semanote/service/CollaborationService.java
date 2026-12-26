@@ -129,7 +129,7 @@ public class CollaborationService {
         repository.jdbc().queryForList("SELECT assigneeId,state FROM annotationAssignment WHERE documentId=? FOR UPDATE",documentId);
     }
     public Object assignments() {
-        return repository.jdbc().queryForList("SELECT a.*,d.title,u.username AS assigneeName,r.username AS reviewerName FROM annotationAssignment a JOIN textDocument d ON d.id=a.documentId JOIN workspaceUser u ON u.id=a.assigneeId JOIN workspaceUser r ON r.id=a.reviewerId WHERE "+scope("d")+" ORDER BY a.updatedAt DESC");
+        return repository.jdbc().queryForList("SELECT a.*,d.title,d.archived,u.username AS assigneeName,r.username AS reviewerName FROM annotationAssignment a JOIN textDocument d ON d.id=a.documentId JOIN workspaceUser u ON u.id=a.assigneeId JOIN workspaceUser r ON r.id=a.reviewerId WHERE "+scope("d")+" ORDER BY a.updatedAt DESC");
     }
     public Object team() {
         current();
@@ -181,9 +181,9 @@ public class CollaborationService {
     private Object insertAssignment(JsonNode body) {
         requireAdmin(); String documentId=WorkspaceService.requiredText(body,"documentId"), assigneeId=WorkspaceService.requiredText(body,"assigneeId"),reviewerId=WorkspaceService.requiredText(body,"reviewerId");
         if(assigneeId.equals(reviewerId)) throw new ApiFailure(400,"selfReview","标注员和验收员须为不同账号。");
-        repository.one("SELECT id FROM textDocument WHERE id=? AND archived=FALSE",documentId);
-        repository.one("SELECT id FROM workspaceUser WHERE id=? AND active=TRUE FOR UPDATE",assigneeId);
-        repository.one("SELECT id FROM workspaceUser WHERE id=? AND active=TRUE FOR UPDATE",reviewerId);
+        var lockedUsers=repository.jdbc().queryForList("SELECT id FROM workspaceUser WHERE id IN (?,?) AND active=TRUE ORDER BY id FOR UPDATE",assigneeId,reviewerId);
+        if(lockedUsers.size()!=2) throw new ApiFailure(404,"notFound","所选内容不存在，请刷新列表。");
+        repository.one("SELECT id FROM textDocument WHERE id=? AND archived=FALSE FOR UPDATE",documentId);
         String id=WorkspaceService.identity();
         try { repository.jdbc().update("INSERT INTO annotationAssignment(id,documentId,assigneeId,reviewerId,state,rowVersion,updatedAt) VALUES (?,?,?,?,'assigned',1,?)",id,documentId,assigneeId,reviewerId,WorkspaceService.now()); }
         catch(org.springframework.dao.DuplicateKeyException exception) {throw new ApiFailure(409,"alreadyAssigned","该文本已有任务，请在现有任务中继续。");}
@@ -192,7 +192,8 @@ public class CollaborationService {
     public Object transition(String id, JsonNode body) {
         var user=current(); if(user==null) denied();
         String action=body.path("action").asText(""); String note=body.path("note").asText("").strip();
-        if(note.length()>1000) throw new ApiFailure(400,"invalidNote","验收意见不能超过 1000 个字符。");
+        ImportParser.validateUnicode(note);
+        if(note.codePointCount(0,note.length())>1000) throw new ApiFailure(400,"invalidNote","验收意见不能超过 1000 个字符。");
         return transaction.execute(status->{
             var assignment=repository.one("SELECT * FROM annotationAssignment WHERE id=? FOR UPDATE",id);
             if(((Number)assignment.get("rowVersion")).longValue()!=WorkspaceService.expectedVersion(body)) throw new ApiFailure(409,"versionConflict","任务已变化，请刷新后重试。");
@@ -201,7 +202,8 @@ public class CollaborationService {
             if("submit".equals(action)) {
                 if(!user.get("id").equals(assignment.get("assigneeId"))) denied();
                 if(!Set.of("assigned","returned").contains(state)) throw new ApiFailure(409,"invalidTransition","当前任务不能提交。");
-                var document=repository.one("SELECT * FROM textDocument WHERE id=? AND archived=FALSE FOR UPDATE",assignment.get("documentId"));
+                var document=repository.one("SELECT * FROM textDocument WHERE id=? FOR UPDATE",assignment.get("documentId"));
+                if(Boolean.TRUE.equals(document.get("archived"))) throw new ApiFailure(409,"archived","请先恢复已归档文本。");
                 snapshotId=Objects.toString(document.get("currentSnapshotId"),"");
                 repository.one("SELECT id FROM annotationSnapshot WHERE id=? AND documentId=? AND revisionId=?",snapshotId,assignment.get("documentId"),document.get("currentRevisionId"));
                 next="submitted";
