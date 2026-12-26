@@ -66,6 +66,13 @@ public class ModelLogService {
         return new LogSnapshot(rows, unreadable);
     }
     public ModelLogService(ObjectMapper mapper,@Value("${semanote.project-root}") String root){this.mapper=mapper;directory=Path.of(root).resolve(System.getenv().getOrDefault("SEMANOTE_RUNTIME_ROOT", "profile/runtime")).resolve("model-logs");}
+    // MySQL JSON strings use utf8mb4_bin, while the connection uses utf8mb4_0900_bin.
+    // Classify the extracted fields here so no implicit collation comparison is needed.
+    static String datasetKey(String batchId, String kind) {
+        if (batchId != null && !batchId.isBlank() && !"null".equals(batchId)) return batchId;
+        return "corpus".equals(kind) ? "corpus" : "manual";
+    }
+
     public Object list(String provider,String model,String state,String cache,String query,int page,int size,String sort){
         return list(provider,model,state,cache,query,page,size,sort,"","","");
     }
@@ -114,8 +121,8 @@ public class ModelLogService {
         Map<String,String> jobSets = new java.util.HashMap<>();
         Map<String,String> sets = new LinkedHashMap<>();
         if (jdbc != null && !snapshot.rows().isEmpty()) {
-            jdbc.query("SELECT j.id, COALESCE(d.sourceJson->>'$.batchId', IF(d.sourceJson->>'$.kind'='corpus','corpus','manual')) AS batch FROM annotationJob j JOIN textDocument d ON j.documentId=d.id",
-                    (org.springframework.jdbc.core.RowCallbackHandler) rs -> jobSets.put(rs.getString(1),rs.getString(2)));
+            jdbc.query("SELECT j.id, d.sourceJson->>'$.batchId', d.sourceJson->>'$.kind' FROM annotationJob j JOIN textDocument d ON j.documentId=d.id",
+                    (org.springframework.jdbc.core.RowCallbackHandler) rs -> jobSets.put(rs.getString(1),datasetKey(rs.getString(2),rs.getString(3))));
             jdbc.query("SELECT id,fileName,createdAt FROM importBatch ORDER BY createdAt DESC",
                     (org.springframework.jdbc.core.RowCallbackHandler) rs -> sets.put(rs.getString(1),rs.getString(2)+" · "+formatSetTime(rs.getString(3))));
         }

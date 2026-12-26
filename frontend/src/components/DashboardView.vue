@@ -114,7 +114,7 @@ const entityTotal = computed(() => model.value.entityTotal);
         </div>
         <LayerFlow v-if="rows.length" :statistics="statistics"/>
         <p v-else class="dashboard-empty">
-          保存标注后，这里会展示各图层条目数。
+          保存词性、命名实体等标注后，即可查看分支。
         </p>
       </article>
       <article class="dashboard-panel dashboard-entities">

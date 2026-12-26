@@ -123,6 +123,8 @@ GET /statistics 的 recentEntities 按保存时间倒序返回全部未归档文
 
 GET /activity 返回最近 30 条任务事件，GET /assignments 额外返回 currentSnapshotId。提交校验见[协作契约](collaboration-contract.md)。
 
-POST /documents/{id}/assistant 接收 revisionId、rowVersion、provider、model、baseUrl、remoteConsent、message、layers、history。服务端核对当前修订、模型和已配置地址，使用服务端密钥及数据库原文。用户明确确认后才调用，最多同时两次。单条消息最多 1000 个 UTF-16 单元，历史最多 6 条，请求序列化后最多 300000 个 UTF-16 单元。
+POST /documents/{id}/assistant 接收 revisionId、rowVersion、provider、model、baseUrl、remoteConsent、message、layers、history。服务端核对当前修订、模型和已配置地址，使用服务端密钥及数据库原文。用户明确确认后才调用，最多同时两次。单条消息最多 1000 个 UTF-16 单元，历史最多 3 对按 user、assistant 排列的 {role,text} 消息，助手回复最多 4000 个 UTF-16 单元，请求序列化后最多 300000 个 UTF-16 单元。
+
+按 [DeepSeek 多轮对话](https://api-docs.deepseek.com/zh-cn/guides/multi_round_chat/) 组装 Chat Completions 的 messages。系统说明之后依次追加历史问答，最后一条用户消息携带当前原文、图层和问题。助手独立选择工作区已配置的模型，切换模型或新建对话会清空历史和待应用建议。
 
 返回 reply 和可选的 task、items。可建议替换实体、关键词、词性、情感、意图、语义或错误中的一层。建议通过本地人工标注契约校验才返回。客户端比对当前草稿及行版本，再由成员应用并显式保存。对话仅在当前窗口保留，调用日志沿用脱敏元数据。关闭窗口不取消已发送的请求。
