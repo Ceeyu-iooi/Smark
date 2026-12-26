@@ -10,7 +10,7 @@ import DocumentHistory from "./DocumentHistory.vue";
 import { indexDocumentStatus } from "../annotationPresentation.js";
 const props = defineProps({ jobs: { type: Array, default: () => [] }, documents: Array, pendingCount: Number, busy: Boolean, archivedBatch: Number, removedRow: Object });
 const emit = defineEmits([
-  "select", "open", "purged", "notice",
+  "team", "select", "open", "purged", "notice",
   "create",
   "import",
   "archive",
@@ -112,6 +112,22 @@ const date = (value) =>
 
 const compact=ref(false), batch=ref(false), operation=ref(), waiting=ref(false);
 const members=ref([]), recipient=ref(""), reviewer=ref(""), targets=ref([]), problem=ref(""), deleting=ref(false);
+const assignments=ref(null), assignmentError=ref("");
+const taskNames={assigned:"待标注",submitted:"待验收",returned:"已退回",accepted:"已通过"};
+let taskRead=0;
+async function loadAssignments(){
+  const ticket=++taskRead;
+  try{
+    const rows=await request("/assignments");
+    if(ticket!==taskRead)return;
+    assignments.value=new Map(rows.map(row=>[row.documentId,row]));
+    assignmentError.value="";
+  } catch(error){
+    if(ticket===taskRead){ assignments.value=null; assignmentError.value=error.message; }
+  }
+}
+if(sessionUser.value?.authEnabled) watch(reload,loadAssignments,{immediate:true});
+const selectedTask=computed(()=>assignments.value?.get(selectedId.value));
 const admin=computed(()=>sessionUser.value?.authEnabled && sessionUser.value.role==="admin");
 async function prepare(rows, purge=false) {
   targets.value=rows.map(({id,title,rowVersion})=>({id,title,rowVersion}));
@@ -123,7 +139,13 @@ async function prepare(rows, purge=false) {
   if (purge) return;
   if(rows.length>100) { problem.value="每批最多分配 100 份文本，请减少选择。"; return; }
   waiting.value=true;
-  try { members.value=await request("/team"); }
+  try {
+    await loadAssignments();
+    if(!assignments.value) throw new Error("暂时无法核对任务，请重试。");
+    const conflicts=rows.filter(row=>assignments.value.has(row.id));
+    if(conflicts.length) throw new Error("有 "+conflicts.length+" 份文本已分配，请取消选择后再派发。");
+    members.value=await request("/team");
+  }
   catch(error) { problem.value=error.message; }
   finally { waiting.value=false; }
 }
@@ -141,6 +163,7 @@ async function commit() {
       emit("purged",targets.value.map(row=>row.id));
     } else {
       await send("/assignments/batch",{documentIds:targets.value.map(item=>item.id),assigneeId:recipient.value,reviewerId:reviewer.value});
+      await loadAssignments();
       selection.value.clear();
     }
     emit("notice",deleting.value?"文本已彻底删除":"已分配 "+targets.value.length+" 份文本");
@@ -246,7 +269,7 @@ async function commit() {
                 @click="pick(item)"
               >
                 <span class="sheet-icon"/><span class="library-row-text"
-                  ><span class="library-byline">{{ item.title }}</span
+                  ><span class="library-byline">{{ item.title }}<small v-if="assignments?.has(item.id)"> · {{taskNames[assignments.get(item.id).state]}}</small></span
                   ><span class="library-row-title">{{
                     item.preview || "打开文本查看正文"
                   }}</span
@@ -258,7 +281,7 @@ async function commit() {
                   ></span
                 >
               </button>
-              <button v-if="admin&&!item.archived" class="button secondary dispatch" @click="prepare([item])">分配</button>
+              <button v-if="admin&&!item.archived&&!assignments?.has(item.id)" class="button secondary dispatch" @click="prepare([item])">分配</button>
             </li>
           </ul>
           <p v-if="!fetching && !failure && !shown.length" class="library-empty">
@@ -299,6 +322,13 @@ async function commit() {
                   更新于 {{ date(selected.updatedAt) }}
                 </p>
                 <span class="library-state" :data-state="statuses.get(selected.id)">{{ selected.archived ? '回收站' : statuses.get(selected.id) }}</span>
+                <p v-if="assignmentError" role="alert">任务读取失败 <button class="text-action" @click="loadAssignments">重试</button></p>
+                <p v-else-if="selectedTask" class="task-context">
+                  <span :data-state="selectedTask.state">{{taskNames[selectedTask.state]}}</span>
+                  {{selectedTask.assigneeName}} 标注 · {{selectedTask.reviewerName}} 验收
+                  <button class="text-action" @click="emit('team')">查看任务</button>
+                </p>
+                <p v-else-if="assignments" class="muted">团队共享 · 尚未分配</p>
                 <div class="library-work-actions">
                   <button
                     class="button primary"
@@ -365,6 +395,6 @@ async function commit() {
       </template>
       <p role="alert" class="text-danger">{{problem}}</p>
       <footer><button class="button secondary" :disabled="waiting" @click="operation.close()">取消</button>
-      <button class="btn btn-primary" :disabled="waiting||(!deleting&&(!recipient||recipient===reviewer))" @click="commit">{{deleting?'确认彻底删除':'确认分配'}}</button></footer>
+      <button class="btn btn-primary" :disabled="waiting||(!deleting&&(!recipient||recipient===reviewer||!members.length))" @click="commit">{{deleting?'确认彻底删除':'确认分配'}}</button></footer>
     </dialog>
 </template>

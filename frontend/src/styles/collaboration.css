@@ -4,7 +4,7 @@
 .session-form p { margin: 0; }
 .session-form label { margin-bottom: -8px; }
 .session-form .btn { margin-top: 8px; }
-/* A quiet paper mount preserves 441’s two inks and open eye slits on dark surfaces. */
+.smark-symbol {border-radius:24%; object-fit:contain}
 [data-theme="dark"] .smark-symbol { background: #f7f8fc; border-radius: 24%; }
 @media (forced-colors: active) {
   .smark-symbol { forced-color-adjust: none; background: #fff; border-radius: 24%; }

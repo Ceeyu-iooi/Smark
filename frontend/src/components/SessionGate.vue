@@ -6,7 +6,7 @@ import { sessionUser } from "../session.js";
 import OrbFace from "./OrbFace.vue";
 const App=defineAsyncComponent(()=>import("../App.vue"));
 const DeveloperCenter=defineAsyncComponent(()=>import("./DeveloperCenter.vue"));
-import logo from "../assets/semanote.svg";
+import logo from "../assets/semanote-logo.png";
 const ready = ref(false), username = ref(""), password = ref(""), error = ref(""), busy = ref(false);
 const developerPage = location.pathname.startsWith('/developer');
 let initialWorkspace;

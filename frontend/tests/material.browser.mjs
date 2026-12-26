@@ -14,7 +14,7 @@ let session = true;
 const errors = [];
 try {
   const ctx = await browser.newContext({ viewport:{width:1360,height:900}, reducedMotion:'reduce' });
-  const api = { '/meta':{}, '/statistics':{documentCount:0,savedCount:0,itemCounts:{},entityLabels:{}}, '/jobs':[], '/settings/model':{provider:'deepseek',providers:[]}, '/models':{providers:[]}, '/documents':{rows:[],total:0,page:1,size:16} };
+  const api = { '/activity':[], '/meta':{}, '/statistics':{documentCount:0,savedCount:0,itemCounts:{},entityLabels:{}}, '/jobs':[], '/settings/model':{provider:'deepseek',providers:[]}, '/models':{providers:[]}, '/documents':{rows:[],total:0,page:1,size:16} };
   api['/workspace'] = { documents:[], jobs:[], statistics:api['/statistics'], meta:{} };
   let seenEditions = [];
   await ctx.route('**/*', async route => {
@@ -23,8 +23,8 @@ try {
     if (url.pathname === '/api/v1/auth/me') return route.fulfill(session
       ? {json:{seenEditions,id:'demo',username:'demo',role:'member',authEnabled:true}}
       : {status:401,json:{error:{message:'请登录'}}});
-    if (url.pathname === '/api/v1/auth/notices/0.1.3.1-5' && route.request().method() === 'POST') {
-      seenEditions = ['0.1.3.1-5'];
+    if (url.pathname === '/api/v1/auth/notices/0.1.3.1-6' && route.request().method() === 'POST') {
+      seenEditions = ['0.1.3.1-6'];
       return route.fulfill({json:{}});
     }
     if (url.pathname.startsWith('/api/v1/')) return route.fulfill({json:api[url.pathname.slice(7)] ?? {}});
@@ -53,7 +53,8 @@ try {
   await page.getByRole('button',{name:'0.1.3.1',exact:true}).click();
   await page.locator('.bulletin a[href$="/releases/tag/0.1.3.1"]').waitFor();
   await page.getByRole('button',{name:'Preview'}).click();
-  await page.getByRole('button',{name:'选个主题'}).click();
+  await page.getByRole('button',{name:'关闭更新日志'}).click();
+  await settings();
   await pick('新粗野主义');
   assert.equal(await material(),'neo');
   await page.locator('.orb-anchor .bean canvas').first().waitFor({state:'attached'});
@@ -67,7 +68,7 @@ try {
   assert.equal(await material(),'glass');
   await page.locator('.dashboard-grid').waitFor();
   assert.equal(await page.locator('.bulletin').isVisible(),false);
-  assert.deepEqual(seenEditions,['0.1.3.1-5']);
+  assert.deepEqual(seenEditions,['0.1.3.1-6']);
   const peer = await ctx.newPage(); await peer.goto(origin + '/developer');
   await peer.locator('.developer-topbar').waitFor();
   assert.equal(await peer.locator('html').getAttribute('data-material'),'glass');

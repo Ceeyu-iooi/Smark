@@ -34,17 +34,6 @@ window.addEventListener('scroll',hidePointerDesignTip,true);window.addEventListe
 
 document.querySelector('#specReplay').addEventListener('click',()=>{const workspace=document.querySelector('#specImmersive');workspace.classList.remove('spec-replaying');requestAnimationFrame(()=>requestAnimationFrame(()=>workspace.classList.add('spec-replaying')));});
 
-// Both offline design atlases reuse the canonical artwork; no network or build is required.
-const proof = document.querySelector('.archive-mark');
-if (proof) {
-  const scale = proof.querySelector('#proof-scale');
-  const grid = proof.querySelector('#proof-grid');
-  scale.addEventListener('input', () => {
-    proof.querySelector('img').style.setProperty('--proof-size', scale.value + 'px');
-    proof.querySelector('output').textContent = scale.value + ' px';
-  });
-  grid.addEventListener('change', () => proof.querySelector('.archive-proof').classList.toggle('no-grid', !grid.checked));
-}
 function refreshSwatches() {
   const probe = document.createElement('canvas').getContext('2d');
   if (!probe) return;

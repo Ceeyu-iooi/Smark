@@ -1,6 +1,6 @@
 /** Real HTTP integration in a disposable database. Requires an explicit isolated-test marker. */
 import { randomUUID, randomBytes } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 if(process.env.SEMANOTE_ISOLATED_TEST!=="true") throw new Error("Run only against a disposable database with SEMANOTE_ISOLATED_TEST=true");
@@ -20,9 +20,9 @@ async function login(username,secret){return (await call(null,"/auth/login",{use
 const admin=await login("admin",password);
 check("anonymous cannot read workspace",(await call(null,"/documents",undefined,"GET",401)).payload.error);
 const secret=randomBytes(18).toString("hex");
-await call(null,"/auth/register",{username:"visitor",password:secret,confirmation:"mismatch"},"POST",400);
-const visitor=(await call(null,"/auth/register",{username:"visitor",password:secret,confirmation:secret,role:"admin"})).cookie;
-check("registration cannot choose admin", (await call(visitor,"/auth/me")).payload.role==="member");
+await call(admin,"/users",{username:"visitor",password:secret,role:"member"});
+const visitor=await login("visitor",secret);
+check("member account created by administrator", (await call(visitor,"/auth/me")).payload.role==="member");
 await call(visitor,"/users",undefined,"GET",403);
 await call(visitor,"/assignments/batch",{documentIds:["x"]},"POST",403);
 const temporary=(await call(visitor,"/documents",{title:"回收站验证",text:"星河小队编写操作手册。"},"POST",201)).payload;
@@ -43,6 +43,7 @@ await call(userA,"/auth/avatar",{avatar:8},"POST",400);
 const text="2026年12月10日，林青在星桥图书馆组织读书会。\n成员一起阅读，并记录讨论要点。📚";
 const document=(await call(admin,"/documents",{title:"原创合成协作验证",text},"POST",201)).payload;
 check("revision records the original actor", (await call(userA,"/documents/"+document.id+"/revisions")).payload.revisions[0].username === "admin");
+await call(userA,"/documents/"+document.id+"/assistant",{remoteConsent:false},"POST",400);
 const other=(await call(admin,"/documents",{title:"另一任务",text:"沈雨在新港公园整理观察笔记。"},"POST",201)).payload;
 // Verify that selection is independent of pagination and never silently widens on write.
 const firstPage = (await call(userA, "/documents?page=1&size=1&pending=true")).payload;
@@ -98,6 +99,8 @@ await call(userB,`/documents/${document.id}/exports/${snapshotId}`,undefined,"GE
 current=(await call(reviewer,`/documents/${document.id}/snapshots`,{rowVersion:current.rowVersion,revisionId:current.currentRevisionId,candidateId:job.id,allowPartial:true})).payload;
 snapshotId=current.currentSnapshotId;
 check("members share snapshot and export functions",true);
+check("dispatch activity records actual actor",(await call(userA,"/activity")).payload.some(e=>e.documentId===document.id && e.username==="admin" && e.toState==="assigned"));
+await call(userA,`/assignments/${task.id}/transition`,{action:"submit",rowVersion:task.rowVersion,expectedSnapshotId:"outdated"},"POST",409);
 const submissions=await Promise.all([1,2].map(async()=>{
   const response=await fetch(base+`/api/v1/assignments/${task.id}/transition`,{method:"POST",headers:{"Content-Type":"application/json",Cookie:userA},body:JSON.stringify({action:"submit",rowVersion:task.rowVersion})});return response.status;
 }));
@@ -144,5 +147,6 @@ if(process.argv.includes('--remote')){
   check("remote model candidate persists and exports",(await call(admin,`/documents/${document.id}/exports/${saved.currentSnapshotId}`)).payload.snapshot.id===saved.currentSnapshotId);
 }
 const receipt={checks,synthetic:true,performance:performanceResult,remote:remoteResult,apiSamples:timings.length};
+await mkdir("profile/verification",{recursive:true});
 await writeFile(process.env.SEMANOTE_TEST_RECEIPT||"profile/verification/collaboration.json",JSON.stringify(receipt,null,2)+"\n");
 console.log(JSON.stringify(receipt));

@@ -2,12 +2,13 @@
 import KeywordPortrait from "./KeywordPortrait.vue";
 import EntityStack from "./EntityStack.vue";
 import Distribution from "./Distribution.vue"
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { taskNames } from "../api.js";
 
 import AnimatedNumber from "./AnimatedNumber.vue";
 
 
+const range = ref(50);
 const props = defineProps({ statistics: Object });
 const emit = defineEmits(["refresh"]);
 const entityRows = computed(() =>
@@ -61,8 +62,13 @@ const percentage = (count, total) =>
         <p class="caption muted mt-3 mb-0">按出现位置计数，允许嵌套实体。</p>
       </article>
       <article class="surface chart-panel" v-reveal="1">
-        <h2>逐篇实体构成</h2>
-        <EntityStack :rows="statistics.recentEntities || []"/>
+        <div class="panel-heading">
+          <h2>逐篇实体构成</h2>
+          <select v-model.number="range" aria-label="统计篇数" class="form-select form-select-sm w-auto">
+            <option v-for="n in [20,50,100,0]" :key="n" :value="n">{{n?'最近 '+n+' 篇':'全部'}}</option>
+          </select>
+        </div>
+        <EntityStack :rows="(statistics.recentEntities || []).slice(0,range||undefined)"/>
       </article>
       <article class="surface chart-panel" v-reveal="2">
         <h2>词性分布</h2>

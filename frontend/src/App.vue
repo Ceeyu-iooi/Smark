@@ -39,6 +39,7 @@ import { activeJob, groupJobs } from "./jobGroups.js";
 import DatasetDialog from "./components/DatasetDialog.vue";
 import SaveMenu from "./components/SaveMenu.vue";
 import { alreadySaved, draftSignature, saveAction } from "./workbenchActions.js";
+import AnnotationChat from "./components/AnnotationChat.vue";
 import DashboardView from "./components/DashboardView.vue";
 const CollaborationView = defineAsyncComponent(() => import("./components/CollaborationView.vue"));
 import { sessionUser } from "./session.js";
@@ -1851,6 +1852,26 @@ function discardChanges() {
   if (candidate.value) return returnCurrent();
   notice.value = "没有需要放弃的修改。";
 }
+
+const chatting=ref(false), overText=ref(false);
+const canAssist=computed(()=>page.value==="workspace" && current.value && canAnnotate.value &&
+  !isHistorical.value && !sourceEditing.value && !processing.value && !saving.value &&
+  !current.value.archived && !conflictPending.value);
+const assistantLayers=computed(()=>editing.value?draftLayers.value:rawFromLayers(visibleLayers.value,displayText.value));
+watch([()=>current.value?.id,()=>current.value?.currentRevisionId,()=>page.value,provider],()=>{
+  chatting.value=false;
+  overText.value=false;
+});
+function applySuggestion({task,items}){
+  if(!canAssist.value)return;
+  if(!editing.value)beginEditing(task);
+  if(!editing.value)return;
+  remember(task);
+  draftLayers.value[task]=items;
+  activeLayer.value=task;
+  hiddenTags.value=[];
+  notice.value="已应用到草稿，可撤销。核对后请保存。";
+}
 </script>
 
 <template>
@@ -1861,7 +1882,9 @@ function discardChanges() {
   >
     <ToastStack :notice="notice" @received="notice = ''" />
     <UpdatesDialog ref="updates" :ready="!loading && !loadError" @explore="exploreUpdate"/>
-    <TopNavigation
+    <AnnotationChat v-if="chatting && canAssist" :document="current" :provider="provider"
+      :layers="assistantLayers" @close="chatting=false" @apply="applySuggestion"/>
+    <TopNavigation :can-assist="!!canAssist" @assist="chatting=true" @over="overText=$event"
       v-model:provider="provider"
       :providers="modelPreferences.providers"
       @create="datasetDialog.open()"
@@ -1940,7 +1963,7 @@ function discardChanges() {
               @drop="dropImportFiles"
             >
 
-              <TextLibrary @purged="onPurged" @notice="notice=$event" @select="selectPreview"
+              <TextLibrary @team="navigate('collaboration')" @purged="onPurged" @notice="notice=$event" @select="selectPreview"
                 :jobs="jobs"
                 :pending-count="Math.max(0, activeCount - (statistics?.savedCount || 0))"
                 :archived-batch="archivedBatch" :removed-row="removedRow"
@@ -2205,19 +2228,16 @@ function discardChanges() {
                   <div
                     v-else
                     class="document-page"
-                    :class="{ 'scanning-page': processing }"
+                    :class="{ 'scanning-page': processing, 'drop-active': overText && canAssist }"
                   >
                     <div class="document-running-label" v-if="processing">
                       <span class="loading-indicator"></span>正在分析 ·
                       已返回图层实时呈现
                     </div>
-                    <p v-else class="document-page-label">
-                      {{
-                        current.source.kind === "corpus"
-                          ? "CORPUS / 原始语料"
-                          : "DOCUMENT / 原始文本"
-                      }}
-                    </p>
+                    <div v-else class="reading-label">
+                      <span>{{current.source.kind==='corpus'?'原始语料':'原始文本'}}</span>
+                      <button v-if="canAssist" class="text-action" title="也可拖动顶部灵动球到正文" @click="chatting=true">标注助手</button>
+                    </div>
                     <AnnotationCanvas
                       :text="displayText"
                       :editable="canAnnotate && !historyLocked && !isHistorical && !current.archived && !processing" @relabel="relabel"

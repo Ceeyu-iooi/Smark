@@ -4,7 +4,7 @@ import GitTimeline from "./GitTimeline.vue";
 import ModelLogs from "./ModelLogs.vue";
 import ArchitectureExplorer from "./ArchitectureExplorer.vue";
 import { applyMaterial } from "../material.js";
-import logo from "../assets/semanote.svg";
+import logo from "../assets/semanote-logo.png";
 const DesignStudio = defineAsyncComponent(() => import("./DesignStudio.vue"));
 const Measures = defineAsyncComponent(() => import("../field/Measures.vue"));
 const Relations = defineAsyncComponent(() => import("../field/Relations.vue"));
@@ -118,8 +118,7 @@ function choose(id) {
       </nav>
       <a href="/" class="developer-return">返回工作台</a>
     </header>
-    <Transition name="page" mode="out-in" appear
-      ><main :key="current.id" class="developer-main">
+    <main :key="current.id" class="developer-main">
         <DesignStudio v-if="current.id === 'design'" />
         <Measures v-else-if="current.id === 'metrics'" />
         <Relations v-else-if="current.id === 'erd'" />
@@ -141,7 +140,6 @@ function choose(id) {
           :src="current.url"
           :title="current.name"
           class="developer-frame"
-        ></iframe></main
-    ></Transition>
+        ></iframe></main>
   </div>
 </template>

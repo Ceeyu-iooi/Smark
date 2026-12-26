@@ -77,7 +77,7 @@ async function routeRequest(route) {
   }
   if (path.includes("/exports/")) return route.continue();
   const data = {
-    "/auth/me": { seenEditions: ["0.1.3.1-5"], id: "demo", username: "demo", role: "member", authEnabled: true },
+    "/auth/me": { seenEditions: ["0.1.3.1-6"], id: "demo", username: "demo", role: "member", authEnabled: true },
     "/meta": {}, "/jobs": [], "/models": { providers: [] },
     "/statistics": { documentCount: 1, savedCount: doc.snapshot ? 1 : 0, itemCounts: {}, entityLabels: {} },
     "/documents": { rows: [doc], total: 1, page: 1, size: 16 },

@@ -117,4 +117,12 @@ GET /model-logs 支持 dataset（导入批次、manual 或 unknown）及 UTC ISO
 
 POST /documents/purge-selection 接收 1 至 50,000 项由 id、rowVersion 组成的数组。只接受已归档、无协作记录且无进行中任务的文本。重复编号返回 400，版本或状态冲突返回 409。分组检查与删除共用一个事务，成功返回 count。客户端从确认时固定选择，完成后重读。
 
-GET /statistics 的 recentEntities 按保存时间倒序返回最近最多 48 个当前快照的实体类别计数。不返回文档编号或原文，空对象表示没有实体计数。keywords 按全库出现次数降序返回最多 220 项。
+GET /statistics 的 recentEntities 按保存时间倒序返回全部未归档文本当前修订的已保存快照的实体类别计数。不返回文档编号或原文，空对象表示没有实体计数。keywords 按全库出现次数降序返回最多 220 项。
+
+## 团队动态与标注助手
+
+GET /activity 返回最近 30 条任务事件，GET /assignments 额外返回 currentSnapshotId。提交校验见[协作契约](collaboration-contract.md)。
+
+POST /documents/{id}/assistant 接收 revisionId、rowVersion、provider、model、baseUrl、remoteConsent、message、layers、history。服务端核对当前修订、模型和已配置地址，使用服务端密钥及数据库原文。用户明确确认后才调用，最多同时两次。单条消息最多 1000 个 UTF-16 单元，历史最多 6 条，请求序列化后最多 300000 个 UTF-16 单元。
+
+返回 reply 和可选的 task、items。可建议替换实体、关键词、词性、情感、意图、语义或错误中的一层。建议通过本地人工标注契约校验才返回。客户端比对当前草稿及行版本，再由成员应用并显式保存。对话仅在当前窗口保留，调用日志沿用脱敏元数据。关闭窗口不取消已发送的请求。
