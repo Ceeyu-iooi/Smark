@@ -140,6 +140,9 @@ export function buildRequest(config, text, tasks, context = {}) {
       body.stream_options = { include_usage: true };
     }
   }
+  // Use a short deliberation for structured checks only on models supporting this effort.
+  if (config.id==="aliyun" && context.assistant?.thinking && context.assistant.reviewing &&
+      /^deepseek-v4\.1-flash(?:-\d{4})?$/.test(config.model)) body.reasoning_effort="low";
   if (!context.assistant && config.jsonMode !== false)
     body.response_format = { type: "json_object" };
   if (config.id === "deepseek") body.thinking = { type: context.assistant?.thinking ? "enabled" : "disabled" };
@@ -274,7 +277,7 @@ export function cacheIdentity(config, text) {
       config.model,
       config.jsonMode,
       config.maxOutputTokens || 8192,
-      "grounding-2.19.0",
+      "grounding-2.20.0",
       hash(systemPrompt),
       hash(text),
     ]),

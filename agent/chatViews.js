@@ -1,4 +1,5 @@
-import {localCommand} from "./chatCommands.js";
+import {appGuide} from "./appGuide.js";
+import {localCommand,requestedLayers,wantsReview} from "./chatCommands.js";
 import {taskTypes} from "./contract.js";
 
 function shortText(value){
@@ -13,6 +14,22 @@ const fields = {
 
 // Only a finite set of views can be requested. Never execute model markup or model-supplied URLs.
 export function chatView(message,layers,revisionId) {
+  const command=localCommand(message);
+  if(command==="guide")return appGuide(message);
+  if(command==="layers"){
+    const groups=requestedLayers(message).map(key=>{
+      const rows=layers[key]||[];
+      return {key,total:rows.length,rows:rows.slice(0,150).map((row,i)=>({
+        itemText:shortText(key==="pos"?layers.segmentation?.[row.tokenIndex??i]?.itemText:row.itemText),
+        label:row.label,occurrence:row.occurrence,
+        ...(key==="relations"?{source:row.subject?.itemText,target:row.object?.itemText}:{}),
+        ...(key==="events"?{roles:row.roles}:{}),
+        ...(key==="errors"?{suggestion:row.suggestion}:{})
+      }))};
+    });
+    return {kind:"layers",groups};
+  }
+  if(wantsReview(message))return;
   const names=taskTypes.filter(name=>Array.isArray(layers[name]));
   if (/json/i.test(message)&&/下载|导出|生成文件|打包/.test(message)){
     let selected=taskTypes.filter(key=>fields[key]?.test(message));
@@ -36,6 +53,8 @@ export function chatView(message,layers,revisionId) {
 // Avoid billable generation for direct, deterministic operations on the attached snapshot.
 export function localViewAnswer(message,view){
   const command=localCommand(message);
+  if(command==="guide")return {local:true,view,reply:"以下是 Smark 中的操作与实现。"};
+  if(command==="layers")return {local:true,view,reply:"已读取当前标注。"};
   if(view?.kind==="file"&&command==="file")
     return {local:true,view,reply:Object.keys(view.layers).length?"已整理提问时的标注。":"当前没有可导出的标注。"};
   if(view?.kind==="meaning"&&command==="meaning")

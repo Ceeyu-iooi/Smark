@@ -1854,6 +1854,24 @@ function discardChanges() {
   notice.value = "没有需要放弃的修改。";
 }
 
+function guideAction(action){
+  if(saving.value)return;
+  if(["usage","appearance","model","shortcuts"].includes(action)){
+    chatting.value=false;
+    settingsTab.value=action;
+    openSettings();
+  }else if(["dashboard","library","statistics","jobs","collaboration"].includes(action)){
+    navigate(action);
+  }else if(action==="erd"||action==="developer"){
+    window.open(action==="erd"?"/developer?view=erd":"/developer","_blank","noopener,noreferrer");
+  }
+}
+function editFromChat(task){
+  if(!canAssist.value||!Object.hasOwn(taskNames,task))return;
+  if(!editing.value)beginEditing(task);
+  activeLayer.value=task;
+  chatting.value=false;
+}
 const chatting=ref(false), chatLoaded=ref(false), overText=ref(false);
 watch(chatting,visible=>{if(visible)chatLoaded.value=true;});
 const assistantAvailable=computed(()=>page.value==="workspace" && current.value && canAnnotate.value &&
@@ -1896,7 +1914,7 @@ async function applySuggestion({task,items,additional=[]},done){
     <UpdatesDialog ref="updates" :ready="!loading && !loadError" @explore="exploreUpdate"/>
     <AnnotationChat v-if="chatLoaded && assistantAvailable" v-show="chatting" :visible="chatting" :key="current.id" @configure="settingsTab='model'; openSettings()" :saving="saving" @reload="loadModelPreferences"
       :providers="modelPreferences.providers" :document="current" :provider="provider"
-      :layers="assistantLayers" @close="chatting=false" @apply="applySuggestion"/>
+      :layers="assistantLayers" @action="guideAction" @edit-layer="editFromChat" @close="chatting=false" @apply="applySuggestion"/>
     <TopNavigation :can-assist="!!canAssist" @assist="chatting=true" @over="overText=$event"
       v-model:provider="provider"
       :providers="modelPreferences.providers"

@@ -36,7 +36,7 @@ export const reducedMotion=()=>document.documentElement.dataset.motion==="reduce
   matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Batch actual provider text. Avoid replaying a long backlog after a tab resumes. */
-export function playback(render) {
+export function playback(render,review=false) {
   let timer, closed=false;
   const pending={reasoning:"",reply:""}, shown={reasoning:"",reply:""};
   function tick() {
@@ -51,12 +51,17 @@ export function playback(render) {
       pending[key]=chars.slice(size).join("");
       if(pending[key])break;
     }
-    render(shown.reasoning,visibleReply(shown.reply),/\x60{3}[ \t]*smark\b/i.test(shown.reply));
+    const hidden=review?shown.reply.search(/(?:^\s*\{|\x60{3}\s*(?:json|smark|\{))/i):-1;
+    render(shown.reasoning,visibleReply(hidden<0?shown.reply:shown.reply.slice(0,hidden)),hidden>=0||/\x60{3}[ \t]*smark\b/i.test(shown.reply));
     if(pending.reasoning||pending.reply)timer=setTimeout(tick,32);
   }
   return {
     receive(kind,text) {
       if(closed)return;
+      if(kind==="reply" && pending.reasoning){
+        shown.reasoning+=pending.reasoning;
+        pending.reasoning="";
+      }
       pending[kind]+=text;
       timer??=setTimeout(tick,16);
     },

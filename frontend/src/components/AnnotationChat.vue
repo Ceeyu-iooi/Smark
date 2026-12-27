@@ -6,8 +6,9 @@ const inFlight=new Map();
 import {computed,ref,nextTick,onMounted,onBeforeUnmount,watch} from "vue";
 import {request,send,taskNames} from "../api.js";
 import {sessionUser} from "../session.js";
-import {localCommand} from "../../../agent/chatCommands.js";
+import {localCommand,wantsReview,requestedLayers} from "../../../agent/chatCommands.js";
 import AnswerTools from "./AnswerTools.vue";
+import ReviewPicker from "./ReviewPicker.vue";
 import ChatArtifact from "./ChatArtifact.vue";
 import {nextQuestions} from "../chatActions.js";
 import {toast} from "vue-sonner";
@@ -19,7 +20,7 @@ import OrbFace from "./OrbFace.vue";
 import AppIcon from "./AppIcon.vue";
 
 const props=defineProps({visible:Boolean,document:Object,provider:String,saving:Boolean,providers:Array,layers:Object});
-const emit=defineEmits(["close","apply","reload","configure"]);
+const emit=defineEmits(["close","apply","reload","configure","action","edit-layer"]);
 const pending=ref(false), input=ref(""), error=ref(""), log=ref(), field=ref();
 const selected=ref(props.provider);
 watch(()=>props.providers,rows=>{
@@ -237,8 +238,12 @@ async function stop(){
 }
 async function ask(retry){
   if(!ready.value||props.saving||pending.value||!(retry||input.value.trim()))return;
-  const message=retry||input.value.trim(),doc=props.document,target=model.value||{};
-  const localOnly=!!localCommand(message);
+  const previous=chat.value.at(-1)?.view;
+  const question=retry||input.value.trim();
+  const follow=previous?.kind==="guide" && /^(?:那|然后)?(?:怎么去|在哪里|怎么打开|带我去|打开看看|如何进入|具体呢|怎么操作)[？?。！!]*$/.test(question);
+  const message=follow?"本项目"+previous.cards[0].title+"，"+question:question;
+  const doc=props.document,target=model.value||{};
+  const localOnly=!!localCommand(message)||(!target.hasApiKey&&wantsReview(message));
   if(!localOnly&&!target.hasApiKey){error.value="请先在模型设置中配置密钥。";return;}
   interrupted.value=null;
   requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
@@ -257,7 +262,7 @@ async function ask(retry){
   player=playback((reasoning,text,reviewing)=>{
     Object.assign(live.value,{reasoning,text,reviewing});
     scrollToLast();
-  });
+  },wantsReview(message));
   scrollToLast();
   try{
     const call=sendChat(url,body,player.receive);
@@ -296,6 +301,14 @@ async function ask(retry){
     pending.value=false;
     await scrollToLast();
   }
+}
+function applyManual({task,items},done){
+  if(props.saving||pending.value)return;
+  emit("apply",{task,items},(ok,reason)=>{
+    if(ok)toast.success("已保存修正结果");
+    else error.value=reason||"未完成保存，请检查当前草稿。";
+    done(ok);
+  });
 }
 function apply(){
   if(props.saving||stale.value||pending.value||!proposal.value)return;
@@ -342,18 +355,22 @@ async function copy(text){
           <details v-if="(line.proposal||line.diff?.length)&&line.text"><summary>查看原回答</summary><ChatMessage :line="line"/></details>
           <ChatMessage v-else :line="line"/>
           <small v-if="line.proposal&&line.rejected?.length">未通过核对，已排除{{line.rejected.map(task=>taskNames[task]).join("、")}}</small>
-          <ChatArtifact v-if="line.view" :view="line.view"/>
+          <ChatArtifact v-if="line.view" :key="active+version+i" :view="line.view" @action="emit('action',$event)"/>
+          <ReviewPicker v-if="i===chat.length-1&&chat[i-1]?.revision===document.currentRevisionId&&!line.proposal&&!line.diff?.length&&wantsReview(chat[i-1]?.text||'')"
+            :key="active+version+signature" :layers="layers" :tasks="requestedLayers(chat[i-1].text)" :busy="pending||saving"
+            @edit="emit('edit-layer',$event)" @apply="applyManual"/>
           <section v-if="line.proposal || line.diff?.length" class="proposal">
             <strong>{{line.proposal?'核对修改':'历史对照'}} · {{line.proposal?changes.length:line.diff.length}} 项</strong>
             <div class="edits">
               <div v-for="({task,before,after},k) in (line.proposal?changes:line.diff)" :key="k" class="delta">
                 <div><b :class="!after?'removed':!before?'added':''">{{taskNames[task]}}{{!after?' · 移除':!before?' · 新增':''}}</b>
-                  <strong>{{(after||before).word}}</strong><small>{{(after||before).position}}</small></div>
-                <div v-if="before?.label||after?.label">
+                  <strong :title="(after||before).word">{{(after||before).word}}</strong>
+                <div class="pair" v-if="before?.label||after?.label">
                   <span v-if="before?.label" class="chat-tag" :class="'tag-'+(tagCode(before.label)||'other')">{{tagText(before.label)}}</span>
                   <AppIcon v-if="before&&after" name="arrow" :size="15"/>
                   <span v-if="after?.label" class="chat-tag" :class="'tag-'+(tagCode(after.label)||'other')">{{tagText(after.label)}}</span>
                 </div>
+                <small>{{(after||before).position}}</small></div>
                 <div v-if="before?.note!==after?.note" class="detail-diff">
                   <span v-if="before?.note">{{before.note}}</span>
                   <AppIcon v-if="before?.note&&after?.note" name="arrow" :size="15"/>
@@ -410,10 +427,10 @@ async function copy(text){
         <button v-if="['deepseek','aliyun'].includes(selected)" type="button" class="think" :aria-pressed="thinking" @click="thinking=!thinking">
           <AppIcon name="spark" :size="15"/>深度思考</button>
         <button v-if="live&&requestId" type="button" class="send stop" aria-label="停止生成" :disabled="stopping" @click="stop"><span/></button>
-        <button v-else class="send" aria-label="发送" :disabled="!ready||saving||pending||(!model&&!localCommand(input))||!input.trim()"><AppIcon name="arrow"/></button>
+        <button v-else class="send" aria-label="发送" :disabled="!ready||saving||pending||(!model&&!localCommand(input)&&!wantsReview(input))||!input.trim()"><AppIcon name="arrow"/></button>
       </footer>
     </form>
-    <small class="disclosure" v-if="localCommand(input||sending)">使用当前标注在本地整理</small>
+    <small class="disclosure" v-if="localCommand(input||sending)||(!model?.hasApiKey&&wantsReview(input||sending))">在本地查询，不调用模型</small>
     <small v-else class="disclosure" :title="model?.baseUrl">发送将附上原文、标注和相关对话，使用{{model?.name||'模型'}}额度</small>
     <Transition name="drawer">
       <div v-if="drawer" class="drawer-backdrop" @click.self="toggleDrawer">
@@ -473,8 +490,13 @@ summary{margin-bottom:8px;cursor:pointer}
 .annotation-chat :deep(.chat-tag){display:inline-block;background:var(--wash,var(--accent-soft));color:var(--tag,var(--accent));font-size:12px;border-radius:7px;padding:1px 6px;margin-inline:2px;font-weight:550}
 .proposal{margin:14px 0 10px}
 .detail-diff{color:var(--text-2);flex-wrap:wrap}
-.delta>div>strong{min-width:0;overflow-wrap:anywhere}
-.delta>div:nth-child(2){padding-left:1px;flex-wrap:wrap}
+.delta>div>strong{flex:1;min-width:2em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.delta .pair{display:flex;align-items:center;gap:2px;min-width:0;max-width:52%}
+.delta .pair :deep(.chat-tag){min-width:0;overflow-wrap:anywhere;margin:0}
+.delta small{white-space:nowrap;font-size:11px}
+.delta .pair svg{flex:none;color:var(--text-2)}
+@media(max-width:470px){.delta>div:first-child{gap:4px}.delta .pair :deep(.chat-tag){padding-inline:3px;font-size:11px}.delta b{padding-inline:3px}}
+.delta>div:nth-child(2){padding-left:1px;flex-wrap:wrap;font-size:12px}
 .delta>div:nth-child(2) svg{color:var(--text-2)}
 .answer,.live{background:transparent;border:0;box-shadow:none}
 .edits{max-height:240px;overflow:auto;overscroll-behavior:contain;margin:8px 0}
