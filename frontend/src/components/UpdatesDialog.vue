@@ -9,11 +9,11 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
-  id:"0.1.3.1-9",tag:"Preview",
+  id:"0.1.3.1-10",tag:"Preview",
   cards:[
-    {title:"一起核对多层修改",text:"每处修改按原文、位置和新旧标签排列。核对后一次保存，未通过校验的图层单独列出。",target:"library",action:"选择文本"},
-    {title:"看清下一步轮到谁",text:"任务列表标出你的分工和快照状态。即使共享文本有了新改动，验收仍查看提交版。",target:"collaboration",action:"查看任务"},
-    {title:"按日期查看用量",text:"用方向键跨月选日期，区分本地复用、供应商命中和未上报的用量。",target:"logs",action:"查看用量"}
+    {title:"逐行核对标签",text:"原词和新旧标签放在同一行。查看图层时直接读取已有标注，核查后再确认保存。",target:"library",action:"选择文本"},
+    {title:"从问题到功能",text:"拖动灵动球到原文，在对话中了解协作、模型配置和数据库结构，直接前往相关页面。",target:"collaboration",action:"查看团队进度"},
+    {title:"看全图层分布",text:"总览按图层列出已保存的分类和数量，成员进度移到协作任务上方。",target:"dashboard",action:"打开总览"}
   ]
 }, ...[
   ["0.1.3.1","你好，Smark","启用新的图标和字标，拖入多个文件即可开始导入。"],
@@ -78,10 +78,10 @@ defineExpose({ show });
             </g>
           </svg>
           <svg v-else viewBox="0 0 240 148">
-            <rect x="36" y="23" width="168" height="102" rx="14" fill="white"/>
-            <path d="M37 52H203M77 19v17M162 19v17" stroke="#8ba8ed" stroke-width="6" stroke-linecap="round"/>
-            <g v-for="n in 5" :key="n" :transform="'translate('+(27+n*31)+' 74)'">
-              <circle r="7" fill="#b6c8f3"/><circle cy="27" r="7" :fill="n<4?'#138871':'#b6c8f3'"/>
+            <rect x="24" y="16" width="192" height="116" rx="18" fill="white"/>
+            <g v-for="n in 4" :key="n" :stroke="['#438e87','#6486c0','#9472c0','#b98552'][n-1]">
+              <path :d="'M45 '+(54+n*9)+' C90 72 64 '+(16+n*23)+' 125 '+(16+n*23)" fill="none" stroke-width="8" opacity=".55"/>
+              <path :d="'M139 '+(16+n*23)+' h49'" stroke-width="7" stroke-linecap="round"/>
             </g>
           </svg>
         </div>

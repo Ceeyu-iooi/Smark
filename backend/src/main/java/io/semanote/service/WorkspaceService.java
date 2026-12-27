@@ -539,7 +539,7 @@ public class WorkspaceService {
     private Map<String, Object> statisticsFromCountersUnchecked() {
         String scope = scope();
         Map<String, Integer> itemCounts = new LinkedHashMap<>(), coverage = new LinkedHashMap<>();
-        Map<String, Integer> entityLabels = new LinkedHashMap<>(), posLabels = new LinkedHashMap<>();
+        Map<String, Map<String, Integer>> layerLabels = new LinkedHashMap<>();
         for (String task : TASKS) { itemCounts.put(task, 0); coverage.put(task, 0); }
         for (Map<String, Object> row : repository.jdbc().queryForList(DocumentQueries.metricTotalsSql(scope))) {
             Object taskValue = row.get("task");
@@ -551,9 +551,8 @@ public class WorkspaceService {
         }
         for (Map<String, Object> row : repository.jdbc().queryForList(DocumentQueries.labelTotalsSql(scope))) {
             if (row.get("label") == null) continue;
-            Map<String, Integer> target = "ner".equals(row.get("task")) ? entityLabels
-                    : "pos".equals(row.get("task")) ? posLabels : null;
-            if (target != null) target.put(row.get("label").toString(), ((Number) row.get("itemCount")).intValue());
+            layerLabels.computeIfAbsent(row.get("task").toString(), key -> new LinkedHashMap<>())
+                    .put(row.get("label").toString(), ((Number) row.get("itemCount")).intValue());
         }
         Map<String, Integer> keywords = new LinkedHashMap<>();
         for (Map<String, Object> row : repository.jdbc().queryForList(DocumentQueries.keywordTotalsSql(scope))) {
@@ -568,7 +567,7 @@ public class WorkspaceService {
             if (row.get("label") != null)
                 counts.put(row.get("label").toString(), ((Number) row.get("itemCount")).intValue());
         }
-        return statisticsResult(List.copyOf(recent.values()), (int) documentCount, (int) savedCount, itemCounts, coverage, entityLabels, posLabels, keywords);
+        return statisticsResult(List.copyOf(recent.values()), (int) documentCount, (int) savedCount, itemCounts, coverage, layerLabels, keywords);
     }
 
     private long countQuery(String sql) {
@@ -578,12 +577,13 @@ public class WorkspaceService {
 
     private static Map<String, Object> statisticsResult(List<Map<String,Integer>> recent, int documentCount, int savedCount,
             Map<String, Integer> itemCounts, Map<String, Integer> coverage,
-            Map<String, Integer> entityLabels, Map<String, Integer> posLabels, Map<String, Integer> keywords) {
+            Map<String, Map<String, Integer>> layerLabels, Map<String, Integer> keywords) {
         List<Map<String, Object>> topKeywords = keywords.entrySet().stream()
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
                 .limit(220).map(entry -> Map.<String, Object>of("itemText", entry.getKey(), "count", entry.getValue())).toList();
         return Map.of("recentEntities",recent,"documentCount", documentCount, "savedCount", savedCount, "itemCounts", itemCounts,
-                "coverage", coverage, "entityLabels", entityLabels, "posLabels", posLabels, "keywords", topKeywords);
+                "coverage", coverage, "layerLabels", layerLabels, "entityLabels", layerLabels.getOrDefault("ner", Map.of()),
+                "posLabels", layerLabels.getOrDefault("pos", Map.of()), "keywords", topKeywords);
     }
 
     /**
@@ -593,7 +593,8 @@ public class WorkspaceService {
     public Map<String, Object> statisticsFromJson() {
         List<Map<String, Object>> rows = repository.jdbc().queryForList("SELECT d.id,s.layersJson FROM textDocument d LEFT JOIN annotationSnapshot s ON s.id=d.currentSnapshotId AND s.revisionId=d.currentRevisionId WHERE d.archived=FALSE AND " + scope() + " ORDER BY s.createdAt DESC,d.id");
         var recent = new ArrayList<Map<String,Integer>>();
-        Map<String, Integer> itemCounts = new LinkedHashMap<>(), coverage = new LinkedHashMap<>(), entityLabels = new LinkedHashMap<>(), posLabels = new LinkedHashMap<>(), keywords = new LinkedHashMap<>();
+        Map<String, Integer> itemCounts = new LinkedHashMap<>(), coverage = new LinkedHashMap<>(), keywords = new LinkedHashMap<>();
+        Map<String, Map<String, Integer>> layerLabels = new LinkedHashMap<>();
         int savedCount = 0;
         for (String task : TASKS) { itemCounts.put(task, 0); coverage.put(task, 0); }
         for (Map<String, Object> row : rows) {
@@ -611,13 +612,12 @@ public class WorkspaceService {
                 for (JsonNode item : items) {
                     if (task.equals("ner")) {
                         counts.merge(item.path("label").asText(), 1, Integer::sum);
-                        entityLabels.merge(item.path("label").asText(), 1, Integer::sum);
                     }
-                    if (task.equals("pos")) posLabels.merge(item.path("label").asText(), 1, Integer::sum);
+                    if (item.hasNonNull("label")) layerLabels.computeIfAbsent(task, key -> new LinkedHashMap<>()).merge(item.path("label").asText(), 1, Integer::sum);
                     if (task.equals("keywords")) keywords.merge(item.path("itemText").asText(), item.path("spans").size(), Integer::sum);
                 }
             }
         }
-        return statisticsResult(recent,rows.size(), savedCount, itemCounts, coverage, entityLabels, posLabels, keywords);
+        return statisticsResult(recent,rows.size(), savedCount, itemCounts, coverage, layerLabels, keywords);
     }
 }

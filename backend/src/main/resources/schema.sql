@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS snapshotLabelCount (
   documentId CHAR(36) NOT NULL,
   revisionId CHAR(36) NOT NULL,
   task VARCHAR(32) NOT NULL,
-  label VARCHAR(64) NOT NULL,
+  label VARCHAR(80) NOT NULL,
   itemCount INT NOT NULL,
   PRIMARY KEY (snapshotId, task, label),
   KEY labelsByDocument (documentId),
