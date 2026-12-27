@@ -482,3 +482,7 @@ D03、剩余 D13/D14 和其他 P04 决策仍未冻结；不从 Python 智能体�
 ## 个人对话记录
 
 启动时按 schema.sql 增量创建 documentChat，以 documentId 和 userId 联合唯一。本机单用户使用 local。turnVersion 是每次成功回复后替换的并发标识，historyJson 包含最近 40 轮及各话题末轮尚可核对的修改依据。问题中的 thread 区分话题，缺省为 main。读取不建行，删除单个话题按版本更新本人记录，最后一个话题删除后清空该行，归档保留，彻底删除文本时级联删除。对话、思考和建议同属私有业务数据，不进入公开日志。回退应用可保留本表。
+
+## 团队查询
+
+SchemaIndexes 按名称幂等增加 assignmentEvent 的 recentActivity (createdAt DESC, id DESC) 和 annotationAssignment 的 recentAssignments (updatedAt DESC, id)，供最近动态和任务列表使用。索引缺失不改变查询结果。升级前按部署手册备份，旧版可保留这两个索引，不需要回填业务状态。任务处理人、分工和快照对照仅在读取时计算，见[协作契约](collaboration-contract.md)。
