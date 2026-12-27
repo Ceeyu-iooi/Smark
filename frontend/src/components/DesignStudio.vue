@@ -22,6 +22,10 @@ const layers = [
   ["keyword", "关键词", "主题", "阅读"],
   ["verb", "词性", "动词", "遇见"],
 ];
+function advance(step){
+  const target=(slide.value+step+layers.length)%layers.length;
+  carousel.value?.scrollTo(target,reducedMotion());
+}
 const palette = [
   ["画布","--bg"],["墨色","--ink-action"],["选择","--primary"],
   ["人物","--annotation-person"],["时间","--annotation-time"],["地点","--annotation-location"],
@@ -65,13 +69,17 @@ onUnmounted(() => { observer?.disconnect(); themeObserver?.disconnect(); });
       <div class="foundation-grid">
         <article class="foundation-card" data-arrive><h3>语义色板</h3><div class="swatches"><div v-for="[name,token] in palette" :key="token"><i :style="{background:'var('+token+')'}"></i><span>{{name}}</span><small>{{ colors[token] }}</small></div></div></article>
         <article class="foundation-card" data-arrive><h3>标注图层</h3><div class="layers" role="group" aria-label="标注图层"><button v-for="[key,name] in layers" :key="key" type="button" :aria-pressed="layers[slide][0]===key" @click="carousel?.scrollTo(layers.findIndex(row=>row[0]===key),reducedMotion())">{{name}}</button></div>
-          <div ref="rail" class="specimen-rail" role="region" aria-roledescription="轮播" aria-label="标注示例"><div class="specimen-strip">
+          <div ref="rail" tabindex="0" @keydown.left.prevent="advance(-1)" @keydown.right.prevent="advance(1)" class="specimen-rail" role="region" aria-roledescription="轮播" aria-label="标注示例"><div class="specimen-strip">
             <div v-for="([layer,name,label,sample],index) in layers" :key="layer" :aria-hidden="slide!==index">
             <p class="line-reading">在<span :class="{entity:layer==='entity'}">东湖</span>边，<span :class="{verb:layer==='verb'}">遇见</span>一场关于<span :class="{keyword:layer==='keyword'}">阅读</span>的讨论。</p>
             <div class="layer-readout">{{label}} <span>{{sample}}</span></div>
             </div>
           </div></div>
-
+          <footer class="rail-nav">
+            <span aria-live="polite">{{slide+1}} / {{layers.length}}　{{layers[slide][1]}}</span>
+            <button aria-label="上一个标注示例" @click="advance(-1)">←</button>
+            <button aria-label="下一个标注示例" @click="advance(1)">→</button>
+          </footer>
         </article>
       </div>
       <div class="index-row" data-arrive><a href="/reference/design/dashboard-preview.html#typography">查阅完整图册 <span aria-hidden="true">↗</span></a></div>
@@ -88,4 +96,8 @@ onUnmounted(() => { observer?.disconnect(); themeObserver?.disconnect(); });
 @media(prefers-reduced-motion:no-preference){:global(html:not([data-motion="reduced"])) .arrived{animation:studio-arrive .52s cubic-bezier(.2,.7,.2,1) backwards}.foundation-card:nth-child(2).arrived{animation-delay:65ms}@keyframes studio-arrive{from{opacity:.25;transform:translateY(-10px)}to{opacity:1;transform:none}}}
 @media(max-width:760px){.book-hero{grid-template-columns:1fr;gap:20px}.book-links{margin-top:14px}.hero-intro>p{margin-top:10px}.foundation-grid{grid-template-columns:1fr}.book-section{scroll-margin-top:160px}}
 .specimen-rail{overflow:hidden;min-width:0;touch-action:pan-y pinch-zoom;cursor:grab}.specimen-strip{display:flex}.specimen-strip>div{flex:0 0 100%;min-width:0}.foundation-card{min-width:0}
+.rail-nav{display:flex;gap:8px;align-items:center;margin-top:16px;color:var(--text-2);font-size:13px}
+.rail-nav span{margin-right:auto}
+.rail-nav button{width:36px;height:36px;border-radius:50%;background:var(--bg-muted);border:0;color:var(--text)}
+.rail-nav button:hover{background:var(--accent-soft);color:var(--accent)}
 </style>

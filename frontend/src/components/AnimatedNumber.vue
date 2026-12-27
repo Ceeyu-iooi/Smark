@@ -2,7 +2,7 @@
 import { ref, onMounted, onBeforeUnmount } from "vue";
 import NumberFlow from "@number-flow/vue";
 
-defineProps({value:Number});
+defineProps({value:Number,format:Object});
 const element=ref(), visible=ref(false), animate=ref(false);
 let observer, preference;
 onMounted(()=>{
@@ -21,7 +21,7 @@ onMounted(()=>{
 onBeforeUnmount(()=>{observer?.disconnect();preference?.disconnect();});
 </script>
 <template>
-  <span ref="element" class="animated-number" :aria-label="(value||0).toLocaleString('zh-CN')">
-    <NumberFlow aria-hidden="true" locales="zh-CN" :animated="animate" :value="visible ? value||0 : 0"/>
+  <span ref="element" class="animated-number" :aria-label="(value||0).toLocaleString('zh-CN',format)">
+    <NumberFlow aria-hidden="true" locales="zh-CN" :format="format" :animated="animate" :value="visible ? value||0 : 0"/>
   </span>
 </template>

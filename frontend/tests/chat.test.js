@@ -32,3 +32,18 @@ test("partial replies cannot authorize saving or resending",async t=>{
   assert.deepEqual(incoming,[["reply","好"]]);
   assert.equal(fetch.mock.callCount(),1);
 });
+
+test("a multi-layer suggestion restores as one edit, including dependent POS",async()=>{
+  const {captureEdit,restoreEdit}=await import("../src/manualDraft.js");
+  const layers={segmentation:[{itemText:"星河"}],pos:[{tokenIndex:0,label:"PROPN"}]};
+  const initial=structuredClone(layers);
+  const before=captureEdit(layers,"ner",["ner","segmentation"]);
+  delete layers.pos;
+  layers.segmentation=[{itemText:"星"},{itemText:"河"}];
+  layers.ner=[{itemText:"星河",label:"PERSON",occurrence:0}];
+  const expected=structuredClone(layers);
+  const redo=restoreEdit(layers,before);
+  assert.deepEqual(layers,initial);
+  restoreEdit(layers,redo);
+  assert.deepEqual(layers,expected);
+});

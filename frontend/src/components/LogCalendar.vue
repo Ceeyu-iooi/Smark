@@ -1,5 +1,5 @@
 <script setup>
-import {ref,computed,onBeforeUnmount,useId} from "vue";
+import {ref,computed,onBeforeUnmount,useId,nextTick} from "vue";
 // Use the DayPicker date engine directly. No second renderer or React tree in the Vue workspace.
 import {addToRange} from "../../node_modules/react-day-picker/dist/esm/utils/addToRange.js";
 import {rangeIncludesDate} from "../../node_modules/react-day-picker/dist/esm/utils/rangeIncludesDate.js";
@@ -8,24 +8,38 @@ const props=defineProps({start:String,end:String});
 const emit=defineEmits(["choose"]);
 const id=useId(), panel=ref(), trigger=ref(), month=ref(new Date()), range=ref({});
 const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+const today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10);
+const cursor=ref(today());
+async function focusDay(day) {
+  cursor.value=iso(day);
+  month.value=day;
+  await nextTick();
+  panel.value?.querySelector('[tabindex="0"]')?.focus({preventScroll:true});
+}
+function navigate(event,day){
+  const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[event.key];
+  if(!step)return;
+  event.preventDefault();
+  focusDay(new Date(day.getFullYear(),day.getMonth(),day.getDate()+step));
+}
 let release;
 const days=computed(()=>{
   const y=month.value.getFullYear(),m=month.value.getMonth();
   const first=(new Date(y,m,1).getDay()+6)%7;
   return Array.from({length:42},(_,i)=>new Date(y,m,1-first+i));
 });
-const move=n=>{month.value=new Date(month.value.getFullYear(),month.value.getMonth()+n,1);};
+const move=n=>{month.value=new Date(month.value.getFullYear(),month.value.getMonth()+n,1);cursor.value=iso(month.value);};
 function opened(event){
   release?.();
   if(event.newState!=="open")return;
-  const today=new Date(Date.now()+28800000).toISOString().slice(0,10);
   const from=props.start?new Date(props.start+"T12:00"):undefined;
-  month.value=from||new Date(today+"T12:00");
+  focusDay(from||new Date(today()+"T12:00"));
   range.value={from,to:props.end?new Date(props.end+"T12:00"):undefined};
   release=anchorPanel(trigger.value,panel.value);
 }
 onBeforeUnmount(()=>release?.());
 function pick(d){
+  cursor.value=iso(d);
   const old=range.value;
   range.value=old.from&&!old.to ? addToRange(d,old,0,0,true) : {from:d};
 }
@@ -47,12 +61,13 @@ function commit(clear){
       <button @click="move(1)" aria-label="下个月">›</button></header>
     <div class="days">
       <small v-for="day in '一二三四五六日'" :key="day">{{day}}</small>
-      <button v-for="day in days" :key="iso(day)" :aria-label="iso(day)" @click="pick(day)"
+      <button v-for="day in days" :key="iso(day)" :aria-label="iso(day)" @click="pick(day)" @keydown="navigate($event,day)" :tabindex="cursor===iso(day)?0:-1" :aria-current="iso(day)===today()?'date':undefined"
         :aria-pressed="!!range.from && rangeIncludesDate(range,day)"
         :class="{outside:day.getMonth()!==month.getMonth(),edge:[range.from,range.to].some(d=>d&&iso(day)===iso(d))}">
         {{day.getDate()}}
       </button>
     </div>
+    <div class="range-label" aria-live="polite">{{range.from?iso(range.from)+(range.to?' — '+iso(range.to):' · 选择结束日期'):'请选择起始日期'}}</div>
     <footer><button @click="commit(true)">清除</button>
       <button :disabled="!range.from" class="apply" @click="commit(false)">{{range.from&&!range.to?'仅这一天':'应用'}}</button>
     </footer>
@@ -70,5 +85,8 @@ header button{font-size:23px}
 .calendar-panel button:is(:hover,[aria-pressed=true]){background:var(--accent-soft);color:var(--accent)}
 .calendar-panel button:is(.edge,.apply){color:white;background:var(--accent)}
 .calendar-panel footer button{padding-inline:16px}
-.outside{opacity:.55}
+.outside{opacity:.65}
+.range-label{color:var(--text-2);font-size:13px;margin-block:10px;font-variant-numeric:tabular-nums}
+.days button[aria-current]{text-decoration:underline;text-underline-offset:4px;font-weight:700}
+.days button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 </style>

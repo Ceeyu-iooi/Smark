@@ -14,7 +14,7 @@ import {toast} from "vue-sonner";
 import ChatModel from "./ChatModel.vue";
 import ChatMessage from "./ChatMessage.vue";
 import {sendChat,playback,reducedMotion} from "../chatStream.js";
-import {compareLayer,tagCode,tagText} from "../chatPresentation.js";
+import {proposalDiff,tagCode,tagText} from "../chatPresentation.js";
 import OrbFace from "./OrbFace.vue";
 import AppIcon from "./AppIcon.vue";
 
@@ -95,9 +95,18 @@ const stale=computed(()=>{
   const row=proposal.value;
   return !row||fingerprint(row.revisionId,row.rowVersion,row.layers)!==signature.value;
 });
+const matchesCurrent=computed(()=>{
+  const row=proposal.value;
+  if(!row || row.revisionId!==props.document.currentRevisionId)return false;
+  // POS indices are meaningful only with the exact token sequence used for review.
+  const edits=[row,...row.additional||[]];
+  if(edits.some(edit=>edit.task==="pos") &&
+    fingerprint(null,null,row.layers.segmentation)!==fingerprint(null,null,props.layers.segmentation))return false;
+  return proposalDiff(row,props.layers).length===0;
+});
 const changes=computed(()=>{
   const row=proposal.value;
-  return row?compareLayer(row.task,row.items,row.layers):[];
+  return row?proposalDiff(row,row.layers):[];
 });
 const seconds=ms=>(ms/1000).toFixed(1)+" 秒";
 function track(){
@@ -263,7 +272,7 @@ async function ask(retry){
     const last=chat.value.at(-1);
     if(last)delete last.proposal;
     const answer={...result,role:"assistant",text:result.reply,model:target.model};
-    if(result.task)answer.proposal={task:result.task,items:result.items,revisionId:body.revisionId,
+    if(result.task)answer.proposal={task:result.task,items:result.items,additional:result.additional,revisionId:body.revisionId,
       rowVersion:body.rowVersion,layers:body.layers};
     lines.value=[...lines.value.slice(-78),{role:"user",text:message,thread:body.thread,revision:body.revisionId,
       endpoint:localOnly?"local":target.id+"|"+target.baseUrl},answer];
@@ -330,27 +339,34 @@ async function copy(text){
             <small v-if="line.elapsedMs!=null">{{seconds(line.elapsedMs)}}</small>
           </div>
           <details v-if="line.reasoning"><summary>已思考 {{line.thinkingMs!=null?seconds(line.thinkingMs):''}}</summary><p>{{line.reasoning}}</p></details>
-          <ChatMessage :line="line"/>
+          <details v-if="(line.proposal||line.diff?.length)&&line.text"><summary>查看原回答</summary><ChatMessage :line="line"/></details>
+          <ChatMessage v-else :line="line"/>
+          <small v-if="line.proposal&&line.rejected?.length">未通过核对，已排除{{line.rejected.map(task=>taskNames[task]).join("、")}}</small>
           <ChatArtifact v-if="line.view" :view="line.view"/>
-          <section v-if="line.proposal&&i===chat.length-1" class="proposal">
-            <strong>{{taskNames[proposal.task]}} · {{changes.length}} 项变更</strong>
+          <section v-if="line.proposal || line.diff?.length" class="proposal">
+            <strong>{{line.proposal?'核对修改':'历史对照'}} · {{line.proposal?changes.length:line.diff.length}} 项</strong>
             <div class="edits">
-              <div v-for="({before,after},k) in changes" :key="k" class="delta">
-                <div><b :class="!after?'removed':!before?'added':''">{{!after?'移除':!before?'新增':'修改'}}</b>
+              <div v-for="({task,before,after},k) in (line.proposal?changes:line.diff)" :key="k" class="delta">
+                <div><b :class="!after?'removed':!before?'added':''">{{taskNames[task]}}{{!after?' · 移除':!before?' · 新增':''}}</b>
                   <strong>{{(after||before).word}}</strong><small>{{(after||before).position}}</small></div>
                 <div v-if="before?.label||after?.label">
                   <span v-if="before?.label" class="chat-tag" :class="'tag-'+(tagCode(before.label)||'other')">{{tagText(before.label)}}</span>
                   <AppIcon v-if="before&&after" name="arrow" :size="15"/>
                   <span v-if="after?.label" class="chat-tag" :class="'tag-'+(tagCode(after.label)||'other')">{{tagText(after.label)}}</span>
                 </div>
-                <small v-if="before?.note">{{before.note}}</small>
-                <small v-if="after?.note">{{after.note}}</small>
+                <div v-if="before?.note!==after?.note" class="detail-diff">
+                  <span v-if="before?.note">{{before.note}}</span>
+                  <AppIcon v-if="before?.note&&after?.note" name="arrow" :size="15"/>
+                  <span v-if="after?.note">{{after.note}}</span>
+                </div>
               </div>
             </div>
-            <p v-if="saved===line.proposal" class="confirmed" role="status">已保存至原文标注</p>
+            <p v-if="!line.proposal" class="readonly">仅供回看</p>
+            <p v-else-if="saved===line.proposal&&matchesCurrent" class="confirmed" role="status">已保存至原文标注</p>
+            <p v-else-if="matchesCurrent" class="confirmed">与当前标注一致</p>
             <p v-else-if="stale">标注版本已变化，请重新核对。</p>
             <template v-else-if="changes.length">
-              <p v-if="proposal.task==='segmentation'&&layers.pos">更改分词后，需重新标注词性。</p>
+              <p v-if="changes.some(change=>change.task==='segmentation')&&layers.pos">更改分词后，需重新标注词性。</p>
               <button class="apply" :disabled="pending||saving" @click="apply">{{saving?'保存中…':'保存修正结果'}}</button>
               <small>一并保存其他图层的当前改动</small>
             </template>
@@ -375,8 +391,9 @@ async function copy(text){
             <strong>{{live.reviewing?'核对标注':live.text?'正在回答':live.reasoning||live.thinking?'思考中':'正在连接'}}</strong>
             <small>{{seconds(live.elapsed)}}</small>
           </div>
-          <details v-if="live.reasoning" :open="!live.text"><summary>思考过程</summary><p>{{live.reasoning}}</p></details>
+          <details v-if="live.reasoning"><summary>思考过程</summary><p>{{live.reasoning}}</p></details>
           <ChatMessage :line="live"/>
+          <small v-if="live.reviewing">正在核对原文位置和标签…</small>
         </article>
       </template>
     </div>
@@ -422,7 +439,7 @@ async function copy(text){
   display:flex;flex-direction:column;gap:11px;padding:14px;
   background:radial-gradient(ellipse 84% 32% at 62% 0%,color-mix(in srgb,var(--accent) 7%,transparent),transparent),var(--raised);
   color:var(--text);border:1px solid var(--ring);border-radius:26px;box-shadow:0 20px 68px #10245026,0 3px 12px #12254d10;
-  font-size:14px;line-height:1.7;overflow-wrap:anywhere;
+  font-size:15px;line-height:1.75;overflow-wrap:anywhere;
 }
 header,footer,.chat-grip,.byline,.delta>div,.drawer-title,.start,.think,.confirm{display:flex;align-items:center;gap:7px}
 header,footer{flex-wrap:nowrap}
@@ -431,7 +448,7 @@ button:disabled{opacity:.48;cursor:default}
 button:enabled:hover,summary:hover{color:var(--accent)}
 .tool-button{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;flex:none;padding:0}
 .tool-button:hover{background:var(--bg-hover)}
-.chat-grip{flex:1;cursor:grab;min-width:0;user-select:none;touch-action:none;padding:7px 10px;
+.chat-grip{flex:1;cursor:grab;transition:background .16s;min-width:0;user-select:none;touch-action:none;padding:7px 10px;
   background:var(--raised);border:1px solid var(--line);border-radius:12px;font-size:13px}
 .chat-grip:active{cursor:grabbing}
 .chat-grip strong,.byline strong,.topic{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -454,13 +471,20 @@ button:enabled:hover,summary:hover{color:var(--accent)}
 details p{font-size:13px;color:var(--text-2);border-left:2px solid var(--ring);padding-left:10px;white-space:pre-wrap;margin:6px 0 14px}
 summary{margin-bottom:8px;cursor:pointer}
 .annotation-chat :deep(.chat-tag){display:inline-block;background:var(--wash,var(--accent-soft));color:var(--tag,var(--accent));font-size:12px;border-radius:7px;padding:1px 6px;margin-inline:2px;font-weight:550}
-.proposal{padding:12px;margin:10px 0;background:color-mix(in srgb,var(--accent) 3%,var(--raised));border-radius:15px;border:1px solid var(--ring)}
+.proposal{margin:14px 0 10px}
+.detail-diff{color:var(--text-2);flex-wrap:wrap}
+.delta>div>strong{min-width:0;overflow-wrap:anywhere}
+.delta>div:nth-child(2){padding-left:1px;flex-wrap:wrap}
+.delta>div:nth-child(2) svg{color:var(--text-2)}
+.answer,.live{background:transparent;border:0;box-shadow:none}
 .edits{max-height:240px;overflow:auto;overscroll-behavior:contain;margin:8px 0}
 .delta{border-top:1px solid var(--line);padding:9px 0;display:grid;gap:6px;font-size:13px}
 .delta b{border-radius:7px;font-size:12px;padding:2px 7px;background:var(--accent-soft);color:var(--accent);flex:none}
 .delta .removed{background:#ffe6e4;color:#a62a33}
 .delta .added,.confirmed{background:#d9f7ec;color:#086b50}
 .delta>small:first-of-type{white-space:normal;margin:0}
+.confirmed{padding:6px 10px;border-radius:9px;width:fit-content}
+.readonly{color:var(--text-2)}
 .proposal p{font-size:13px;margin:6px 0}
 .proposal>small{display:block;text-align:center;margin:5px 0 0}
 form{position:relative;border-radius:22px;box-shadow:0 4px 20px #14254a0c;border:1px solid var(--line);background:var(--raised);padding:11px;transition:border-color .18s,box-shadow .18s}
@@ -492,13 +516,13 @@ nav section.current{background:var(--accent-soft);color:var(--accent)}
 .topic{padding:7px 9px;text-align:left}
 .confirm{grid-column:1/-1;justify-content:flex-end;font-size:12px}
 .confirm button:last-child,[role=alert]{color:var(--danger,#bc2945)}
-[role=alert]{max-height:85px;overflow:auto}
+[role=alert]{max-height:85px;overflow:auto;font-size:13px;line-height:1.6}
 @media(max-width:480px),(max-height:500px){
   .annotation-chat{gap:7px;padding:10px;bottom:10px;right:10px}
   .welcome{padding:4px}
   .chat-grip{padding-inline:6px;gap:4px}
   .think{gap:4px;padding-inline:7px}
-  .answer{padding:11px}
+  .answer{padding:4px 5px}
   .chat-grip span{font-size:11px}
 }
 @media(max-width:360px){.think svg,.chat-grip span{display:none}}

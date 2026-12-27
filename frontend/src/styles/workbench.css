@@ -1,8 +1,8 @@
 /* Continuous pigment instead of nested panels. Let the high contrast theme retain its ink. */
 :root:not([data-material=neo]) .dashboard .dashboard-balance {
   padding:0; overflow:hidden; color:var(--text);
-  background:radial-gradient(ellipse at 100% 0,color-mix(in srgb,#48c9bc 25%,transparent),transparent 68%),
-    linear-gradient(140deg,color-mix(in srgb,var(--raised) 93%,#44c7b6),color-mix(in srgb,var(--raised) 79%,#4acdc3));
+  background:radial-gradient(ellipse at 96% 110%,color-mix(in srgb,#55c4b4 36%,transparent),transparent 65%),
+    linear-gradient(125deg,color-mix(in srgb,var(--raised) 94%,#35b7a7),color-mix(in srgb,var(--raised) 78%,#68e1c9) 58%,color-mix(in srgb,var(--raised) 84%,#95d0e3));
   border:1px solid color-mix(in srgb,#3aa59b 24%,transparent);border-radius:22px;
 }
 :root:not([data-material=neo]) .dashboard .dashboard-balance :is(.balance-top,.balance-details){
@@ -23,8 +23,11 @@
 .dashboard .dashboard-summary .summary-block+.summary-block{border-top:1px solid var(--line);border-radius:0}
 .summary-block .save-track{height:6px;width:100%;margin-top:12px;border-radius:9px;background:var(--bg-muted);overflow:hidden}
 .save-track i{display:block;height:100%;background:linear-gradient(90deg,#149d96,#528de6);border-radius:inherit}
+.collaboration-table .participant{color:var(--accent);font-weight:600}
+.collaboration-table .snapshot-caption{display:block;color:var(--text-2);font-size:12px;margin-top:4px}
 .animated-number{font-variant-numeric:tabular-nums}
 .dashboard-recent .panel-heading{flex-wrap:wrap;gap:10px}
+.dashboard-recent .panel-heading .activity-filter{flex:1 1 110px;max-width:210px}
 .activity-filter{background:transparent;color:inherit;border-radius:99px;border:1px solid var(--line);padding:7px 13px;min-width:0;width:min(100%,210px);margin-left:auto;font-size:13px}
 #app .sort-field,.team-counts button.count-filter{
   font:inherit;display:inline-flex;align-items:center;gap:5px;padding:3px 0;border:0;background:transparent;color:inherit

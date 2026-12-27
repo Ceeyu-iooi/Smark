@@ -6,8 +6,8 @@ export function sourceDraftChanged(editor) {
 }
 
 /** Only capture the affected layer and its dependants, never the whole document. */
-export function captureEdit(layers, task) {
-  const keys = task === "segmentation" ? [task, "pos"] : [task];
+export function captureEdit(layers, task, group=[task]) {
+  const keys = [...new Set(group.flatMap(key=>key==="segmentation"?[key,"pos"]:[key]))];
   return {
     task,
     entries: keys.map(key => [key, layers[key] ? JSON.stringify(layers[key]) : null]),
@@ -16,7 +16,7 @@ export function captureEdit(layers, task) {
 
 /** Return the inverse edit for redo, preserving absent vs explicitly empty layers. */
 export function restoreEdit(layers, edit) {
-  const inverse = captureEdit(layers, edit.task);
+  const inverse = captureEdit(layers, edit.task, edit.entries.map(([key])=>key));
   for (const [key, value] of edit.entries) {
     if (value === null) delete layers[key];
     else layers[key] = JSON.parse(value);
