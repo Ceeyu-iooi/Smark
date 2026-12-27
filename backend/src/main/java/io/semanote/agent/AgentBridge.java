@@ -36,6 +36,11 @@ public class AgentBridge {
     }
 
     public JsonNode invoke(Object envelope, boolean remote, Consumer<JsonNode> onProgress) {
+        return invoke(envelope,remote,onProgress,null);
+    }
+
+    /** In chat mode closing stdin cancels the provider while allowing usage logs to finish. */
+    public JsonNode invoke(Object envelope, boolean remote, Consumer<JsonNode> onProgress, Consumer<Runnable> register) {
         Process process = null;
         try {
             if (remote) {
@@ -44,7 +49,7 @@ public class AgentBridge {
                 if (!"model".equals(mode)) LocalMentions.enrich(input);
                 envelope = input;
             }
-            process = new ProcessBuilder(node, "agent/bridge.mjs")
+            process = new ProcessBuilder(node, "agent/bridge.mjs", register == null ? "single" : "chat")
                     .directory(projectRoot.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             Process activeProcess = process;
             CompletableFuture<byte[]> output = CompletableFuture.supplyAsync(() -> {
@@ -71,8 +76,17 @@ public class AgentBridge {
                     throw new IllegalStateException(exception);
                 }
             }, IO_POOL);
-            try (var input = process.getOutputStream()) {
+            try {
+                var input = process.getOutputStream();
                 input.write(mapper.writeValueAsBytes(envelope));
+                if (register == null) input.close();
+                else {
+                    input.write(10);
+                    input.flush();
+                    register.accept(() -> {
+                        try { input.close(); } catch (IOException ignored) { activeProcess.destroyForcibly(); }
+                    });
+                }
             } catch (IOException ignored) {
                 // Child may exit early with a structured JSON error on stdout (e.g. inputTooLarge).
             }

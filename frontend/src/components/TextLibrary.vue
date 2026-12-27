@@ -113,7 +113,7 @@ const date = (value) =>
 const compact=ref(false), batch=ref(false), operation=ref(), waiting=ref(false);
 const members=ref([]), recipient=ref(""), reviewer=ref(""), targets=ref([]), problem=ref(""), deleting=ref(false);
 const assignments=ref(null), assignmentError=ref("");
-const taskNames={assigned:"待标注",submitted:"待验收",returned:"已退回",accepted:"已通过"};
+import {handoff as taskNames} from "../assignment.js";
 let taskRead=0;
 async function loadAssignments(){
   const ticket=++taskRead;
@@ -387,7 +387,7 @@ async function commit() {
   </div>
   <dialog ref="operation" class="flow-operation" @cancel="waiting && $event.preventDefault()">
       <h2>{{deleting?'彻底删除文本？':'分配文本 · '+targets.length+' 份'}}</h2>
-      <p v-if="deleting">将永久删除选中的 {{targets.length}} 份文本及其修订、任务和标注快照，无法恢复。<br>{{targets.slice(0,3).map(row=>row.title).join("、")}}{{targets.length>3?" 等":""}}</p>
+      <p v-if="deleting">将永久删除选中的 {{targets.length}} 份文本及其修订和标注快照，无法恢复。若包含协作记录或未结束的任务，整批保留。<br>{{targets.slice(0,3).map(row=>row.title).join("、")}}{{targets.length>3?" 等":""}}</p>
       <template v-else>
         <label>标注成员<select v-model="recipient" class="form-select"><option value="">请选择成员</option><option v-for="m in members" :value="m.id">{{m.username}}</option></select></label>
         <label>验收成员<select v-model="reviewer" class="form-select"><option v-for="m in members" :disabled="m.id===recipient" :value="m.id">{{m.username}}</option></select></label>

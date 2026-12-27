@@ -1,4 +1,8 @@
 <script setup>
+import {onBeforeUnmount} from "vue";
+import {anchorPanel} from "../floating.js";
+import {useWorkspaceTable} from "../workspaceTable.js";
+import SortHeader from "./SortHeader.vue";
 import { computed, ref, watch } from 'vue';
 import { taskNames, entityNames, labelNames } from '../api.js';
 import ResultEditor from './ResultEditor.vue';
@@ -16,16 +20,21 @@ const rows=computed(()=>layers.value.flatMap(([key,layer])=>(layer.result?.items
   range:(item.spans||[]).map(span=>'['+span.start+', '+span.end+')').join(' ')
 }))));
 const list=ref()
+let release;
 function placeList(event){
-  const rect=event.currentTarget.getBoundingClientRect()
-  Object.assign(list.value.style,{left:Math.max(6,Math.min(rect.left,innerWidth-200))+'px',
-    top:rect.bottom+260<innerHeight?rect.bottom+4+'px':'auto',
-    bottom:rect.bottom+260<innerHeight?'auto':innerHeight-rect.top+4+'px'})
+  const anchor=event.currentTarget;
+  list.value.ontoggle=e=>{
+    release?.();
+    if(e.newState==="open")release=anchorPanel(anchor,list.value);
+  };
 }
+onBeforeUnmount(()=>release?.());
 const category=ref('');
 const filtered=computed(()=>rows.value.filter(row=>!filter.value||filter.value===row.key));
 const categories=computed(()=>[...new Set(filtered.value.map(row=>row.label))]);
-const visible=computed(()=>filtered.value.filter(row=>!category.value||category.value===row.label));
+const selectedRows=computed(()=>filtered.value.filter(row=>!category.value||category.value===row.label));
+const {rows:visible,columns,order}=useWorkspaceTable(selectedRows,{text:"内容",range:"码点区间"});
+watch(visible,()=>page.value=1);
 watch([filter,()=>props.doc.id],()=>category.value='');
 watch([category,filter,()=>props.doc.id],()=>page.value=1);
 const types=computed(()=>['keywords','pos','ner','sentiment','intent','errors'].filter(key=>rows.value.some(row=>row.key===key)));
@@ -74,7 +83,7 @@ function download(){
                 <span class="result-label" :style="{'--hue':(name.charCodeAt(0)*71+name.length*37)%360}">{{ name }}</span>
               </button>
             </div>
-          </th><th scope="col">内容</th><th scope="col">码点区间</th></tr></thead>
+          </th><SortHeader :columns="columns" :order="order"/></tr></thead>
           <tbody role="rowgroup"><tr role="row" v-for="r in visible.slice((page-1)*40,page*40)" :key="r.key+r.item.itemId" tabindex="0" @keydown.enter="editor.locate(r)" @dblclick="editor.locate(r)">
             <td role="cell" class="result-layer">{{ taskNames[r.key] }}</td>
             <td role="cell" class="result-category"><span class="result-label" :style="{'--hue':(r.label.charCodeAt(0)*71+r.label.length*37)%360}">{{ r.label }}</span></td>

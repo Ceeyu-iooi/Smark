@@ -133,7 +133,11 @@ public class CollaborationService {
         repository.jdbc().queryForList("SELECT assigneeId,state FROM annotationAssignment WHERE documentId=? FOR UPDATE",documentId);
     }
     public Object assignments() {
-        return repository.jdbc().queryForList("SELECT a.*,d.title,d.archived,d.currentSnapshotId,u.username AS assigneeName,r.username AS reviewerName FROM annotationAssignment a JOIN textDocument d ON d.id=a.documentId JOIN workspaceUser u ON u.id=a.assigneeId JOIN workspaceUser r ON r.id=a.reviewerId WHERE "+scope("d")+" ORDER BY a.updatedAt DESC");
+        var actor = current();
+        var rows = repository.jdbc().queryForList("SELECT a.*,d.title,d.archived,d.currentSnapshotId,u.username AS assigneeName,r.username AS reviewerName FROM annotationAssignment a JOIN textDocument d ON d.id=a.documentId JOIN workspaceUser u ON u.id=a.assigneeId JOIN workspaceUser r ON r.id=a.reviewerId WHERE "+scope("d")+" ORDER BY a.updatedAt DESC");
+        String user = actor == null ? "" : actor.get("id").toString();
+        for (var row : rows) row.put("nextAction",AssignmentFlow.nextAction(row,user));
+        return rows;
     }
     /** Show actual actors only. Legacy assignments with no event have no known dispatcher. */
     public Object activity() {
@@ -186,7 +190,11 @@ public class CollaborationService {
         if(!ids.isArray() || ids.isEmpty() || ids.size()>100)
             throw new ApiFailure(400,"invalidBatch","每批请选择 1 至 100 份文本。");
         return transaction.execute(status -> {
-            for(JsonNode id:ids) insertAssignment(((com.fasterxml.jackson.databind.node.ObjectNode)body).deepCopy().put("documentId",id.asText()));
+            // Acquire document locks in the same order across overlapping batches.
+            var sorted = new java.util.TreeSet<String>();
+            for (JsonNode id : ids) if (!id.isTextual() || !sorted.add(id.asText()))
+                throw new ApiFailure(400,"invalidSelection","请选择不同的文本。");
+            for (String id : sorted) insertAssignment(((com.fasterxml.jackson.databind.node.ObjectNode)body).deepCopy().put("documentId",id));
             return Map.of("assigned",ids.size());
         });
     }
@@ -216,23 +224,19 @@ public class CollaborationService {
         return transaction.execute(status->{
             var assignment=repository.one("SELECT * FROM annotationAssignment WHERE id=? FOR UPDATE",id);
             if(((Number)assignment.get("rowVersion")).longValue()!=WorkspaceService.expectedVersion(body)) throw new ApiFailure(409,"versionConflict","任务已变化，请刷新后重试。");
-            String state=assignment.get("state").toString(); String next;
+            String state=assignment.get("state").toString(); String next=AssignmentFlow.next(assignment,user.get("id").toString(),action);
             String snapshotId=Objects.toString(assignment.get("snapshotId"),"");
             if("submit".equals(action)) {
-                if(!user.get("id").equals(assignment.get("assigneeId"))) denied();
-                if(!Set.of("assigned","returned").contains(state)) throw new ApiFailure(409,"invalidTransition","当前任务不能提交。");
                 var document=repository.one("SELECT * FROM textDocument WHERE id=? FOR UPDATE",assignment.get("documentId"));
-                if(Boolean.TRUE.equals(document.get("archived"))) throw new ApiFailure(409,"archived","请先恢复已归档文本。");
+                if(Boolean.TRUE.equals(document.get("archived")) || Integer.valueOf(1).equals(document.get("archived"))) throw new ApiFailure(409,"archived","请先恢复已归档文本。");
                 snapshotId=Objects.toString(document.get("currentSnapshotId"),"");
+                if ("returned".equals(state) && snapshotId.equals(assignment.get("snapshotId")))
+                    throw new ApiFailure(409,"revisionRequired","请先按退回意见修改并保存新快照。");
                 if(body.has("expectedSnapshotId") && !snapshotId.equals(body.path("expectedSnapshotId").asText("")))
                     throw new ApiFailure(409,"snapshotChanged","共享标注已变化，请刷新并核对最新版本。");
                 repository.one("SELECT id FROM annotationSnapshot WHERE id=? AND documentId=? AND revisionId=?",snapshotId,assignment.get("documentId"),document.get("currentRevisionId"));
-                next="submitted";
             } else {
-                if(!user.get("id").equals(assignment.get("reviewerId"))) denied();
-                if(!"submitted".equals(state) || !Set.of("accept","return").contains(action)) throw new ApiFailure(409,"invalidTransition","请审阅已提交的任务。");
                 if("return".equals(action) && note.isEmpty()) throw new ApiFailure(400,"noteRequired","退回时请填写修改意见。");
-                next="accept".equals(action)?"accepted":"returned";
             }
             repository.jdbc().update("UPDATE annotationAssignment SET state=?,snapshotId=?,reviewNote=?,rowVersion=rowVersion+1,updatedAt=? WHERE id=?",next,snapshotId,note,WorkspaceService.now(),id);
             repository.jdbc().update("INSERT INTO assignmentEvent(id,assignmentId,actorId,fromState,toState,snapshotId,note,createdAt) VALUES (?,?,?,?,?,?,?,?)",WorkspaceService.identity(),id,user.get("id"),state,next,snapshotId,note,WorkspaceService.now());

@@ -1,6 +1,8 @@
 <script setup>
 defineProps({ name: String, size: { type: Number, default: 20 } });
 const paths = {
+  duplicate:"M8 8h12v13H8z M4 16V4h11",
+  repeatAnswer:"M20 5v5h-5 M20 10a8 8 0 1 0-.8 6",
   spark:"M10 4Q10 12 2 13Q10 14 10 22Q11 14 19 13Q11 12 10 4 M18 2v6 M15 5h6",
   rows:'M4 6h16M4 12h16M4 18h16',
   batch:'M3 6l2 2 4-5M12 6h9M3 16l2 2 4-5M12 16h9',

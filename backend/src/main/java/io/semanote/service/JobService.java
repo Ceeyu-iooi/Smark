@@ -247,7 +247,34 @@ public class JobService {
     public void removeThread(String id,String userId,String version,String thread) {
         conversations.removeThread(id,collaboration.checkAccount(userId),version,thread);
     }
-    private final java.util.Set<String> activeChats=ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, ChatTurn> activeChats = new ConcurrentHashMap<>();
+
+    // Cancellation and permission to commit are mutually exclusive, including before bridge startup.
+    static final class ChatTurn {
+        private final String id;
+        private Runnable abort;
+        private boolean stopped, committing;
+        ChatTurn(String id) { this.id = id; }
+        synchronized void register(Runnable callback) {
+            if (stopped) callback.run();
+            else abort = callback;
+        }
+        synchronized boolean stop(String requestId) {
+            if (id.isEmpty() || !id.equals(requestId) || committing) return false;
+            if (!stopped && abort != null) abort.run();
+            stopped = true;
+            return true;
+        }
+        synchronized void beginCommit() {
+            if (stopped) throw new ApiFailure(409,"chatStopped","已停止生成");
+            committing = true;
+        }
+    }
+    public boolean stopChat(String id, JsonNode body) {
+        String user = collaboration.checkAccount(body.path("userId").asText());
+        ChatTurn turn = activeChats.get(user + "/" + id);
+        return turn != null && turn.stop(body.path("requestId").asText());
+    }
     private final java.util.concurrent.Semaphore assistantSlots = new java.util.concurrent.Semaphore(2);
 
     /** One explicitly approved turn. Neither dialogue nor proposed edits enter job history. */
@@ -259,7 +286,8 @@ public class JobService {
         String thread=body.path("thread").asText("main");
         if (!thread.matches("[a-zA-Z0-9_-]{1,64}"))
             throw new ApiFailure(400,"invalidThread","会话编号无效。");
-        requireConsent(body);
+        boolean local = body.path("localOnly").asBoolean(false);
+        if (!local) requireConsent(body);
         String message = WorkspaceService.requiredText(body, "message");
         JsonNode layers = body.path("layers");
         if (message.length() > 4000 || !layers.isObject() || !body.path("version").isTextual()
@@ -270,14 +298,15 @@ public class JobService {
                 || WorkspaceService.expectedVersion(body) != ((Number)document.get("rowVersion")).longValue()
                 || Boolean.TRUE.equals(document.get("archived")))
             throw new ApiFailure(409, "staleRevision", "文本已变化，请重新打开后再试。");
-        var config = modelSettings.executionConfig(WorkspaceService.requiredText(body, "provider"));
-        for (String key : java.util.List.of("model", "baseUrl"))
+        var config = local ? com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode() : modelSettings.executionConfig(WorkspaceService.requiredText(body, "provider"));
+        if (!local) for (String key : java.util.List.of("model", "baseUrl"))
             if (!config.path(key).equals(body.path(key)))
                 throw new ApiFailure(409, "providerChanged", "模型配置已变化，请刷新后重新确认。");
         String user=collaboration.checkAccount(body.path("userId").asText()), revision=body.path("revisionId").asText();
-        String endpoint=body.path("provider").asText()+"|"+config.path("baseUrl").asText();
+        String endpoint=local ? "local" : body.path("provider").asText()+"|"+config.path("baseUrl").asText();
         String key=user+"/"+id;
-        if (!activeChats.add(key)) throw new ApiFailure(409,"chatConflict","这篇文本正在回复中，请稍后重新加载。");
+        var turn = new ChatTurn(body.path("requestId").asText());
+        if (activeChats.putIfAbsent(key, turn) != null) throw new ApiFailure(409,"chatConflict","这篇文本正在回复中，请稍后重新加载。");
         try {
             var previous=conversations.read(id,user);
             previous.check(body.path("version").asText());
@@ -285,11 +314,15 @@ public class JobService {
             if (!assistantSlots.tryAcquire()) throw new ApiFailure(503, "busy", "助手正在处理其他请求，请稍后再试。");
             JsonNode result;
             try {
-                result = bridge.invoke(Map.of("action","assist","thinking",body.path("thinking").asBoolean(false), "remoteConsent",true, "providerConfig",config,
+                result = bridge.invoke(Map.of("action","assist","thinking",body.path("thinking").asBoolean(false), "remoteConsent",!local, "providerConfig",config,
                 "request",Map.of("mode","model"), "revisionId",document.get("currentRevisionId"),
                 "text",repository.parse(repository.json(document.get("revision"))).path("textBody"),
-                "layers",layers, "message",message, "history",history), true, progressSink);
+                "layers",layers, "message",message, "history",history), !local, progressSink, turn::register);
+            } catch (RuntimeException failure) {
+                turn.beginCommit(); // Report a deliberate stop distinctly from a provider failure.
+                throw failure;
             } finally { assistantSlots.release(); }
+            turn.beginCommit();
             String version=conversations.append(id,user,previous,body,result,endpoint);
             return ((ObjectNode)result).put("version",version);
         } finally { activeChats.remove(key); }

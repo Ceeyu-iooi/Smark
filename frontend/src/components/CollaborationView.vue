@@ -1,4 +1,9 @@
 <script setup>
+import AnimatedNumber from "./AnimatedNumber.vue";
+import {useWorkspaceTable} from "../workspaceTable.js";
+import SortHeader from "./SortHeader.vue";
+
+import {handoff as states, myTurn, taskScope} from "../assignment.js";
 import ToastStack from "./ToastStack.vue";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { request, send } from "../api.js";
@@ -9,11 +14,10 @@ const draft=ref(null), picked=ref([]), limit=ref(25);
 const scope=ref("mine"), status=ref(""), search=ref(""), reviewing=ref("");
 const visibleTasks=computed(()=>orderedTasks.value.filter(task=>{
   const id=sessionUser.value.id;
-  const included={mine:[task.assigneeId,task.reviewerId].includes(id),write:task.assigneeId===id,
-    review:task.reviewerId===id,team:true};
-  return included[scope.value] && (!status.value||task.state===status.value) &&
+  return taskScope(task,scope.value,id) && (!status.value||task.state===status.value) &&
     [task.title,task.assigneeName,task.reviewerName].some(value=>value.toLowerCase().includes(search.value.trim().toLowerCase()));
 }));
+const todo=computed(()=>assignments.value.filter(myTurn).length);
 const avatarsById=computed(()=>new Map(users.value.map(user=>[user.id,avatars[user.avatar??0]])));
 const avatar=id=>avatarsById.value.get(id)??avatars[0];
 function updateMember(remove=false){
@@ -24,15 +28,12 @@ function updateMember(remove=false){
     draft.value=null;
   },remove?'已删除账号':'已保存，成员需重新登录');
 }
-const sort = ref("username"), direction = ref(1), taskSort = ref("updatedAt"), taskDirection = ref(-1);
+const sort = ref("username"), direction = ref(1);
 function order(key, field, sign) {
   sign.value = field.value === key ? -sign.value : 1;
   field.value = key;
 }
 const orderMembers = key => order(key,sort,direction);
-const orderTasks = key => order(key,taskSort,taskDirection);
-const orderedTasks = computed(() => [...assignments.value].sort((a,b) =>
-  taskDirection.value * a[taskSort.value].localeCompare(b[taskSort.value],"zh-CN",{numeric:true})));
 const members = computed(() => {
   const byUser = new Map(users.value.map(user => [user.id,{...user,tasks:[]}]));
   for (const task of orderedTasks.value) {
@@ -48,6 +49,7 @@ const members = computed(() => {
 const catalogue = ref([]), titleQuery = ref(""), catalogueLoading = ref(false);
 const emit = defineEmits(["open-document", "open-snapshot", "manage-documents", "open-queue"]);
 const assignments = ref([]), users = ref([]), error = ref(""), notice = ref(""), loading = ref(true), busy = ref(false), events = ref([]), eventsError = ref(""), eventsLoading = ref(false), selected = ref(null);
+const {rows:orderedTasks,columns,order:columnOrder}=useWorkspaceTable(assignments,{title:"文本",updatedAt:"更新",assigneeName:"标注员",reviewerName:"验收员",state:"状态"},"updatedAt");
 const account = reactive({ username: "", password: "", role: "member" });
 const allocation = reactive({ documentId: "", assigneeId: "", reviewerId: "" });
 const notes = reactive({});
@@ -84,23 +86,36 @@ async function toggleAllocation() {
     if (!error.value) management.value = "assign";
   } finally { busy.value = false; }
 }
-const states = { assigned: "待标注", submitted: "待验收", returned: "已退回", accepted: "已通过" };
 const roles = { admin: "管理员", member:"普通成员" };
+let loadSequence=0,initial=true;
 async function load() {
+  const generation=++loadSequence;
   loading.value = true;
   try {
     const [tasks, members] = await Promise.all([request("/assignments"), request(admin.value ? "/users" : "/team")]);
+    if(generation!==loadSequence)return;
+    if(initial && tasks.some(myTurn))scope.value="todo";
+    initial=false;
+    const versions=new Map(tasks.map(row=>[row.id,row.rowVersion]));
+    for(const task of assignments.value){
+      if(versions.get(task.id)===task.rowVersion)continue;
+      delete notes[task.id];
+      if(reviewing.value===task.id)reviewing.value="";
+    }
     assignments.value = tasks;
     const taken=new Set(tasks.map(row=>row.documentId));
     picked.value=picked.value.filter(id=>!taken.has(id));
     users.value = members; error.value = "";
-  } catch (failure) { error.value = failure.message; }
-  finally { loading.value = false; }
+  } catch (failure) { if(generation===loadSequence)error.value = failure.message; }
+  finally { if(generation===loadSequence)loading.value = false; }
 }
 async function act(operation, success) {
-  if (busy.value) return; busy.value = true; error.value = ""; notice.value = "";
-  try { await operation(); await load(); notice.value = success; }
-  catch (failure) { error.value = failure.message; }
+  if (busy.value || loading.value) return; busy.value = true; error.value = ""; notice.value = "";
+  try { await operation(); await load(); if(!error.value)notice.value = success; }
+  catch (failure) {
+    if(failure.status===409){reviewing.value=""; await load();}
+    error.value = failure.message;
+  }
   finally { busy.value = false; }
 }
 async function createAccount() {
@@ -118,7 +133,7 @@ async function createAccount() {
 }
 async function allocate() { await act(async () => { await send("/assignments/batch", {...allocation,documentIds:picked.value}); picked.value=[]; }, "任务已分配"); }
 async function transition(task, action) {
-  await act(() => send(`/assignments/${task.id}/transition`, { action, expectedSnapshotId:task.currentSnapshotId, rowVersion: task.rowVersion, note: notes[task.id] || "" }), action === "submit" ? "已提交验收" : action === "accept" ? "验收已通过" : "已退回修改");
+  await act(() => send(`/assignments/${task.id}/transition`, { action, expectedSnapshotId:task.currentSnapshotId, rowVersion: task.rowVersion, note: action==="submit"?"":notes[task.id] || "" }), action === "submit" ? "已提交验收" : action === "accept" ? "验收已通过" : "已退回修改");
 }
 async function history(task) {
   if (busy.value) return;
@@ -146,7 +161,7 @@ watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.r
       </div>
     </header>
     <p v-if="error" role="alert" class="feedback error-feedback">{{ error }}</p>
-    <ToastStack :notice="notice" @received="notice=''"/>
+    <ToastStack publisher-only :notice="notice" @received="notice=''"/>
     <Skeleton v-if="loading && !users.length && !assignments.length" layout="team"/>
     <template v-else>
     <div v-if="admin && sessionUser.authEnabled" class="task-actions">
@@ -194,13 +209,47 @@ watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.r
       </div>
     </section>
     <template v-else>
-    <div class="team-counts">
+    <div class="team-counts" aria-label="全团队任务统计">
       <article v-for="(label,key) in states" :key="key" :data-state="key">
-        <span>{{label}}</span><strong>{{ assignments.filter(row=>row.state===key).length }}</strong>
+        <button class="count-filter" :aria-pressed="scope==='team'&&status===key" @click="scope='team'; status=key; search=''">{{label}}<strong><AnimatedNumber :value="assignments.filter(row=>row.state===key).length"/></strong></button>
       </article>
     </div>
-    <section v-if="users.length" class="member-table">
-      <h2>成员进度</h2>
+
+    <div class="task-filter">
+      <h2>协作任务 · {{visibleTasks.length}}</h2>
+      <div class="flow-tabs">
+        <button v-for="(label,key) in {todo:'待我处理 · '+todo,mine:'我参与的',team:'全团队'}" :key="key"
+          :aria-pressed="scope===key" @click="scope=key;status=''">{{label}}</button>
+      </div>
+      <select class="form-select w-auto" aria-label="任务状态" v-model="status">
+        <option value="">全部状态</option><option v-for="(name,key) in states" :key="key" :value="key">{{name}}</option>
+      </select>
+      <input class="form-control" v-model="search" type="search" aria-label="查找任务" placeholder="文本标题或成员名">
+    </div>
+    <p v-if="!visibleTasks.length" class="dashboard-empty">当前范围没有任务</p>
+    <div v-else class="table-responsive task-scroll" :inert="busy||loading" :aria-busy="busy||loading"><table class="table align-middle collaboration-table"><thead><tr><SortHeader :columns="columns" :order="columnOrder"/><th>处理</th></tr></thead><tbody>
+      <tr v-for="task in visibleTasks" :key="task.id"><td><button class="text-action" @click="emit('open-document', task.documentId)">{{ task.title }}</button><p v-if="task.reviewNote" class="task-review-note">{{ task.reviewNote }}</p>
+        <small v-if="task.archived">已归档</small>
+        <small v-else-if="task.snapshotId && task.snapshotId!==task.currentSnapshotId">当前版本与提交版不同</small>
+        </td><td>{{new Date(task.updatedAt).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}}</td>
+        <td><span class="actor" :title="task.assigneeName"><img :src="avatar(task.assigneeId)" alt="">{{ task.assigneeName }}</span></td>
+        <td><span class="actor" :title="task.reviewerName"><img :src="avatar(task.reviewerId)" alt="">{{ task.reviewerName }}</span></td><td><span :data-state="task.state">{{ states[task.state] }}</span></td><td><div class="task-actions task-row-actions">
+        <button v-if="task.nextAction==='submit'" class="btn btn-primary" :disabled="busy||!task.currentSnapshotId" @click="transition(task,'submit')">{{task.currentSnapshotId?'提交验收':'请先保存标注'}}</button>
+        <button v-if="task.nextAction==='restore'" class="btn btn-primary" @click="emit('open-document',task.documentId)">去恢复</button>
+        <button v-if="task.nextAction==='annotate'" class="btn btn-primary" @click="emit('open-document',task.documentId)">去标注</button>
+        <small v-if="task.nextAction==='wait'">等待 {{task.state==='submitted'?task.reviewerName:task.assigneeName}}</small>
+        <button v-if="task.snapshotId" class="text-action" @click="emit('open-snapshot', task.documentId, task.snapshotId)">提交版</button>
+        <template v-if="task.nextAction==='review'">
+          <button class="btn btn-outline-secondary" :aria-expanded="reviewing===task.id" @click="reviewing=reviewing===task.id?'':task.id">验收</button>
+          <div v-if="reviewing===task.id" class="review-editor">
+          <label class="review-note-field">验收意见<input v-model="notes[task.id]" maxlength="1000" class="form-control" /></label>
+          <button class="btn btn-primary" :disabled="busy" @click="transition(task,'accept')">通过</button><button class="btn btn-outline-secondary" :disabled="busy || !notes[task.id]?.trim()" @click="transition(task,'return')">退回</button></div>
+        </template>
+        <button class="text-action" :disabled="busy || eventsLoading" @click="history(task)">记录</button>
+      </div></td></tr>
+    </tbody></table></div>
+    <details v-if="users.length" class="member-table">
+      <summary>成员进度 · {{users.length}} 人</summary>
       <div class="member-columns">
         <button v-for="(label,key) in {username:'成员',total:'参与',done:'已通过',left:'剩余',percent:'验收进度'}" :key="key"
           @click="orderMembers(key)">{{label}} {{sort===key ? direction>0?'↑':'↓':'↕'}}</button>
@@ -217,42 +266,7 @@ watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.r
           <span :data-state="task.state">{{states[task.state]}}</span>
         </button>
       </details>
-    </section>
-    <details class="sharing-rules">
-      <summary>共享文本库与任务权限</summary>
-      <p>全员可查看和编辑同一份文本、标注与模型设置，也能查看团队记录。仅管理员可管理账号和派发任务。</p>
-      <p>指定标注员提交当前已保存版本，验收员核对提交快照后通过或退回。之后的共享修改不改变这份快照。</p>
     </details>
-    <div class="task-filter">
-      <h2>协作任务 · {{visibleTasks.length}}</h2>
-      <div class="flow-tabs">
-        <button v-for="(label,key) in {mine:'我参与的',write:'我标注',review:'我验收',team:'全团队'}" :key="key"
-          :aria-pressed="scope===key" @click="scope=key">{{label}}</button>
-      </div>
-      <select class="form-select w-auto" aria-label="任务状态" v-model="status">
-        <option value="">全部状态</option><option v-for="(name,key) in states" :key="key" :value="key">{{name}}</option>
-      </select>
-      <input class="form-control" v-model="search" type="search" aria-label="查找任务" placeholder="文本标题或成员名">
-    </div>
-    <p v-if="!visibleTasks.length" class="dashboard-empty">当前范围没有任务</p>
-    <div v-else class="table-responsive task-scroll"><table class="table align-middle collaboration-table"><thead><tr><th v-for="(label,key) in {title:'文本',updatedAt:'更新',assigneeName:'标注员',reviewerName:'验收员',state:'状态'}" :key="key"><button @click="orderTasks(key)">{{label}} {{taskSort===key ? taskDirection>0?'↑':'↓':'↕'}}</button></th><th>处理</th></tr></thead><tbody>
-      <tr v-for="task in visibleTasks" :key="task.id"><td><button class="text-action" @click="emit('open-document', task.documentId)">{{ task.title }}</button><p v-if="task.reviewNote" class="task-review-note">{{ task.reviewNote }}</p>
-        <small v-if="task.archived">已归档 · 在回收站恢复</small>
-        <small v-else-if="task.snapshotId && task.snapshotId!==task.currentSnapshotId">当前版本与提交版不同</small>
-        </td><td>{{new Date(task.updatedAt).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}}</td>
-        <td><span class="actor" :title="task.assigneeName"><img :src="avatar(task.assigneeId)" alt="">{{ task.assigneeName }}</span></td>
-        <td><span class="actor" :title="task.reviewerName"><img :src="avatar(task.reviewerId)" alt="">{{ task.reviewerName }}</span></td><td><span :data-state="task.state">{{ states[task.state] }}</span></td><td><div class="task-actions task-row-actions">
-        <button v-if="!task.archived && task.assigneeId === sessionUser.id && ['assigned','returned'].includes(task.state)" class="btn btn-primary" :disabled="busy||!task.currentSnapshotId" @click="transition(task,'submit')">{{task.currentSnapshotId?'提交验收':'请先保存标注'}}</button>
-        <button v-if="task.snapshotId" class="text-action" @click="emit('open-snapshot', task.documentId, task.snapshotId)">提交版</button>
-        <template v-if="task.reviewerId === sessionUser.id && task.state === 'submitted'">
-          <button class="btn btn-outline-secondary" :aria-expanded="reviewing===task.id" @click="reviewing=reviewing===task.id?'':task.id">验收</button>
-          <div v-if="reviewing===task.id" class="review-editor">
-          <label class="review-note-field">验收意见<input v-model="notes[task.id]" maxlength="1000" class="form-control" /></label>
-          <button class="btn btn-primary" :disabled="busy" @click="transition(task,'accept')">通过</button><button class="btn btn-outline-secondary" :disabled="busy || !notes[task.id]?.trim()" @click="transition(task,'return')">退回</button></div>
-        </template>
-        <button class="text-action" :disabled="busy || eventsLoading" @click="history(task)">记录</button>
-      </div></td></tr>
-    </tbody></table></div>
     <section v-if="selected" class="task-history">
       <h2>{{ selected.title }} · 流转记录</h2>
       <button class="text-action" @click="selected = null">关闭记录</button>

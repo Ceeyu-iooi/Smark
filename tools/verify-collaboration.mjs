@@ -59,7 +59,10 @@ const trash = (await call(userB, "/documents?archived=true")).payload;
 check("archive can be read back by a second member", trash.total === 2);
 for (const row of trash.rows) await call(userB, "/documents/" + row.id + "/archive", {rowVersion:row.rowVersion,archived:false});
 check("restored pinned item is readable", (await call(userA, "/documents/pinned?ids=" + document.id)).payload[0].id === document.id);
+await call(admin,"/assignments/batch",{documentIds:[document.id,document.id],assigneeId:a.id,reviewerId:r.id},"POST",400);
 await call(admin,"/assignments/batch",{documentIds:[document.id],assigneeId:a.id,reviewerId:r.id});
+await call(admin,"/assignments/batch",{documentIds:[other.id,document.id],assigneeId:b.id,reviewerId:r.id},"POST",409);
+check("conflicting batches never leave a partial assignment",(await call(admin,"/assignments")).payload.length===1);
 await call(admin,"/assignments",{documentId:other.id,assigneeId:b.id,reviewerId:r.id});
 check("members share workspace document list",(await call(userA,"/documents")).payload.length>=2);
 await call(userB,`/documents/${document.id}`,undefined,"GET");
@@ -75,8 +78,10 @@ await call(userA,"/users",undefined,"GET",403);
 await call(userA,"/assignments",{documentId:document.id,assigneeId:b.id,reviewerId:r.id},"POST",403);
 await call(userA,"/settings/%6dodel",undefined,"GET");
 check("workspace settings readable; account and dispatch remain administrative",true);
-check("assignee can select sanitized providers",(await call(userA,"/models")).payload.providers.every(p=>!('apiKey' in p)&&!('baseUrl' in p)));
+check("assignee can select sanitized providers",(await call(userA,"/models")).payload.providers.every(p=>!('apiKey' in p) && typeof p.hasApiKey==="boolean" && typeof p.baseUrl==="string" && Object.keys(p).every(k=>["id","name","model","baseUrl","hasApiKey"].includes(k))));
 let task=(await call(userA,"/assignments")).payload.find(t=>t.documentId===document.id);
+check("only the annotator sees the first step",task.nextAction==="annotate" &&
+  (await call(reviewer,"/assignments")).payload.find(t=>t.id===task.id).nextAction==="wait");
 await call(userA,`/assignments/${task.id}/transition`,{action:"submit",rowVersion:task.rowVersion},"POST",404);
 const job=(await call(userA,"/jobs",{documentId:document.id,revisionId:document.currentRevisionId,requestId:randomUUID(),provider:"deepseek",tasks:["paragraphs"],remoteConsent:true},"POST",202)).payload;
 let finished;
@@ -101,11 +106,14 @@ snapshotId=current.currentSnapshotId;
 check("members share snapshot and export functions",true);
 check("dispatch activity records actual actor",(await call(userA,"/activity")).payload.some(e=>e.documentId===document.id && e.username==="admin" && e.toState==="assigned"));
 await call(userA,`/assignments/${task.id}/transition`,{action:"submit",rowVersion:task.rowVersion,expectedSnapshotId:"outdated"},"POST",409);
-const submissions=await Promise.all([1,2].map(async()=>{
-  const response=await fetch(base+`/api/v1/assignments/${task.id}/transition`,{method:"POST",headers:{"Content-Type":"application/json",Cookie:userA},body:JSON.stringify({action:"submit",rowVersion:task.rowVersion})});return response.status;
+const submissions=await Promise.all(Array.from({length:8},async()=>{
+  const response=await fetch(base+`/api/v1/assignments/${task.id}/transition`,{method:"POST",headers:{"Content-Type":"application/json",Cookie:userA},body:JSON.stringify({action:"submit",rowVersion:task.rowVersion,expectedSnapshotId:snapshotId})});
+  await response.json();
+  return response.status;
 }));
-check("concurrent duplicate submit commits exactly once",submissions.sort().join(",")==="200,409");
+check("concurrent duplicate submit commits exactly once",submissions.filter(code=>code===200).length===1 && submissions.filter(code=>code===409).length===7);
 task=(await call(reviewer,"/assignments")).payload.find(t=>t.id===task.id);
+check("reviewer receives the next action",task.nextAction==="review");
 check("submission pins immutable snapshot",task.snapshotId===snapshotId && task.state==="submitted");
 current=(await call(userA,`/documents/${document.id}/snapshots`,{rowVersion:current.rowVersion,revisionId:current.currentRevisionId,candidateId:job.id,allowPartial:true})).payload;
 check("later shared saves preserve submitted snapshot",(await call(reviewer,"/assignments")).payload.find(t=>t.id===task.id).snapshotId===snapshotId);
@@ -118,7 +126,31 @@ check("returned task accepts a new manual snapshot",corrected.snapshot.producerK
 task=(await call(userA,"/assignments")).payload[0];
 await call(userA,`/assignments/${task.id}/transition`,{action:"submit",rowVersion:task.rowVersion});
 task=(await call(reviewer,"/assignments")).payload.find(t=>t.id===task.id);
-await call(reviewer,`/assignments/${task.id}/transition`,{action:"accept",rowVersion:task.rowVersion,note:"已核对"});
+const approvals = await Promise.all(Array.from({length:6},async () => {
+  const response=await fetch(base+`/api/v1/assignments/${task.id}/transition`,{method:"POST",headers:{"Content-Type":"application/json",Cookie:reviewer},body:JSON.stringify({action:"accept",rowVersion:task.rowVersion,note:"已核对"})});
+  await response.json();
+  return response.status;
+}));
+check("only one approval event survives concurrent reviews", approvals.filter(code=>code===200).length===1 && approvals.filter(code=>code===409).length===5);
+check("accepted task has no next action", (await call(userA,"/assignments")).payload.find(t=>t.id===task.id).nextAction==="done");
+const view = await call(userA,"/documents/"+document.id+"/assistant",{
+  userId:a.id,localOnly:true,message:"导出标注 JSON",layers:{keywords:[{itemText:"读书会"}]},
+  rowVersion:corrected.rowVersion,revisionId:corrected.currentRevisionId,version:""
+});
+check("local file without provider or cloud consent",view.payload.local===true && view.payload.view.layers.keywords[0].itemText==="读书会");
+const reloaded=(await call(userA,"/documents/"+document.id+"/assistant?userId="+a.id)).payload;
+check("chat view restored for its owner",reloaded.lines.at(-1).view.kind==="file");
+check("second account sees a separate conversation",(await call(userB,"/documents/"+document.id+"/assistant?userId="+b.id)).payload.lines.length===0);
+const chatPath="/documents/"+document.id+"/assistant";
+const stop=await call(userA,chatPath+"/stop",{userId:a.id,requestId:randomUUID()});
+check("stale stop does not affect committed turns",stop.payload.stopped===false);
+const graphRequest={userId:a.id,localOnly:true,message:"查看事件关系图",layers:{events:[],relations:[]},
+  rowVersion:corrected.rowVersion,revisionId:corrected.currentRevisionId,version:reloaded.version,requestId:randomUUID()};
+const graphResponse=await fetch(base+"/api/v1"+chatPath+"/stream",{method:"POST",
+  headers:{"Content-Type":"application/json",Cookie:userA},body:JSON.stringify(graphRequest)});
+const frames=(await graphResponse.text()).trim().split("\n").map(row=>JSON.parse(row));
+check("a local graph is a complete streamed turn",graphResponse.ok && frames.at(-1).result?.view?.kind==="graph");
+await call(userA,chatPath,graphRequest,"POST",409);
 const history=(await call(userA,`/assignments/${task.id}/events`)).payload;
 check("return resubmit and acceptance persist audit history",history.length===5 && history.some(e=>e.toState==="assigned") && history.filter(e=>e.snapshotId===snapshotId).length===2 && history.filter(e=>e.snapshotId===corrected.currentSnapshotId).length===2);
 check("statistics share the workspace scope",(await call(userA,"/statistics")).payload.documentCount>=2);
@@ -146,7 +178,7 @@ if(process.argv.includes('--remote')){
   const saved=(await call(admin,`/documents/${document.id}/snapshots`,{rowVersion:current.rowVersion,revisionId:current.currentRevisionId,candidateId:remote.id,allowPartial:true})).payload;
   check("remote model candidate persists and exports",(await call(admin,`/documents/${document.id}/exports/${saved.currentSnapshotId}`)).payload.snapshot.id===saved.currentSnapshotId);
 }
-const receipt={checks,synthetic:true,performance:performanceResult,remote:remoteResult,apiSamples:timings.length};
+const receipt={checks,synthetic:true,performance:performanceResult,remote:remoteResult,apiSamples:timings.length+submissions.length+approvals.length+1};
 await mkdir("profile/verification",{recursive:true});
 await writeFile(process.env.SEMANOTE_TEST_RECEIPT||"profile/verification/collaboration.json",JSON.stringify(receipt,null,2)+"\n");
 console.log(JSON.stringify(receipt));

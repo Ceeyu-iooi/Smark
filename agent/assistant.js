@@ -1,7 +1,8 @@
+import {chatView,localViewAnswer} from "./chatViews.js";
 import { parseStrictJson } from "./json.js";
 import { generate } from "./provider.js";
 import { attachmentFor, reviewInstruction, review, evidenceFor } from "./chatReview.js";
-import { requireValue } from "./contract.js";
+import { requireValue, taskTypes } from "./contract.js";
 
 // Keep invariant instructions first, followed by a canonical document prefix.
 const instruction = [
@@ -11,7 +12,7 @@ const instruction = [
 
 export async function assist(envelope, complete = generate, onDelta) {
   const {text, layers, message, history, providerConfig} = envelope;
-  requireValue(envelope.remoteConsent === true && typeof message === "string" && message.trim(), "remoteConsentRequired");
+  requireValue(typeof message === "string" && message.trim(), "remoteConsentRequired");
   // The chat endpoint is stateless. Only complete pairs may precede the current turn.
   requireValue(Array.isArray(history) && history.length <= 24 && history.length % 2 === 0);
   const turns = history.map((line, index) => {
@@ -20,6 +21,20 @@ export async function assist(envelope, complete = generate, onDelta) {
       && line.text.length <= (role === "user" ? 4000 : 16000));
     return {role, content:line.text};
   });
+  requireValue(layers && typeof layers==="object" && !Array.isArray(layers));
+  for(const [task,rows] of Object.entries(layers)){
+    requireValue(taskTypes.includes(task) && Array.isArray(rows));
+    for(const row of rows){
+      requireValue(row && typeof row==="object" && !Array.isArray(row));
+      if(task==="events" && row.roles)for(const entries of Object.values(row.roles)){
+        requireValue(Array.isArray(entries) && entries.every(entry=>typeof entry?.itemText==="string"));
+      }
+    }
+  }
+  const view=chatView(message,layers,envelope.revisionId);
+  const local=localViewAnswer(message,view);
+  if(local)return local;
+  requireValue(envelope.remoteConsent === true && !envelope.localOnly,"remoteConsentRequired");
   // The attachment stays on the first user message as complete pairs accumulate.
   const attachment=attachmentFor(text,layers);
   turns.push({role:"user",content:message});
@@ -27,16 +42,23 @@ export async function assist(envelope, complete = generate, onDelta) {
   turns[0].content=prefix+turns[0].content;
   const start=performance.now();
   let thinkingEnd;
-  const assistant={version:"assistant-4",onDelta:onDelta && ((kind,delta)=>{
+  const assistant={version:"assistant-5",signal:envelope.signal,onDelta:onDelta && ((kind,delta)=>{
     if(kind==="reply")thinkingEnd??=performance.now();
     onDelta(kind,delta);
   }),prefix:instruction+prefix,thinking:envelope.thinking===true,
     messages:[{role:"system",content:instruction},...turns]};
-  const {payload}=await complete(providerConfig,text,["assistant"],{assistant});
+  const {payload, log}=await complete(providerConfig,text,["assistant"],{assistant});
   requireValue(typeof payload.reply==="string" && payload.reply.trim() && payload.reply.length<=16000);
   const block=/\x60{3}smark\b/i.exec(payload.reply);
   const reply=block ? payload.reply.slice(0,block.index).trim() || "请核对标注变更。" : payload.reply;
   const answer={reply};
+  if(view)answer.view=view;
+  if(log) {
+    // Keep provider IDs, endpoints, prompts and diagnostics out of conversation history.
+    const counter=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+    answer.usage={input:counter(log.promptTokens),output:counter(log.completionTokens),
+      cached:counter(log.cachedTokens)};
+  }
   if(typeof payload.reasoning==="string" && payload.reasoning)answer.reasoning=payload.reasoning.slice(0,16000);
   if(onDelta) {
     answer.elapsedMs=Math.round(performance.now()-start);
@@ -45,7 +67,7 @@ export async function assist(envelope, complete = generate, onDelta) {
   if(!block) {
     if(payload.task!=null)return {...answer,...review(envelope,payload)};
     const evidence=evidenceFor(message,layers);
-    if(evidence.length)answer.evidence=evidence;
+    if(evidence.length&&!view)answer.evidence=evidence;
     return answer;
   }
   try {

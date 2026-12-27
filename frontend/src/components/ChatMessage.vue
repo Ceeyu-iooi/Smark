@@ -3,7 +3,12 @@ import {computed,h} from "vue";
 import {blocks,inlineParts,tagText,tagCode} from "../chatPresentation.js";
 import {taskNames} from "../api.js";
 const props=defineProps({line:Object});
-const content=computed(()=>blocks(props.line.text));
+// The validated diff carries the same comparison without duplicate provider tables.
+const content=computed(()=>blocks(props.line.text).filter(block=>{
+  if(!props.line.proposal||!block.table)return true;
+  const headings=block.table[0].join(" ");
+  return !(/原标签|原标注|原词性|修改前/.test(headings)&&/新标签|新标注|新词性|修改后|建议/.test(headings));
+}));
 const Inline=({text})=>inlineParts(text).map(({tag,content,bold,code})=>tag
   ?h("span",{class:"chat-tag tag-"+tag,title:tag},tagText(tag))
   :h(bold?"strong":code?"code":"span",content));
@@ -31,7 +36,7 @@ const Inline=({text})=>inlineParts(text).map(({tag,content,bold,code})=>tag
           class="chat-tag" :class="'tag-'+(tagCode(key)||'other')">{{tagText(key)}} · {{count}}</span></p>
       </div>
     </section>
-    <section v-if="line.findings?.length" class="findings">
+    <section v-if="line.findings?.length&&!line.proposal" class="findings">
       <strong>{{taskNames[line.findings[0].task]}}核查 · {{line.findings.length}} 项</strong>
       <div v-for="(row,i) in line.findings" :key="i">
         <b>{{row.word}}</b>
@@ -54,7 +59,7 @@ h4:first-child{margin-top:0}
 .chat-table,.findings{overflow:auto;max-height:300px;border:1px solid var(--line);border-radius:12px;margin:10px 0;overscroll-behavior:contain}
 table{font-size:13px;width:100%}
 th,td{min-width:72px;padding:7px 9px;vertical-align:top}
-th,.findings>strong{background:var(--bg-muted);white-space:nowrap}
+th,.findings>strong{background:var(--raised);white-space:nowrap}
 tr+tr,.findings>div{border-top:1px solid var(--line)}
 .findings>*{padding:8px 10px;font-size:13px;display:block}
 .findings small{float:right;color:var(--text-2)}

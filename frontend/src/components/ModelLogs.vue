@@ -1,4 +1,7 @@
 <script setup>
+import {defineAsyncComponent} from "vue";
+const LogCalendar=defineAsyncComponent(()=>import("./LogCalendar.vue"));
+function chooseDates(a,b){start.value=a;end.value=b;selectRange(period.value);}
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { request, taskNames } from "../api.js";
 import LingxiChart from "./charts/LingxiChart.vue";
@@ -114,8 +117,7 @@ function formatDataset(label) {
       <button v-for="label in ['今天','本周','本月','24H','7D','30D','90D','全部','自定义']" :key="label"
         :aria-pressed="label===period" @click="selectRange(label)">{{label}}</button>
       </div><template v-if="period==='自定义'">
-        <input aria-label="开始日期" type="date" v-model="start" :max="end" @change="selectRange(period)"/>
-        <input aria-label="结束日期" type="date" v-model="end" :min="start" @change="selectRange(period)"/>
+        <LogCalendar :start="start" :end="end" @choose="chooseDates"/>
       </template>
       <label class="dataset-picker">文本集<select v-model="filters.dataset" class="form-select"><option value="">全部</option>
         <option v-for="(label,id) in options.datasets" :key="id" :value="id">{{formatDataset(label)}}</option></select></label>
@@ -136,7 +138,7 @@ function formatDataset(label) {
           summary.measuredInput > 0
             ? ((summary.measuredHits / summary.measuredInput) * 100).toFixed(1) +
               "%"
-            : summary.calls ? "未上报" : "0%"
+            : summary.calls ? "未上报" : "—"
         }}</strong>
       </article>
       <article>
@@ -253,7 +255,7 @@ function formatDataset(label) {
                         ? "未提供"
                         : `${row.cachedTokens} tokens`
                   }}
-                  <span class="cache-share" v-if="row.cache !== 'local' && row.promptTokens > 0 && row.cachedTokens != null"
+                  <span class="cache-share" v-if="row.cache !== 'local' && row.promptTokens > 0 && row.cachedTokens != null" :class="{miss: row.cachedTokens===0}"
                     title="命中量占本次输入的比例">{{(100*row.cachedTokens/row.promptTokens).toFixed(1)}}%</span>
                 </td>
                 <td>
@@ -290,6 +292,10 @@ function formatDataset(label) {
                     <div>
                       <dt>提示版本</dt>
                       <dd>{{ row.promptVersion }}</dd>
+                    </div>
+                    <div v-if="row.cache!=='local'">
+                      <dt>供应商缓存</dt>
+                      <dd>{{ row.cachedTokens == null ? '未上报' : row.cachedTokens === 0 ? '本次未命中' : '命中 '+row.cachedTokens+' tokens' }}</dd>
                     </div>
                   </dl>
                 </td>
@@ -335,6 +341,7 @@ function formatDataset(label) {
 .model-logs .log-table .log-sort { display:inline-flex; align-items:center; gap:6px; color:inherit; }
 .log-sort span { color:var(--text-2); font-variant-numeric:tabular-nums; }
 th[aria-sort] .log-sort span { color:var(--accent); }
+.cache-share.miss{background:transparent;color:var(--text-2);padding-inline:0}
 .cache-share{display:inline-block;margin-left:6px;font-size:12px;line-height:1.5;padding:2px 6px;background:var(--accent-soft);color:var(--accent);border-radius:7px}
 .log-record { font-variant-numeric:tabular-nums; }
 .log-record:is(:hover,:focus-within) { background:var(--bg-subtle); }

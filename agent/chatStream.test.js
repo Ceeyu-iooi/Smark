@@ -61,3 +61,66 @@ test("read-only evidence uses the attachment and never translates prose into a w
   assert.deepEqual(output.evidence,[{task:"pos",total:2,matches:0,labels:[["VERB",1],["NOUN",1]]}]);
   assert.equal(output.task,undefined);
 });
+
+test("a partial final receipt does not erase measured cache usage",async()=>{
+  for(const cached of [0,1024]){
+    const frames=[
+      {choices:[{delta:{content:"收到"},finish_reason:"stop"}],usage:{
+        prompt_tokens:2048,prompt_tokens_details:{cached_tokens:cached}}},
+      {choices:[],usage:{completion_tokens:2,prompt_tokens_details:null,prompt_tokens:null}}
+    ];
+    const data=frames.map(row=>"data: "+JSON.stringify(row)+"\n\n").join("");
+    const result=await readCompletion(fragmented(data+"data: [DONE]\n\n"),()=>{});
+    assert.deepEqual(result.usage,{prompt_tokens:2048,completion_tokens:2,
+      prompt_tokens_details:{cached_tokens:cached}});
+  }
+});
+
+test("a correction at the first token retains the document evidence prefix",t=>{
+  const text="林岚借书。".repeat(48);
+  const segmentation=Array.from({length:192},(_,i)=>({itemText:["林岚","借","书","。"][i%4]}));
+  const pos=segmentation.map((_,tokenIndex)=>({tokenIndex,label:["PROPN","VERB","NOUN","PUNCT"][tokenIndex%4]}));
+  const evidence={
+    paragraphs:[{itemText:text}],
+    semantic:Array.from({length:48},(_,occurrence)=>({itemText:"林岚借书。",label:"TOPIC",occurrence})),
+    ner:Array.from({length:48},(_,occurrence)=>({itemText:"林岚",label:"PERSON",occurrence}))
+  };
+  const updated=structuredClone(pos);
+  updated[0].label="NOUN";
+  // Replay the previous attachment order for the same two sets of labels.
+  const prior=tags=>JSON.stringify({text,segmentation:segmentation.map((row,i)=>[i,row.itemText]),
+    pos:tags.map(row=>[row.tokenIndex,row.label]),layers:evidence});
+  const current=tags=>attachmentFor(text,{segmentation,pos:tags,...evidence});
+  const common=serialize=>{
+    const left=Array.from(serialize(pos)),right=Array.from(serialize(updated));
+    return left.findIndex((point,i)=>point!==right[i]);
+  };
+  t.diagnostic("Common attachment prefix in code points: "+common(prior)+" -> "+common(current));
+  assert.ok(common(current)>common(prior)*2);
+  assert.ok(common(current)>current(pos).indexOf('"pos":'));
+  assert.equal(current(pos),attachmentFor(text,{...evidence,pos,segmentation}));
+});
+
+test("export and graph commands are snapshot reads without a provider",async()=>{
+  let calls=0;
+  const local=(message,rows=layers)=>assist({...input,message,localOnly:true,remoteConsent:false,layers:rows},
+    async()=>{calls++;throw Error("unexpected model call");});
+  const answer=await local("导出词性 JSON",{...layers,ner:[]});
+  assert.deepEqual(answer.view,{kind:"file",revisionId:"r",layers});
+  assert.equal(answer.local,true);
+  const events=[{itemText:"开",roles:{subject:[{itemText:"星桥"}]}}];
+  assert.deepEqual((await local("帮我画一下事件关系图",{events})).view,{kind:"graph",events,relations:[]});
+  await assert.rejects(local("导出标注 JSON 并写诗"));
+  await assert.rejects(local("查看事件关系图",{events:[{roles:{subject:"错误格式"}}]}));
+  assert.equal(calls,0);
+});
+
+test("semantic views use bounded Unicode excerpts, never provider markup or private diagnostics",async()=>{
+  const semantic=[{itemText:"🌿".repeat(182),label:"TOPIC"}];
+  const result=await assist({...input,layers:{semantic},message:"概括主题"},async()=>({
+    payload:{reply:"一句话",view:{kind:"link"}},log:{promptTokens:12,completionTokens:3,id:"private"}
+  }));
+  assert.equal(result.view.kind,"meaning");
+  assert.equal(result.view.groups[0].rows[0].itemText,"🌿".repeat(180)+"…");
+  assert.deepEqual(result.usage,{input:12,output:3,cached:null});
+});

@@ -17,7 +17,7 @@ const model = computed(() =>
   dashboardModel(props.documents, props.jobs, props.statistics),
 );
 const running = computed(() => model.value.running);
-const failed = computed(() => model.value.failed);
+const savedShare=computed(()=>model.value.activeCount?model.value.savedCount/model.value.activeCount*100:null);
 const rows = computed(() => model.value.rows);
 const entities = computed(() => model.value.entities);
 const entityTotal = computed(() => model.value.entityTotal);
@@ -64,13 +64,10 @@ const entityTotal = computed(() => model.value.entityTotal);
         </div>
         <div class="balance-details">
           <div>
-            <span>已保存快照</span><strong>{{ model.savedCount.toLocaleString() }}</strong>
+            <span>已有快照</span><strong><AnimatedNumber :value="model.savedCount"/></strong>
           </div>
           <div>
-            <span>未保存快照</span
-            ><strong>{{
-              Math.max(0, model.activeCount - model.savedCount).toLocaleString()
-            }}</strong>
+            <span>尚无快照</span><strong><AnimatedNumber :value="Math.max(0,model.activeCount-model.savedCount)"/></strong>
           </div>
         </div>
       </article>
@@ -83,19 +80,16 @@ const entityTotal = computed(() => model.value.entityTotal);
               统计详情 <AppIcon name="arrow" />
             </button>
           </div>
-          <span>已保存标注文本</span
-          ><strong>{{ statistics?.savedCount ?? 0 }}</strong
-          ><small>份文本</small>
+          <span>快照保存率</span><strong>{{savedShare===null?"—":savedShare.toFixed(1)+"%"}}</strong>
+          <div class="save-track" aria-hidden="true"><i :style="{width:(savedShare||0)+'%'}"/></div>
         </div>
         <div class="summary-block">
           <div class="summary-head">
             <AppIcon name="jobs" /><button @click="emit('navigate', 'jobs')">
-              查看任务 <AppIcon name="arrow" />
+              查看队列 <AppIcon name="arrow" />
             </button>
           </div>
-          <span>进行中的任务</span><strong>{{ running }}</strong
-          ><small v-if="failed">{{ failed }} 项需关注</small
-          ><small v-else>暂无失败或中断</small>
+          <span>自动标注</span><strong><AnimatedNumber :value="running"/></strong><small>排队或执行中</small>
         </div>
       </article>
       <TeamActivity @open="emit('open',$event)" @team="emit('navigate','collaboration')"/>
