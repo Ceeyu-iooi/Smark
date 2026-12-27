@@ -35,6 +35,15 @@ class ChatStreamTest {
         assertEquals("no", response.getHeader("X-Accel-Buffering"));
     }
 
+    @Test void earlyStopUsesTheOrdinaryJsonErrorConverter() {
+        ReflectionTestUtils.setField(controller, "collaboration", permissions);
+        when(jobs.assist(anyString(), any(), any())).thenThrow(new ApiFailure(409,"chatStopped","已停止生成"));
+        var stopped=assertThrows(ApiFailure.class,()->controller.streamChat("doc", mapper.createObjectNode(), response));
+        assertEquals("chatStopped",stopped.code);
+        assertFalse(response.isCommitted());
+        assertTrue(response.getContentType().startsWith("application/json"));
+    }
+
     @Test void midstreamFailureHasNoCommitAndDoesNotDiscloseDiagnostics() throws Exception {
         ReflectionTestUtils.setField(controller, "collaboration", permissions);
         when(jobs.assist(anyString(), any(), any())).thenAnswer(call -> {

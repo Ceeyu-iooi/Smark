@@ -36,9 +36,11 @@ export async function readCompletion(response, emit) {
     for (const key of ["reasoning_content","content"]) {
       const value = delta?.[key];
       if (!value) continue;
-      requireValue(typeof value === "string" && message[key].length + value.length <= 16000, "responseTooLarge");
+      requireValue(typeof value === "string" && message[key].length + value.length <= 65536, "responseTooLarge");
       message[key] += value;
-      emit(key === "content" ? "reply" : "reasoning", value);
+      // Keep consuming long reasoning until the final reply. Bound only the display copy.
+      const visible=key==="content" ? value : value.slice(0,Math.max(0,16000-message[key].length+value.length));
+      if(visible)emit(key === "content" ? "reply" : "reasoning", visible.replace(/[\uD800-\uDBFF]$/,""));
     }
     if (finish_reason) choice.finish_reason = finish_reason;
   }

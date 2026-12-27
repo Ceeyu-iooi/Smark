@@ -180,7 +180,12 @@ public class WorkspaceController {
             writeFrame(response,com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
                 .put("event","complete").set("result",result));
         } catch (RuntimeException failure) {
-            if (!response.isCommitted()) throw failure;
+            if (!response.isCommitted()) {
+                // Before the first frame Spring still owns the HTTP error response.
+                // Its JSON converter cannot encode a Map as application/x-ndjson.
+                response.setContentType("application/json;charset=UTF-8");
+                throw failure;
+            }
             var error=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("event","error");
             if (failure instanceof ApiFailure known) error.put("code",known.code).put("message",known.getMessage());
             else error.put("message","回复中断，请重新加载会话。");

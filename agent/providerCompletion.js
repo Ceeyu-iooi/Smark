@@ -25,7 +25,7 @@ export function readAnnotationCompletion(choice, log, chat = false) {
   log.finishCategory = refused ? "refusal" : reason === "length" ? "length" :
     reason === "stop" ? "stop" : "other";
   requireValue(!refused, "providerRefusal", "模型明确拒绝返回标注。");
-  requireValue(reason === "stop", "incompleteCompletion", "模型未完整生成，未自动重发。");
+  requireValue(reason === "stop", chat && reason==="length" ? "chatTokenLimit" : "incompleteCompletion", "模型未完整生成，未自动重发。");
   requireValue(typeof message?.content === "string" && !message.tool_calls?.length && !message.function_call,
     "invalidProviderResponse", "模型服务响应格式不符，未自动重发。");
   requireValue(message.content.length, "emptyCompletion");

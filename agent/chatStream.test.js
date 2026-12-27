@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {assist} from "./assistant.js";
 import {attachmentFor} from "./chatReview.js";
 import {readCompletion} from "./chatStream.js";
-import {buildRequest} from "./provider.js";
+import {cacheUsage,buildRequest} from "./provider.js";
 
 const layers = {segmentation:[{itemText:"开"},{itemText:"开"}],pos:[{tokenIndex:0,label:"VERB"},{tokenIndex:1,label:"NOUN"}]};
 const input = {text:"开开",revisionId:"r",message:"核对词性",remoteConsent:true,layers,history:[]};
@@ -123,4 +123,65 @@ test("semantic views use bounded Unicode excerpts, never provider markup or priv
   assert.equal(result.view.kind,"meaning");
   assert.equal(result.view.groups[0].rows[0].itemText,"🌿".repeat(180)+"…");
   assert.deepEqual(result.usage,{input:12,output:3,cached:null});
+});
+
+test("independent changes are grouped, invalid layers cannot become writes", async()=>{
+  const result=await review({reviews:[
+    {task:"pos",findings:[{index:47}],changes:[correction]},
+    {task:"ner",changes:[{add:{itemText:"开",label:"PERSON",occurrence:1}}]},
+    {task:"keywords",items:[{itemText:"虚构"}]}
+  ]});
+  assert.equal(result.items[1].label,"VERB");
+  assert.deepEqual(result.additional,[{task:"ner",items:[{itemText:"开",label:"PERSON",occurrence:1}]}]);
+  assert.deepEqual(result.rejected,["keywords"]);
+  for(const tasks of [["pos","pos"],["segmentation","pos"]]){
+    assert.ok((await review({reviews:tasks.map(task=>({task,changes:[correction]}))})).invalidReview);
+  }
+});
+
+test("explicit entity occurrences disambiguate identical words without counting rows",async()=>{
+  const ner=[0,1].map(occurrence=>({itemText:"开",occurrence,label:"PERSON"}));
+  const run=change=>assist({...input,layers:{ner}},async()=>({payload:{
+    reply:"核查完毕\n\x60\x60\x60 smark\n"+JSON.stringify({task:"ner",changes:[change]})+"\n\x60\x60\x60\n请核对。"}}));
+  const edit={word:"开",from:"PERSON",occurrence:1,label:"LOCATION"};
+  const result=await run(edit);
+  assert.deepEqual(result.items,[ner[0],{...ner[1],label:"LOCATION"}]);
+  assert.ok((await run({...edit,index:0})).invalidReview);
+  assert.ok((await run({...edit,occurrence:4})).invalidReview);
+});
+
+test("complete reasoning beyond display limit still delivers final content",async()=>{
+  const frames=[{choices:[{delta:{reasoning_content:"长".repeat(18000)}}]},
+    {choices:[{delta:{content:"已核对"},finish_reason:"stop"}]}];
+  const sent=[];
+  const response=new Response(frames.map(f=>"data: "+JSON.stringify(f)+"\n\n").join("")+"data: [DONE]\n\n",
+    {headers:{"Content-Type":"text/event-stream"}});
+  await readCompletion(response,(key,text)=>sent.push([key,text.length]));
+  assert.deepEqual(sent,[["reasoning",16000],["reply",3]]);
+});
+
+test("provider partition, zero, absent and contradictory receipts remain distinct",()=>{
+  const usage={prompt_cache_hit_tokens:2048,prompt_cache_miss_tokens:20,prompt_tokens_details:{cached_tokens:0}};
+  assert.equal(cacheUsage(usage,2068).cachedTokens,2048);
+  assert.equal(cacheUsage(usage,3000).cache,"unknown");
+  assert.equal(cacheUsage({},2000).cachedTokens,null);
+  assert.equal(cacheUsage({cached_tokens:0,prompt_cache_miss_tokens:12},2000).cacheEvidence,"conflict");
+  assert.equal(cacheUsage({prompt_tokens_details:{cached_tokens:1988},prompt_cache_miss_tokens:12},2000).cachedTokens,1988);
+  assert.equal(cacheUsage({cached_tokens:0},2000).cache,"miss");
+  assert.equal(cacheUsage({prompt_cache_miss_tokens:12},2000).cachedTokens,1988);
+});
+
+test("existing semantic tags are a local view, interpretation still needs consent",async()=>{
+  const question={...input,remoteConsent:false,layers:{semantic:[{itemText:"开开",label:"TOPIC"}]}};
+  const local=await assist({...question,message:"查看语义标注"});
+  assert.ok(local.local);
+  assert.equal(local.view.groups[0].key,"semantic");
+  await assert.rejects(assist({...question,message:"查看语义标注并解释主旨"}));
+});
+test("a first entity relabel preserves the complete mention dictionary",()=>{
+  const ner=[0,1].map(occurrence=>({itemText:"开",label:"LOCATION",occurrence}));
+  const before=attachmentFor(input.text,{ner});
+  const after=attachmentFor(input.text,{ner:[{...ner[0],label:"PERSON"},ner[1]]});
+  const start=before.indexOf('"nerLabels"');
+  assert.ok(start>before.indexOf('"ner"') && before.slice(0,start)===after.slice(0,start));
 });
