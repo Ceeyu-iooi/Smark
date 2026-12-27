@@ -37,5 +37,18 @@ final class AssignmentFlow {
         if ("returned".equals(row.get("state")) && java.util.Objects.equals(row.get("snapshotId"),row.get("currentSnapshotId"))) return "annotate";
         return row.get("currentSnapshotId") == null ? "annotate" : "submit";
     }
+    /** A shared workspace may move beyond the handoff. Derive both from one joined read. */
+    static void describe(Map<String,Object> row, String user) {
+        Step step = steps.get(row.get("state"));
+        String role = user.equals(row.get("assigneeId")) ? "assignee"
+                : user.equals(row.get("reviewerId")) ? "reviewer" : "observer";
+        Object pinned = row.get("snapshotId"), current = row.get("currentSnapshotId");
+        row.put("participation",role);
+        row.put("nextAction",nextAction(row,user));
+        row.put("responsibleId",step == null || step.owner.isEmpty() ? null : row.get(step.owner));
+        row.put("snapshotState",current == null ? "unsaved" : pinned == null ? "saved"
+                : pinned.equals(current) ? "same" : "changed");
+    }
+
     private AssignmentFlow() {}
 }

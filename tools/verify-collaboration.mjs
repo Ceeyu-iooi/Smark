@@ -82,7 +82,10 @@ check("assignee can select sanitized providers",(await call(userA,"/models")).pa
 let task=(await call(userA,"/assignments")).payload.find(t=>t.documentId===document.id);
 check("only the annotator sees the first step",task.nextAction==="annotate" &&
   (await call(reviewer,"/assignments")).payload.find(t=>t.id===task.id).nextAction==="wait");
-await call(userA,`/assignments/${task.id}/transition`,{action:"submit",rowVersion:task.rowVersion},"POST",404);
+check("account role does not imply task responsibility",task.participation==="assignee" &&
+  task.responsibleId===a.id && task.snapshotState==="unsaved" &&
+  (await call(admin,"/assignments")).payload.find(t=>t.id===task.id).participation==="observer");
+await call(userA,`/assignments/${task.id}/transition`,{action:"submit",rowVersion:task.rowVersion},"POST",409);
 const job=(await call(userA,"/jobs",{documentId:document.id,revisionId:document.currentRevisionId,requestId:randomUUID(),provider:"deepseek",tasks:["paragraphs"],remoteConsent:true},"POST",202)).payload;
 let finished;
 for(let i=0;i<80;i++){
@@ -116,6 +119,9 @@ task=(await call(reviewer,"/assignments")).payload.find(t=>t.id===task.id);
 check("reviewer receives the next action",task.nextAction==="review");
 check("submission pins immutable snapshot",task.snapshotId===snapshotId && task.state==="submitted");
 current=(await call(userA,`/documents/${document.id}/snapshots`,{rowVersion:current.rowVersion,revisionId:current.currentRevisionId,candidateId:job.id,allowPartial:true})).payload;
+const handoff=(await call(reviewer,"/assignments")).payload.find(t=>t.id===task.id);
+check("review still targets the pinned version after a shared edit",handoff.snapshotState==="changed" &&
+  handoff.responsibleId===r.id && handoff.nextAction==="review" && handoff.participation==="reviewer");
 check("later shared saves preserve submitted snapshot",(await call(reviewer,"/assignments")).payload.find(t=>t.id===task.id).snapshotId===snapshotId);
 await call(userA,`/assignments/${task.id}/transition`,{action:"accept",rowVersion:task.rowVersion},"POST",403);
 await call(reviewer,`/assignments/${task.id}/transition`,{action:"return",rowVersion:task.rowVersion,note:""},"POST",400);
@@ -154,6 +160,19 @@ await call(userA,chatPath,graphRequest,"POST",409);
 const history=(await call(userA,`/assignments/${task.id}/events`)).payload;
 check("return resubmit and acceptance persist audit history",history.length===5 && history.some(e=>e.toState==="assigned") && history.filter(e=>e.snapshotId===snapshotId).length===2 && history.filter(e=>e.snapshotId===corrected.currentSnapshotId).length===2);
 check("statistics share the workspace scope",(await call(userA,"/statistics")).payload.documentCount>=2);
+// Concurrent saves by different members must never overwrite each other.
+const baseline=(await call(userB,"/documents/"+other.id)).payload;
+const writes=await Promise.all([userA,userB,reviewer,admin].map(async cookie=>{
+  const response=await fetch(base+"/api/v1/documents/"+other.id+"/snapshots",{
+    method:"POST",headers:{"Content-Type":"application/json",Cookie:cookie},
+    body:JSON.stringify({rowVersion:baseline.rowVersion,revisionId:baseline.currentRevisionId,
+      layers:{keywords:[{itemText:"观察"}]},allowPartial:true})
+  });
+  return response.status;
+}));
+console.log("Concurrent save status",writes);
+check("one shared save wins and three stale writers must reload",
+  writes.filter(code=>code===200).length===1 && writes.filter(code=>code===409).length===3);
 const response=await fetch(base+"/api/v1/auth/logout",{method:"POST",headers:{Cookie:userB,"Content-Type":"application/json"},body:"{}"});assert.equal(response.status,200);
 await call(userB,"/documents",undefined,"GET",401);check("logout invalidates server session",true);
 // Bounded synthetic load: four clients, not an Internet stress test.
