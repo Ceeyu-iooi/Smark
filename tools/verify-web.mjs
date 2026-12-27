@@ -77,7 +77,7 @@ function call(path, body = null, method = "GET", headers = {}, raw = null) {
 }
 async function start() {
   const environment = {
-    ...(await backendEnvironment()),
+    ...(await backendEnvironment({isolatedTest:true})),
     SEMANOTE_SEED_CORPUS: "false",
     SEMANOTE_PORT: "18081",
     SEMANOTE_BIND_ADDRESS: "127.0.0.1",

@@ -1,4 +1,5 @@
 /** Windows project-local MySQL, Spring Boot, backup and explicitly authorized LAN lifecycle. */
+import { provisionAccounts, showAccounts } from "./lib/local-accounts.mjs";
 import { spawn } from "node:child_process";
 import {
   open,
@@ -151,6 +152,12 @@ async function mappedMysqlConfig(drive) {
   await writeFile(optionPath, content, { encoding: "utf8", mode: 0o600 });
   return `${drive}/profile/runtime/mysql-managed.cnf`;
 }
+async function installDemo(){
+  const source=await readFile(resolve(projectRoot,"examples/classroom.sql"),"utf8");
+  const result=await mysql(["semanote"],source);
+  if(result.code!==0)throw new Error("请先启动本机应用完成建表，再初始化演示数据。");
+  console.log("演示文本已就绪。已有修订和账号保持不变。");
+}
 export async function startDatabase() {
   const { config } = await paths();
   const drive = /[^\x00-\x7f]/.test(projectRoot) ? await mysqlDrive() : null;
@@ -227,7 +234,7 @@ export async function lanInterfaces() {
       };
     });
 }
-export async function backendEnvironment() {
+export async function backendEnvironment({isolatedTest=false}={}) {
   const { config } = await paths();
   const env = {
     ...process.env,
@@ -235,6 +242,13 @@ export async function backendEnvironment() {
     SEMANOTE_NODE: process.execPath,
     SEMANOTE_DB_PASSWORD: config.appPassword,
     SEMANOTE_DB_USER: "semanote",
+    SEMANOTE_DB_URL: "jdbc:mysql://127.0.0.1:3307/semanote?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_0900_bin&serverTimezone=UTC",
+    SEMANOTE_AUTH_ENABLED: "true",
+    SEMANOTE_SECURE_COOKIE: "false",
+    SEMANOTE_SEED_CORPUS: "false",
+    SEMANOTE_BOOTSTRAP_PASSWORD: "",
+    SEMANOTE_DEMO_MEMBER_PASSWORD: "",
+    ...(isolatedTest ? {SEMANOTE_AUTH_ENABLED:"false"} : await provisionAccounts(mysql)),
   };
   if (config.networkMode === "lan") {
     const interfaces = await lanInterfaces();
@@ -253,7 +267,9 @@ export async function backendEnvironment() {
     });
   return env;
 }
-const releasePort = 8090, developmentPort = 8081;
+const releasePort = Number(process.env.SEMANOTE_LOCAL_PORT || 8090), developmentPort = 8081;
+if (!Number.isInteger(releasePort) || releasePort<1024 || releasePort>65535 || [3307,8081].includes(releasePort))
+  throw new Error("Invalid SEMANOTE_LOCAL_PORT");
 const backendRecord = resolve(runtimeRoot, "backend-pid.json");
 const previousNodeEntry = resolve(projectRoot, "backend/server.mjs");
 export async function releaseArtifact() {
@@ -276,6 +292,7 @@ function ownedBackend(record, command) {
 const healthUrl = (port) => "http://127.0.0.1:" + port + "/api/v1/health";
 async function printWebAddresses(port) {
   console.log("Web ready: http://127.0.0.1:" + port);
+  if(await exists(resolve(runtimeRoot,"demo-accounts.dpapi"))) console.log("本机初始账号请在此目录运行 node tools/local-web.mjs accounts 查看");
   const { config } = await paths();
   if (port === releasePort && config.networkMode === "lan")
     for (const item of config.lanInterfaces || [])
@@ -448,6 +465,8 @@ if (
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
   const actions = {
+    accounts: showAccounts,
+    demo: installDemo,
     database: startDatabase,
     start: startBackend,
     dev: () => startBackend(developmentPort),
@@ -467,7 +486,7 @@ if (
   try {
     const action = actions[process.argv[2]];
     if (!action)
-      throw new Error("Use database, start, dev, stop, stop-database, backup, lan or local");
+      throw new Error("Use accounts, demo, database, start, dev, stop, stop-database, backup, lan or local");
     await action();
   } catch (error) {
     console.error(error.message);
