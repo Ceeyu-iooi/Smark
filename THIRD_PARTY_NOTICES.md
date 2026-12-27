@@ -22,7 +22,7 @@ Semanote 的原创代码采用根目录 MIT 许可。下列移植部分保留各
 
 ## 工作台交互组件
 
-表格使用 TanStack Table 的 Vue 适配器，日期选择器在 Vue 中复用 React Day Picker 的日期区间工具。示例轮播、统计数字和浮层分别使用 Embla Carousel Vue、Number Flow Vue 和 Floating UI DOM。消息通知使用 Sonner 的 Vue 移植版 vue-sonner。版本、作者及许可见[工作台依赖清单](docs/licenses/workbench.txt)。
+表格使用 TanStack Table 的 Vue 适配器，日期选择器在 Vue 中复用 React Day Picker 的日期区间工具。示例轮播和浮层分别使用 Embla Carousel Vue 和 Floating UI DOM。消息通知使用 Sonner 的 Vue 移植版 vue-sonner。版本、作者及许可见[工作台依赖清单](docs/licenses/workbench.txt)。
 
 ## 其他运行依赖与素材
 

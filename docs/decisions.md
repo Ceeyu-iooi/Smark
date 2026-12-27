@@ -1,5 +1,13 @@
 # 待决策清单
 
+## 2026-12-27 · 本机账号与原对话助手
+
+本轮用户明确要求本机复现服务器的账号、角色与协作流程，覆盖早期单人启动约定。使用同一套 Spring 服务和 MySQL 表。Windows 本机空库额外初始化普通演示成员，初始凭据按当前 Windows 用户保护。操作步骤见[课程交付](local-delivery.md)。
+
+用户指定保留原灵动球入口。功能知识、受限查询、跳转与核查共享会话，查询结果仅在当前页面显示。参考 [Cherry Studio](https://github.com/CherryHQ/cherry-studio)、[pi](https://github.com/earendil-works/pi) 和 [DSH GenUI](https://github.com/omdsh-dev/dsh-genui) 的工具与界面组织方式。项目自行定义视图和操作白名单，不加载模型给出的脚本或网址。
+
+事件与实体关系按原文证据、角色和方向分开核对，参考 [PaddleNLP UIE](https://github.com/PaddlePaddle/PaddleNLP/tree/develop/slm/model_zoo/uie) 的结构化抽取思路。语义结构结合[中文语篇研究](https://aclanthology.org/P12-1008/)关注成对连接词。保留本项目标签集与码点契约。合成用例用于回归，真实准确率仍待独立金标准评估。
+
 ## 2026-12-20 · 仅大模型的默认选择与重试
 
 用户追加要求仅大模型与混合模式一样，默认选中发送文本和一次补跑。两种模式各自保留当前页面内的取消操作。提交前可查看供应商并取消选项，服务端仍按本次请求检查发送授权与补跑预算。此决定替代下方仅大模型须手动勾选的旧约定。

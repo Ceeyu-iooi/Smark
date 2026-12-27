@@ -475,7 +475,7 @@ D03、剩余 D13/D14 和其他 P04 决策仍未冻结；不从 Python 智能体�
 
 这是聚合存储，未为每个逻辑实体单独建表：关键词各位置/实体重叠/POS token 引用仍留在校验后的 JSON 中。导出收敛为绑定保存快照的即时只读下载，不承诺下载历史或后台 exportJob。文档当前指针由服务事务和 rowVersion 维护；物理外键覆盖修订/任务/快照及来源关系，不把服务约束冒充数据库外键。
 
-当前账号与任务表见[协作契约](collaboration-contract.md)。启动时增量创建 workspaceNotice，以 (userId, edition) 为联合主键，seenAt 记录首次展示时间。本机单人模式沿用 local 身份。备份时一并保留此表。
+当前账号与任务表见[协作契约](collaboration-contract.md)。启动时增量创建 workspaceNotice，以 (userId, edition) 为联合主键，seenAt 记录首次展示时间。本机默认与服务器共用账号、会话和角色校验。旧 local 身份仅用于隔离测试。备份时一并保留此表。
 
 原始课程 CSV 未进入数据库；全部验证均为原创合成。备份/恢复见 [Web 使用说明](web-usage.md)，框架图见 [数据库聚合框架](diagrams/database-architecture.html)。
 
