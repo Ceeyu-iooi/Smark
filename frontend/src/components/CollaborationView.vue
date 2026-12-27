@@ -219,6 +219,27 @@ watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.r
       </article>
     </div>
 
+    <details v-if="users.length" class="member-table">
+      <summary>成员进度 · {{users.length}} 人</summary>
+      <div class="member-columns">
+        <button v-for="column in memberColumns" :key="column.id" @click="column.toggleSorting()">
+          {{column.columnDef.header}} {{memberOrder(column)==="ascending"?"↑":memberOrder(column)==="descending"?"↓":"↕"}}
+        </button>
+      </div>
+      <details v-for="member in members" :key="member.id">
+        <summary class="member-columns">
+          <span><img class="member-avatar" :src="avatars[member.avatar]" alt=""/> {{member.username}}</span>
+          <span>{{member.total}}</span><span>{{member.done}}</span><span>{{member.left}}</span>
+          <span><progress :max="100" :value="member.percent"></progress>{{member.total ? member.percent+'%' : '—'}}</span>
+        </summary>
+        <p v-if="!member.total">还没有分配任务</p>
+        <button class="member-task" v-for="task in member.tasks" :key="task.id" @click="emit('open-document',task.documentId)">
+          <span>{{task.title}}</span><span>{{task.assigneeId===member.id?'标注':'验收'}}</span>
+          <span :data-state="task.state">{{states[task.state]}}</span>
+        </button>
+      </details>
+    </details>
+
     <div class="task-filter">
       <h2>协作任务 · {{visibleTasks.length}}</h2>
       <div class="flow-tabs">
@@ -252,26 +273,6 @@ watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.r
         <button class="text-action" :disabled="busy || eventsLoading" @click="history(task)">记录</button>
       </div></td></tr>
     </tbody></table></div>
-    <details v-if="users.length" class="member-table">
-      <summary>成员进度 · {{users.length}} 人</summary>
-      <div class="member-columns">
-        <button v-for="column in memberColumns" :key="column.id" @click="column.toggleSorting()">
-          {{column.columnDef.header}} {{memberOrder(column)==="ascending"?"↑":memberOrder(column)==="descending"?"↓":"↕"}}
-        </button>
-      </div>
-      <details v-for="member in members" :key="member.id">
-        <summary class="member-columns">
-          <span><img class="member-avatar" :src="avatars[member.avatar]" alt=""/> {{member.username}}</span>
-          <span>{{member.total}}</span><span>{{member.done}}</span><span>{{member.left}}</span>
-          <span><progress :max="100" :value="member.percent"></progress>{{member.total ? member.percent+'%' : '—'}}</span>
-        </summary>
-        <p v-if="!member.total">还没有分配任务</p>
-        <button class="member-task" v-for="task in member.tasks" :key="task.id" @click="emit('open-document',task.documentId)">
-          <span>{{task.title}}</span><span>{{task.assigneeId===member.id?'标注':'验收'}}</span>
-          <span :data-state="task.state">{{states[task.state]}}</span>
-        </button>
-      </details>
-    </details>
     <section v-if="selected" class="task-history">
       <h2>{{ selected.title }} · 流转记录</h2>
       <button class="text-action" @click="selected = null">关闭记录</button>

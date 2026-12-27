@@ -26,9 +26,10 @@ public class CollaborationService {
     private final TransactionTemplate transaction;
     public final boolean enabled;
     private final String bootstrapPassword;
+    @Value("${semanote.demo-member-password:}") private String demoMemberPassword = "";
     private final SecureRandom random = new SecureRandom();
     public CollaborationService(WorkspaceRepository repository, PlatformTransactionManager manager,
-            @Value("${semanote.auth-enabled:false}") boolean enabled,
+            @Value("${semanote.auth-enabled:true}") boolean enabled,
             @Value("${semanote.bootstrap-password:}") String bootstrapPassword) {
         this.repository=repository; this.transaction=new TransactionTemplate(manager);
         this.enabled=enabled; this.bootstrapPassword=bootstrapPassword;
@@ -37,8 +38,14 @@ public class CollaborationService {
         if (!enabled) { avatar("local"); return; }
         if (repository.jdbc().queryForObject("SELECT COUNT(*) FROM workspaceUser", Long.class)==0) {
             validatePassword(bootstrapPassword);
-            repository.jdbc().update("INSERT INTO workspaceUser(id,username,passwordHash,role,createdAt) VALUES (?,?,?,?,?)",
-                    WorkspaceService.identity(), "admin", passwordHash(bootstrapPassword), "admin", WorkspaceService.now());
+            transaction.executeWithoutResult(status -> {
+                String sql="INSERT INTO workspaceUser(id,username,passwordHash,role,createdAt) VALUES (?,?,?,?,?)";
+                repository.jdbc().update(sql,WorkspaceService.identity(),"admin",passwordHash(bootstrapPassword),"admin",WorkspaceService.now());
+                if (!demoMemberPassword.isBlank()) {
+                    validatePassword(demoMemberPassword);
+                    repository.jdbc().update(sql,WorkspaceService.identity(),"member",passwordHash(demoMemberPassword),"member",WorkspaceService.now());
+                }
+            });
         }
         repository.jdbc().update("UPDATE workspaceUser SET role='member' WHERE role IN ('annotator','reviewer')");
         repository.jdbc().update("INSERT IGNORE INTO workspaceAvatar SELECT id,FLOOR(RAND()*8) FROM workspaceUser");
@@ -65,7 +72,8 @@ public class CollaborationService {
     public void acknowledgeNotice(String edition, String expectedUserId) {
         String id=checkAccount(expectedUserId);
         // Only published bulletin identifiers can be recorded, never arbitrary browser input.
-        if (!"0.1.3.1-9".equals(edition) && !"0.1.3.1-8".equals(edition) && !"0.1.3.1-7".equals(edition) && !"0.1.3.1-6".equals(edition) && !"0.1.3.1-5".equals(edition) && !"0.1.3.1-4".equals(edition) && !"0.1.3.1-3".equals(edition) && !"0.1.3.1-2".equals(edition) && !"workspace-01".equals(edition) && !"workspace-02".equals(edition)) throw new ApiFailure(400,"invalidEdition","请刷新后查看更新日志。");
+        if (edition==null || !edition.matches("0\\.1\\.3\\.1-(?:[2-9]|10)|workspace-0[12]"))
+            throw new ApiFailure(400,"invalidEdition","请刷新后查看更新日志。");
         repository.jdbc().update("INSERT IGNORE INTO workspaceNotice(userId,edition) VALUES (?,?)",
                 id, edition);
     }

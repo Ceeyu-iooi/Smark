@@ -1,27 +1,30 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from "vue";
-import NumberFlow from "@number-flow/vue";
-
-defineProps({value:Number,format:Object});
-const element=ref(), visible=ref(false), animate=ref(false);
-let observer, preference;
-onMounted(()=>{
-  const update=()=>{animate.value=document.documentElement.dataset.motion!=="reduced";};
-  update();
-  preference=new MutationObserver(update);
-  preference.observe(document.documentElement,{attributes:true,attributeFilter:["data-motion"]});
-  observer=new IntersectionObserver(entries=>{
-    if(entries.some(entry=>entry.isIntersecting)){
-      visible.value=true;
-      observer.disconnect();
-    }
-  });
+import { ref, watch, onMounted, onUnmounted } from "vue";
+const props = defineProps({ value: Number, format: Object });
+const displayed = ref(0), element = ref(null);
+let frame, current = 0, visible = false, observer;
+function animate(value) {
+    cancelAnimationFrame(frame);
+    const target = Math.max(0, value || 0), from = current;
+    if (document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches) { displayed.value = current = target; return; }
+    const start = performance.now();
+    const tick = now => {
+      const progress = Math.max(0, Math.min(1, (now - start) / 280));
+      current = from + (target - from) * (1 - (1 - progress) ** 3);
+      displayed.value = props.format ? current : Math.round(current);
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+}
+watch(() => props.value, value => { if (visible) animate(value); });
+onMounted(() => {
+  observer = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting)) { visible = true; observer.disconnect(); animate(props.value); }
+  }, { threshold: 0.1 });
   observer.observe(element.value);
 });
-onBeforeUnmount(()=>{observer?.disconnect();preference?.disconnect();});
+onUnmounted(() => { cancelAnimationFrame(frame); observer?.disconnect(); });
 </script>
 <template>
-  <span ref="element" class="animated-number" :aria-label="(value||0).toLocaleString('zh-CN',format)">
-    <NumberFlow aria-hidden="true" locales="zh-CN" :format="format" :animated="animate" :value="visible ? value||0 : 0"/>
-  </span>
+  <span ref="element" class="animated-number" :aria-label="(value || 0).toLocaleString('zh-CN', format)"><span aria-hidden="true">{{ displayed.toLocaleString('zh-CN', format) }}</span></span>
 </template>

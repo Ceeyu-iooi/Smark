@@ -23,7 +23,7 @@ import org.springframework.stereotype.Component;
  *
  * <ul>
  *   <li>{@code snapshotMetrics} — one row per successful layer: {@code itemCount}.</li>
- *   <li>{@code snapshotLabelCount} — label counts for {@code ner} and {@code pos}.</li>
+ *   <li>{@code snapshotLabelCount} — counts for every labelled layer.</li>
  *   <li>{@code snapshotKeywordCount} — keyword occurrences ({@code spans.size()}) for
  *       {@code keywords}.</li>
  * </ul>
@@ -81,14 +81,13 @@ public class SnapshotMetricsStore {
             if (!"success".equals(layer.path("status").asText())) continue;
             JsonNode items = layer.path("result").path("items");
             layerMetrics.add(new LayerMetric(task, items.size()));
-            if (!task.equals("ner") && !task.equals("pos") && !task.equals("keywords")) continue;
             Map<String, Integer> byLabel = new LinkedHashMap<>();
             Map<String, Integer> byKeyword = new LinkedHashMap<>();
             for (JsonNode item : items) {
                 if (task.equals("keywords")) {
                     String keyword = boundKeyword(item.path("itemText").asText());
                     if (!keyword.isEmpty()) byKeyword.merge(keyword, item.path("spans").size(), Integer::sum);
-                } else byLabel.merge(item.path("label").asText(), 1, Integer::sum);
+                } else if (item.hasNonNull("label")) byLabel.merge(item.path("label").asText(), 1, Integer::sum);
             }
             byLabel.forEach((label, count) -> labels.add(new LabelMetric(task, label, count)));
             byKeyword.forEach((itemText, count) -> keywords.add(new KeywordMetric(itemText, count)));
@@ -113,7 +112,7 @@ public class SnapshotMetricsStore {
         List<Object[]> layerRows = new ArrayList<>(metrics.layers().size());
         for (LayerMetric metric : metrics.layers()) layerRows.add(new Object[]{snapshotId, documentId, revisionId, metric.task(), metric.itemCount()});
         jdbc.batchUpdate("INSERT INTO snapshotMetrics(snapshotId,documentId,revisionId,task,itemCount) VALUES (?,?,?,?,?)", layerRows);
-        if (!metrics.labels().isEmpty()) {
+        if (labelsWritable && !metrics.labels().isEmpty()) {
             List<Object[]> labelRows = new ArrayList<>(metrics.labels().size());
             for (LabelMetric metric : metrics.labels()) labelRows.add(new Object[]{snapshotId, documentId, revisionId, metric.task(), metric.label(), metric.itemCount()});
             jdbc.batchUpdate("INSERT INTO snapshotLabelCount(snapshotId,documentId,revisionId,task,label,itemCount) VALUES (?,?,?,?,?,?)", labelRows);
@@ -133,6 +132,12 @@ public class SnapshotMetricsStore {
      */
     @jakarta.annotation.PostConstruct public void backfill() {
         try {
+            // Free-form relation and event labels can use all 80 characters of the contract.
+            Integer width = jdbc.queryForObject("SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS "
+                    + "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='snapshotLabelCount' AND COLUMN_NAME='label'", Integer.class);
+            if (width != null && width < 80) jdbc.execute("ALTER TABLE snapshotLabelCount MODIFY label VARCHAR(80) NOT NULL");
+            labelsWritable = true;
+            boolean complete = true;
             List<Map<String, Object>> pending = jdbc.queryForList(
                     "SELECT s.id,s.documentId,s.revisionId,s.layersJson FROM annotationSnapshot s"
                             + " WHERE NOT EXISTS (SELECT 1 FROM snapshotMetrics m WHERE m.snapshotId=s.id)");
@@ -143,17 +148,32 @@ public class SnapshotMetricsStore {
                     if (transaction != null) transaction.executeWithoutResult(status -> record(snapshotId, documentId, revisionId, layers));
                     else record(snapshotId, documentId, revisionId, layers);
                 } catch (Exception failure) {
+                    complete = false;
                     log.warn("Snapshot metrics backfill skipped one snapshot: {}", failure.getClass().getSimpleName());
                 }
             }
             if (!pending.isEmpty()) log.info("Backfilled snapshot metrics for {} snapshot(s)", pending.size());
-            ready = true;
+            // Rebuild only missing layer counters. Existing immutable snapshots stay untouched.
+            for (String task : List.of("ner", "pos", "relations", "events", "semantic", "intent", "sentiment", "errors")) {
+                jdbc.update("""
+                        INSERT INTO snapshotLabelCount(snapshotId,documentId,revisionId,task,label,itemCount)
+                        SELECT m.snapshotId,m.documentId,m.revisionId,m.task,t.tag,COUNT(*)
+                        FROM snapshotMetrics m JOIN annotationSnapshot s ON s.id=m.snapshotId
+                        JOIN JSON_TABLE(JSON_EXTRACT(s.layersJson,CONCAT('$.',m.task,'.result.items')),
+                             '$[*]' COLUMNS(tag VARCHAR(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin PATH '$.label')) t
+                        LEFT JOIN snapshotLabelCount l ON l.snapshotId=m.snapshotId AND l.task=m.task
+                        WHERE m.task=? AND m.itemCount>0 AND l.snapshotId IS NULL AND t.tag IS NOT NULL
+                        GROUP BY m.snapshotId,m.documentId,m.revisionId,m.task,t.tag
+                        """, task);
+            }
+            ready = complete;
         } catch (org.springframework.dao.DataAccessException failure) {
             // Read-only or restricted account: statistics falls back to the JSON path.
             log.warn("Snapshot metrics backfill unavailable: {}", failure.getClass().getSimpleName());
         }
     }
 
+    private volatile boolean labelsWritable;
     private volatile boolean ready;
 
     /** True once the derived tables are known to exist and every snapshot has counters. */

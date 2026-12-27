@@ -3,6 +3,7 @@ export const firstQuestion="核查纠错当前文本的标注结果并帮我修�
 
 export function nextQuestions(layers, chat) {
   const last=chat.at(-1), message=chat.at(-2)?.text||"";
+  if(last?.view?.kind==="guide")return ["我的任务有哪些","本项目的前端和后端如何协作","打开模型设置"].filter(q=>q!==message);
   const focus=layers.ner?.find(row=>message.includes(row.itemText))||layers.ner?.[0];
   const keywords=layers.keywords||[];
   const topic=keywords.find(row=>message.includes(row.itemText))||keywords[0];

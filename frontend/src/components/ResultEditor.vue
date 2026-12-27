@@ -1,6 +1,6 @@
 <script setup>
 import {ref,computed,onMounted,onBeforeUnmount,nextTick} from 'vue'
-import {EditorView,keymap,lineNumbers,highlightActiveLine} from '@codemirror/view'
+import {EditorView,keymap,lineNumbers} from '@codemirror/view'
 import {EditorState} from '@codemirror/state'
 import {json} from '@codemirror/lang-json'
 import {foldGutter,foldKeymap,syntaxHighlighting,defaultHighlightStyle,unfoldAll} from '@codemirror/language'
@@ -15,7 +15,7 @@ const nodes=ref([])
 onMounted(()=>{
   view=new EditorView({parent:host.value,state:EditorState.create({
     doc:JSON.stringify(initial.value,null,2),
-    extensions:[lineNumbers(),foldGutter(),history(),highlightActiveLine(),json(),
+    extensions:[lineNumbers(),foldGutter(),history(),json(),
       syntaxHighlighting(defaultHighlightStyle),keymap.of([...historyKeymap,...foldKeymap,...defaultKeymap]),
       EditorView.contentAttributes.of({'aria-label':'JSON 编辑副本'}),
       EditorView.updateListener.of(e=>{if(e.docChanged)message.value=''})]
@@ -70,8 +70,6 @@ async function locate(row){
   unfoldAll(view)
   view.dispatch({selection:{anchor:pos},effects:EditorView.scrollIntoView(pos,{y:'center'})})
   view.contentDOM.focus({preventScroll:true})
-  requestAnimationFrame(()=>view.dom.querySelector('.cm-content .cm-activeLine')?.animate(
-    [{background:'#bfdbfe'},{background:'transparent'}],{duration:1100}))
 }
 function save(){
   const data=parse()
@@ -111,6 +109,6 @@ button{background:none;color:#1855bd;padding:6px 9px;border:0}
 .json-tree :deep(.chosen){background:#eef6ff}
 .code-host :deep(.cm-scroller){overflow:auto}
 .code-host :deep(.cm-gutters){background:white;color:#718096;border-color:#edf1f5}
-.code-host :deep(.cm-activeLine){background:#edf5ff}
+.code-host :deep(.cm-content ::selection){background:var(--accent-soft)}
 p{color:#bc233b;padding:8px}
 </style>

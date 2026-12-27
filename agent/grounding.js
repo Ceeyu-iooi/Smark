@@ -235,7 +235,7 @@ export function scopedEventRoles(entry, text) {
   return match;
 }
 
-/** Match a literal active clause, constrained by any single explicit anchor.
+/** Match a literal active, 把 or 被 clause, constrained by any single explicit anchor.
  * Never choose between multiple matches or rewrite an indexed reference. */
 export function clauseActors(entry, subjectRef, objectRef, text) {
   const literal = ref => typeof ref === "string";
@@ -259,13 +259,26 @@ export function clauseActors(entry, subjectRef, objectRef, text) {
     const afterRaw=clause.slice(first+label.length);
     const after=afterRaw.trimStart();
     const suffix=after.trimEnd().replace(/[”’」』]+$/u,"").trimEnd();
-    if (!before.endsWith(subject) ||
+    // Exact disposal/passive constructions can resolve duplicate arguments in either order.
+    // Do not cross negation, modality, a different verb, or a modifier of either noun.
+    const intro=before.match(/^[\s“「『]*(?:(?:随后|之后|接着|次日|当天|当日)\s*)?/u)[0];
+    const bare=before.slice(intro.length);
+    const disposal=bare===subject+"把"+object||bare===subject+"将"+object;
+    const passive=bare===object+"被"+subject;
+    let subjectStart,objectStart;
+    if((disposal||passive)&&["","了","过"].includes(suffix)){
+      const start=evidenceStart+Array.from(evidence.slice(0,m.index)+intro).length;
+      subjectStart=passive?start+Array.from(object).length+1:start;
+      objectStart=passive?start:start+Array.from(subject).length+1;
+    }else{
+      if (!before.endsWith(subject) ||
         !/^[\p{P}\p{S}\p{Cf}\s]*(?:(?:随后|之后|接着|次日|当天|当日)\s*)?$/u.test(before.slice(0,before.length-subject.length)) ||
         ![object,"了"+object,"过"+object].includes(suffix)) continue;
-    const clauseStart=evidenceStart+Array.from(evidence.slice(0,m.index)).length;
-    const subjectStart=clauseStart+Array.from(before.slice(0,before.length-subject.length)).length;
-    const objectStart=clauseStart+Array.from(clause.slice(0,first+label.length)).length+
+      const clauseStart=evidenceStart+Array.from(evidence.slice(0,m.index)).length;
+      subjectStart=clauseStart+Array.from(before.slice(0,before.length-subject.length)).length;
+      objectStart=clauseStart+Array.from(clause.slice(0,first+label.length)).length+
       Array.from(afterRaw.slice(0,afterRaw.length-after.length)).length+(suffix===object?0:1);
+    }
     const subjectOccurrence=positions(text,subject).indexOf(subjectStart);
     const objectOccurrence=positions(text,object).indexOf(objectStart);
     if (subjectOccurrence<0 || objectOccurrence<0 ||

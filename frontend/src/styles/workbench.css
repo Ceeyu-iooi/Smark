@@ -113,3 +113,13 @@
  .task-scroll .review-editor,.task-scroll .review-note-field{min-width:0;flex-wrap:wrap}
  #app .collaboration-view .task-scroll{max-height:none;overflow:visible}
 }
+/* Keep the operations row compact and give the two analytical panels a shared baseline. */
+.dashboard .dashboard-grid{gap:clamp(14px,1.35vw,24px)}
+.dashboard .dashboard-heading{margin-bottom:clamp(18px,1.7vw,28px)}
+.dashboard .dashboard-panel{padding:clamp(16px,1.45vw,24px)}
+.dashboard .dashboard-panel .panel-heading{margin-bottom:14px}
+.dashboard .dashboard-balance .balance-top{padding-bottom:18px}
+.dashboard .dashboard-recent .activity-list{max-height:260px}
+.dashboard .dashboard-entities{display:flex;flex-direction:column}
+.dashboard .dashboard-entities .panel-heading{flex:none}
+@media(max-width:600px){.dashboard .dashboard-grid{gap:14px}.dashboard .dashboard-panel{padding:14px}}

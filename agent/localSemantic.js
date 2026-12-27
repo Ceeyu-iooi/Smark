@@ -23,6 +23,9 @@ const comma = /[，,]/u;
 const sc = /\s/u;
 // Paired connective evidence needs both sides in the same unquoted unit.
 const discourse = [
+  // Paired discourse cues require two substantive arguments in one unquoted unit.
+  ['EXPLANATION', /^(?:尽管|虽然|即使)[^，,。！？]{2,60}[，,]\s*(?:但是|然而|不过|却|但|仍然|依然)/u],
+  ['CONCLUSION', /^(?:据此|基于上述(?:分析|事实|结果)|综合以上(?:分析|事实|结果))[，,]\s*(?:我们)?(?:可以|可)?(?:得出|推断|判定|认为|断定)/u],
   ['TOPIC', /^(?:本研究|本报告|本文|本项目|本课题|本次实验|本章|本节)(?:的目的(?:是|在于)|旨在|主要关注|重点考察|聚焦于|着眼于)/u],
   ['EXPLANATION', /^(?:(?:之所以|[^，,。！？]{1,18}之所以)[^，,。！？]{1,36}[，,]?\s*(?:是因为|是由于|在于)|所谓[^，,。！？]{1,22}[，,]?\s*(?:就是指|是指(?!挥)|指的是))/u],
   ['CONCLUSION', /^(?:由此(?:可以|可)(?:推断|推知|得出|判断)|据此(?:可以|可)(?:推断|得出|认定)|这(?:一结果|些结果|一现象)?(?:表明|说明)(?!书|文|材料|了什么))[，,：:]?/u],
@@ -30,7 +33,7 @@ const discourse = [
 function frame(body,localOnly) {
   const s=body.replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u,'').trim();
   if (!/[\p{L}\p{N}]/u.test(s) || guess.test(s) || meta.test(s) || /[？?]$/u.test(s)) return null;
-  const supplemental=localOnly && !/[“”‘’「」『』\x60]|并非|不代表|不足以|是否|假设|据说|待验证/u.test(s);
+  const supplemental=localOnly && !/不能据此|无法据此|并不意味着|[“”‘’「」『』\x60]|并非|不代表|不足以|是否|假设|据说|待验证/u.test(s);
   for (const [label,re] of supplemental?[...frames,...discourse]:frames) {
     const m=re.exec(s); if (!m) continue;
     const tail=s.slice(m[0].length).trim();

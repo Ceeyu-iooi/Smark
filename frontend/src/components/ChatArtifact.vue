@@ -1,9 +1,22 @@
 <script setup>
 import {computed,ref} from "vue";
-import {taskNames} from "../api.js";
+import {actions} from "../../../agent/appGuide.js";
+import {canInspect,inspectWorkspace} from "../workspaceTools.js";
+import {taskNames,request} from "../api.js";
 import {tagText,tagCode} from "../chatPresentation.js";
 import AppIcon from "./AppIcon.vue";
+const emit=defineEmits(["action"]);
 const props=defineProps({view:Object});
+const results=ref({});
+async function inspect(action){
+  if(results.value[action]?.busy)return;
+  results.value[action]={busy:true};
+  try {
+    results.value[action]={counts:await inspectWorkspace(action,request)};
+  } catch {
+    results.value[action]={error:"当前数据暂不可用，请确认登录后重试。"};
+  }
+}
 const limit=ref(6),kind=ref("all");
 function choose(value){kind.value=value;limit.value=6;}
 const roles={subject:"参与者",object:"对象",time:"时间",location:"地点",cause:"起因",result:"结果"};
@@ -20,6 +33,23 @@ function download(){
 }
 </script>
 <template>
+  <section v-if="view.kind==='guide'" class="guides">
+    <article v-for="card in view.cards" :key="card.title">
+      <strong>{{card.title}}</strong>
+      <p>{{card.body}}</p>
+      <div class="steps"><span v-for="step in card.steps" :key="step">{{step}}</span></div>
+      <div class="guide-metrics" v-if="results[card.action]?.counts" role="status">
+        <div v-for="[name,n] in results[card.action].counts" :key="name"><small>{{name}}</small><strong>{{n.toLocaleString()}}</strong></div>
+      </div>
+      <small v-if="results[card.action]?.error" role="status">{{results[card.action].error}}</small>
+      <div class="guide-actions">
+      <button v-if="canInspect(card.action)" :disabled="results[card.action]?.busy" @click="inspect(card.action)">
+        {{results[card.action]?.busy?"读取中…":results[card.action]?.counts?"刷新数据":"读取当前数据"}}
+      </button>
+      <button v-if="Object.hasOwn(actions,card.action)" @click="emit('action',card.action)">{{actions[card.action]}} <AppIcon name="arrow" :size="14"/></button>
+      </div>
+    </article>
+  </section>
   <section v-if="view.kind==='file'&&Object.keys(view.layers).length" class="artifact">
     <button class="file-row" @click="download">
       <span class="file-icon">{ }</span>
@@ -57,18 +87,34 @@ function download(){
     </template>
     <button v-if="graph.length>limit" @click="limit+=10">展开更多</button>
   </section>
-  <section v-if="view.kind==='meaning'&&view.groups.length" class="artifact">
+  <section v-if="['meaning','layers'].includes(view.kind)&&view.groups.length" class="artifact">
     <details v-for="(group,i) in view.groups" :key="group.key" :open="i===0">
       <summary>{{taskNames[group.key]}} · {{group.total}} 项</summary>
       <div class="excerpt" v-for="(row,k) in group.rows" :key="k">
-        <small>片段 {{k+1}}</small>
+        <small>{{k+1}}{{row.occurrence!=null?' · 第 '+(row.occurrence+1)+' 处':''}}</small>
         <span v-if="row.label" class="chat-tag" :class="'tag-'+(tagCode(row.label)||'other')">{{tagText(row.label)}}</span> {{row.itemText}}
+        <div v-if="row.source&&row.target">{{row.source}} → {{row.target}}</div>
+        <div v-for="(entries,role) in row.roles" :key="role">{{roles[role]}} · {{phrase(entries)}}</div>
+        <div v-if="row.suggestion">建议改为 {{row.suggestion}}</div>
       </div>
       <small v-if="group.total>group.rows.length">已显示前 {{group.rows.length}} 项</small>
     </details>
   </section>
 </template>
 <style scoped>
+.guide-actions,.guide-metrics{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.guide-metrics{padding:12px 0 0;font-variant-numeric:tabular-nums}
+.guide-metrics>div{flex:1;display:grid;padding-left:8px;border-left:2px solid var(--accent-soft)}
+.guide-metrics small{font-size:12px;color:var(--text-2)}
+.guide-metrics strong{font-size:19px}
+.guides article{border-top:1px solid var(--line);padding:14px 0;font-size:14px;line-height:1.65}
+.guides p{margin:5px 0 10px;color:var(--text-2)}
+.steps,.guides button{display:flex;gap:7px;align-items:center;flex-wrap:wrap;font-size:12px}
+.steps{color:var(--text);overflow-wrap:anywhere}
+.steps span+span:before{content:"→";margin-right:7px;color:var(--text-2)}
+.guides button{margin-top:10px;color:var(--accent);background:var(--accent-soft);padding:6px 12px;border-radius:18px;font-weight:550}
+.guides button:hover{background:var(--accent);color:white}
+
 .graph-tabs{display:flex;gap:4px;margin-top:8px}
 .graph-tabs button{border-radius:16px;padding:5px 12px;font-size:12px;color:var(--text-2)}
 .graph-tabs button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}

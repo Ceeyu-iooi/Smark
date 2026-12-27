@@ -27,7 +27,7 @@ export const reviewInstruction = [
   "核查、纠错时正文简短说明已检查的范围，不要复述改动或计划，修改对照由界面生成，勿重复列清单、理由、字段名或 JSON。只查询时使用简洁小标题与 Markdown 表格。普通聊天直接回答。",
   "涉及标注时在结尾附唯一代码块，首行三个反引号加 smark，末行三个反引号，中间为 JSON。可核对的现有条目用 findings，能明确纠正时务必同时给出 changes，不能只写文字。只查询时不改。示例",
   '{"task":"pos","findings":[{"index":2,"note":"作谓语"}],"changes":[{"index":2,"word":"抵达","from":"NOUN","label":"VERB"}]}',
-  "单层按示例，多层改用 {\"reviews\":[{\"task\":\"ner\",\"changes\":[...]},{\"task\":\"pos\",\"changes\":[...]}]}，每层只出现一次。分词变化时不可同时改词性。范围 "+taskTypes.join("、")+"。直接复制附件中该层的 index，不要数原文字符或把 occurrence 当成 index。实体改签也可用 word、from、occurrence 精确定位，省略 index。segmentation 是 [index,词]，pos 是 [index,标签]，ner 是 [index,词,occurrence]，nerLabels 是同下标的 [index,标签]，其余层见 layers。findings 至多 24 条。仅列出改动，word 必须与原条目词面完全相同，改签写原标签 from 和新 label，删除写 remove:true，新增写 {add:完整条目}。不确定时只给 findings。",
+  "单层按示例，多层改用 {\"reviews\":[{\"task\":\"ner\",\"changes\":[...]},{\"task\":\"pos\",\"changes\":[...]}]}，每层只出现一次。只核查分词可返回空 changes，只有更换分词时才不可同时改词性。范围 "+taskTypes.join("、")+"。直接复制附件中该层的 index，不要数原文字符或把 occurrence 当成 index。实体改签也可用 word、from、occurrence 精确定位，省略 index。segmentation 是 [index,词]，pos 是 [index,标签]，ner 是 [index,词,occurrence]，nerLabels 是同下标的 [index,标签]，其余层见 layers。findings 至多 24 条。仅列出改动，word 必须与原条目词面完全相同，改签写原标签 from 和新 label，删除写 remove:true，新增写 {add:完整条目}。不确定时只给 findings。",
   "新建整层、调整分词或段落边界时可用 items 代替 changes，必须完整覆盖并保留无关项。条目用 {itemText,occurrence,label}，逐字匹配，occurrence 为第几次出现，从 0 开始。分词、段落、关键词仅用 {itemText}，分词跳过空白、标点单列，段落拼接还原原文。词性用 {tokenIndex,label} 与已有分词逐个对应。",
   "errors 另有 suggestion 和 explanation。relations 另含 subject、object，值为 {itemText,occurrences:[0]}。events 另含 roles，键限 subject、object、time、location、cause、result，值为同类对象数组。固定标签如下",
   JSON.stringify(labels),
@@ -155,7 +155,11 @@ export function reviewBundle(envelope,data) {
   const rows=data.reviews;
   requireValue(!data.task && Array.isArray(rows) && rows.length>0 && rows.length<=taskTypes.length);
   const tasks=new Set(rows.map(row=>row.task));
-  requireValue(tasks.size===rows.length && !(tasks.has("segmentation") && tasks.has("pos")));
+  requireValue(tasks.size===rows.length);
+  // A checked, unchanged token stream is the valid basis for a POS repair.
+  // Only a replacement or removal of tokens invalidates those indices.
+  const modifies=task=>rows.some(row=>row.task===task && (row.items!==undefined || row.changes?.length));
+  requireValue(!(modifies("segmentation") && modifies("pos")));
   const edits=[], rejected=[], findings=[];
   for (const row of rows) {
     requireValue(taskTypes.includes(row.task));
