@@ -127,6 +127,10 @@ GET /documents/{id}/assistant?userId=… 只读本人会话。POST 同一路径�
 
 POST 子路径 /stream 与原 POST 共用鉴权、限流和版本检查。响应为逐行 JSON，progress 带 kind（reasoning 或 reply）和 text，complete 带已保存的 result。已开始输出后失败时返回 error。未收到 complete 则重新读取，不凭片段保存或自动重发。DeepSeek 和百炼请求流式响应并读取用量，其他兼容端点支持整包响应。
 
-参考 [chat-demo](https://github.com/deepseek-ai/chat-demo)、[DeepSeek Chatbot](https://api-docs.deepseek.com/zh-cn/guides/build_a_chatbot/) 与[上下文缓存](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)。系统指令保持固定，首条 user 消息按原文、分词、词性、其余图层排列附件，其余图层内对象按键名排序，再追加历史问答与当前问题。保留最近 40 轮，仅携带同话题、同修订、同供应商和地址的连续末尾最多 12 轮。窗口滑动时资料仍位于首部。模型的思考内容不进入下轮上下文。调用日志中前缀长度仅为估算，实际命中量依赖供应商 usage，缺失时为未知。
+参考 [chat-demo](https://github.com/deepseek-ai/chat-demo)、[DeepSeek Chatbot](https://api-docs.deepseek.com/zh-cn/guides/build_a_chatbot/) 与[上下文缓存](https://api-docs.deepseek.com/zh-cn/guides/kv_cache/)。系统指令保持固定，首条 user 消息按原文、分词、其余图层、命名实体、词性排列附件，嵌套对象按键名排序，再追加历史问答与当前问题。保留最近 40 轮，仅携带同话题、同修订、同供应商和地址的连续末尾最多 12 轮。窗口滑动时资料仍位于首部。模型的思考内容不进入下轮上下文。调用日志中前缀长度仅为估算，实际命中量依赖供应商 usage，缺失时为未知。
 
-回复包含 reply、version、elapsedMs，可选 reasoning、thinkingMs、findings（核查依据）、evidence（原标注摘要） 和经人工标注契约校验的 task、items。普通回答作为文本显示，只有指定格式的单层建议进入差异卡。模型可返回单层完整数组或按原索引、词面和原标签定位的局部改动。校验后从有效条目重建预览和保存内容。每个话题末轮建议连同原图层、行版本和修订保存供重开比对。点击保存时调用既有快照接口，核对账号、原文修订与行版本并重新读取。关闭窗口不取消已发送的请求。
+请求可附 requestId。POST 子路径 /stop 携带同一 userId 与 requestId，仅能停止本人该文档的当前轮。若 stopped 为 true，流返回 chatStopped，本轮不写入历史。进入保存阶段后返回 false。停止前已经生成的内容可能计费用量。
+
+直接导出标注 JSON、查看事件关系图时传 localOnly=true。智能体仅接受匹配的本地指令，跳过模型调用和下轮远程上下文。view 只提供提问时附件中的文件数据、事件关系或语义摘录，前端按固定组件渲染。usage 中 input、output、cached 分开累计，未上报的值为 null，实际零命中保留 0。参考[百炼上下文缓存](https://help.aliyun.com/zh/model-studio/context-cache)。
+
+回复包含 reply、version，远程流式调用另含 elapsedMs，可选 reasoning、thinkingMs、findings（核查依据）、evidence（原标注摘要） 和经人工标注契约校验的 task、items。普通回答作为文本显示，只有指定格式的单层建议进入差异卡。模型可返回单层完整数组或按原索引、词面和原标签定位的局部改动。校验后从有效条目重建预览和保存内容。每个话题末轮建议连同原图层、行版本和修订保存供重开比对。点击保存时调用既有快照接口，核对账号、原文修订与行版本并重新读取。关闭窗口不取消已发送的请求。

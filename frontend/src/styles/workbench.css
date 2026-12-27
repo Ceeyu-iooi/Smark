@@ -1,0 +1,112 @@
+/* Continuous pigment instead of nested panels. Let the high contrast theme retain its ink. */
+:root:not([data-material=neo]) .dashboard .dashboard-balance {
+  padding:0; overflow:hidden; color:var(--text);
+  background:radial-gradient(ellipse at 100% 0,color-mix(in srgb,#48c9bc 25%,transparent),transparent 68%),
+    linear-gradient(140deg,color-mix(in srgb,var(--raised) 93%,#44c7b6),color-mix(in srgb,var(--raised) 79%,#4acdc3));
+  border:1px solid color-mix(in srgb,#3aa59b 24%,transparent);border-radius:22px;
+}
+:root:not([data-material=neo]) .dashboard .dashboard-balance :is(.balance-top,.balance-details){
+  background:transparent;color:inherit;padding:clamp(18px,2vw,28px);border:0;
+}
+:root:not([data-material=neo]) .dashboard .dashboard-balance :is(.balance-caption,.balance-label,.balance-details span){color:inherit}
+:root:not([data-material=neo]) .dashboard .dashboard-balance .balance-details{
+  border-top:1px solid color-mix(in srgb,#3aa59b 22%,transparent);
+  padding-block:17px;border-radius:0;background:color-mix(in srgb,var(--raised) 24%,transparent)
+}
+.dashboard .balance-details>div+div {border-left:1px solid color-mix(in srgb,#3aa59b 35%,transparent);padding-left:18px}
+:root:not([data-material=neo]) .dashboard .dashboard-summary{
+  background:var(--raised);padding:0;gap:0;border:1px solid var(--line);border-radius:22px
+}
+:root:not([data-material=neo]) .dashboard .dashboard-summary .summary-block{
+  padding:18px 24px;background:transparent;
+}
+.dashboard .dashboard-summary .summary-block+.summary-block{border-top:1px solid var(--line);border-radius:0}
+.summary-block .save-track{height:6px;width:100%;margin-top:12px;border-radius:9px;background:var(--bg-muted);overflow:hidden}
+.save-track i{display:block;height:100%;background:linear-gradient(90deg,#149d96,#528de6);border-radius:inherit}
+.animated-number{font-variant-numeric:tabular-nums}
+.dashboard-recent .panel-heading{flex-wrap:wrap;gap:10px}
+.activity-filter{background:transparent;color:inherit;border-radius:99px;border:1px solid var(--line);padding:7px 13px;min-width:0;width:min(100%,210px);margin-left:auto;font-size:13px}
+#app .sort-field,.team-counts button.count-filter{
+  font:inherit;display:inline-flex;align-items:center;gap:5px;padding:3px 0;border:0;background:transparent;color:inherit
+}
+.team-counts button.count-filter{display:grid;justify-items:start;width:100%}
+.count-filter[aria-pressed=true],#app .sort-field:hover,#app th[aria-sort=ascending] .sort-field span,#app th[aria-sort=descending] .sort-field span{color:var(--accent)}
+#app .sort-field span{font-size:12px;opacity:.8}
+#app :is(.dashboard,.collaboration-view,.text-insights,.library,.results-panel) table,
+#app :is(.log-table,.compact-table,.results-table,.collaboration-table,.dashboard-table-wrap,.table-responsive) {
+  --bs-table-bg:transparent;--bs-table-border-color:var(--line);border:0;box-shadow:none
+}
+#app table:not(.git-code-table) thead,#app table:not(.git-code-table) thead tr,
+#app table:not(.git-code-table) thead th,#app .member-table .member-columns:not(summary){
+  background:var(--raised);border:0;border-bottom:1px solid var(--line);box-shadow:none;
+  color:var(--text-2);font-weight:550;font-size:13px;letter-spacing:.015em
+}
+#app table:not(.git-code-table) thead th{padding-block:12px}
+#app :is(.activity-list,.task-scroll,.log-table,.results-table,.compact-table) tbody td {
+  border-inline:0;border-block:0;border-bottom:1px solid color-mix(in srgb,var(--line) 68%,transparent);
+  font-variant-numeric:tabular-nums
+}
+#app :is(.activity-list,.task-scroll,.log-table,.results-table,.compact-table) tbody tr:last-child td{border-bottom:0}
+#app :is(.activity-list,.task-scroll,.log-table,.results-table,.compact-table) tbody tr:hover>td{
+  background:color-mix(in srgb,var(--accent) 5%,var(--raised))
+}
+.member-table>summary:first-child{font-size:16px;font-weight:600;cursor:pointer;padding:10px}
+[data-sonner-toaster] .workspace-notice[data-sonner-toast]{background:var(--raised);color:var(--text);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 32px #1426471a;padding:15px 18px;font-size:14px}
+@media(max-width:600px){.dashboard-recent .activity-filter{order:3;width:100%}}
+
+
+.dashboard .balance-details strong .animated-number{font-size:inherit;color:inherit}
+.dashboard .dashboard-recent .activity-list{padding:0;container-type:inline-size}
+#app .dashboard-recent .activity-list table{width:100%;min-width:0;table-layout:fixed}
+.activity-list th:first-child{width:24%}
+.activity-list th:nth-child(2){width:24%}
+.activity-list th:last-child{width:20%}
+#app .dashboard-recent .activity-list :is(th,td){padding-inline:5px}
+.dashboard-recent .activity-list :is(.actor,.document-link){max-width:100%;text-overflow:ellipsis;overflow:hidden}
+#app .activity-list .actor{display:flex}
+#app .activity-list .actor img{width:24px;height:24px}
+#app .dashboard-recent .actor span{overflow:hidden;text-overflow:ellipsis}
+.activity-list .compact-time{display:none}
+@container(max-width:380px){
+ .activity-list .compact-time{display:block;font-size:11px;margin-top:3px}
+ .activity-list th:nth-child(2),.activity-list td:nth-child(2){display:none}
+ .activity-list th:first-child{width:31%}
+ .activity-list th:last-child{width:25%}
+ #app .activity-list .actor{gap:5px;font-size:13px}
+ #app .activity-list .actor img{width:20px;height:20px}
+ #app .activity-list [data-state]{padding-inline:6px;font-size:12px}
+}
+#app .collaboration-view .task-scroll[aria-busy=true]{opacity:.6}
+#app .collaboration-view details.member-table {margin-top:10px;padding:8px 14px}
+#app .collaboration-view .task-filter{gap:10px}
+#app .collaboration-view .task-filter .flow-tabs{flex-wrap:wrap;max-width:100%}
+#app .collaboration-view .team-counts button.count-filter strong{font-variant-numeric:tabular-nums}
+#app .collaboration-view .team-counts article:has([aria-pressed=true]){box-shadow:0 0 0 1px var(--accent),var(--lift)}
+#app .collaboration-view .team-counts [aria-pressed=true]{color:var(--accent)}
+#app .calendar-button{min-height:36px;font-size:13px;border-radius:18px}
+#app .calendar-panel button.edge{background:var(--accent);color:white}
+#app .dataset-picker select{display:block}
+@media(max-width:1040px){
+ #app .collaboration-view .task-scroll .table{min-width:0}
+ #app .task-scroll .collaboration-table,#app .task-scroll .collaboration-table tbody{display:block}
+ #app .collaboration-view .task-scroll .task-row-actions{margin:0}
+ #app .collaboration-view .task-filter{margin:0;row-gap:10px}
+ #app .collaboration-view .task-filter input{flex:1;min-width:150px}
+ #app .collaboration-view .task-filter .form-select{min-height:40px}
+ #app .task-scroll .collaboration-table tbody tr:hover>td{background:transparent}
+ #app .task-scroll .collaboration-table thead{display:none}
+ #app .task-scroll tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;padding:16px 0;gap:8px 12px;border-bottom:1px solid var(--line)}
+ #app .task-scroll .collaboration-table tbody td{max-width:none;padding:0;min-width:0;border:0}
+ #app .task-scroll .collaboration-table tbody td:nth-child(1){grid-column:1/-1;grid-row:1;padding-right:80px}
+ .task-scroll td:first-child .text-action{text-align:left;white-space:normal;overflow-wrap:anywhere;min-height:30px}
+ .task-scroll td:nth-child(2){grid-column:1/-1;grid-row:2}
+ .task-scroll td:nth-child(3),.task-scroll td:nth-child(4){display:flex;gap:6px;align-items:center}
+ .task-scroll td:nth-child(3)::before,.task-scroll td:nth-child(4)::before{font-size:12px;color:var(--text-2)}
+ .task-scroll td:nth-child(3)::before{content:"标注"}
+ .task-scroll td:nth-child(4)::before{content:"验收"}
+ .task-scroll td:nth-child(5){grid-column:2;grid-row:1;justify-self:end;align-self:start;text-align:right}
+ .task-scroll td:last-child{grid-column:1/-1}
+ .task-scroll td .actor{max-width:13ch}
+ .task-scroll .review-editor,.task-scroll .review-note-field{min-width:0;flex-wrap:wrap}
+ #app .collaboration-view .task-scroll{max-height:none;overflow:visible}
+}

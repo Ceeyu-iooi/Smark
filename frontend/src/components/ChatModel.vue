@@ -1,5 +1,6 @@
 <script setup>
-import {computed,ref,useId,nextTick} from "vue";
+import {computed,ref,useId,nextTick,watch} from "vue";
+import {anchorPanel} from "../floating.js";
 import AppIcon from "./AppIcon.vue";
 import deepseek from "../assets/deepseek.svg";
 const props=defineProps({providers:Array});
@@ -7,6 +8,9 @@ const selected=defineModel();
 const emit=defineEmits(["configure"]);
 const current=computed(()=>props.providers.find(row=>row.id===selected.value));
 const trigger=ref(),menu=ref(),open=ref(false),id=useId();
+watch(open,(value,previous,cleanup)=>{
+  if(value&&menu.value)cleanup(anchorPanel(trigger.value,menu.value,"top-start"));
+},{flush:"post"});
 function hide(){
   open.value=false;
   trigger.value.focus();
@@ -52,7 +56,7 @@ svg,img{flex:none}
 .pick{border-radius:99px;background:var(--bg-muted);line-height:20px}
 .pick span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .pick[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
-.options{position:absolute;bottom:57px;left:8px;z-index:3;border-radius:18px;background:var(--raised);border:1px solid var(--line);box-shadow:0 10px 36px #17234320,0 3px 8px #17234309;padding:7px;width:min(304px,calc(100% - 16px));max-height:min(350px,50dvh);overflow-y:auto;overscroll-behavior:contain}
+.options{position:fixed;inset:auto;z-index:3;border-radius:18px;background:var(--raised);border:1px solid var(--line);box-shadow:0 10px 36px #17234320,0 3px 8px #17234309;padding:7px;width:min(304px,calc(100vw - 38px));max-height:min(350px,50dvh,var(--available,50dvh));overflow-y:auto;overscroll-behavior:contain}
 .options strong{display:block;padding:6px 10px;font-size:12px;color:var(--text-2)}
 .options button{width:100%}
 .options button span{flex:1}

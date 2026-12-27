@@ -5,7 +5,18 @@ import SurfaceSpecimen from "./SurfaceSpecimen.vue";
 const OrbMotionLab = defineAsyncComponent(() => import("./OrbMotionLab.vue"));
 
 const root = ref(null);
-const layer = ref("entity");
+import emblaCarouselVue from "embla-carousel-vue";
+import {watchEffect} from "vue";
+import {reducedMotion} from "../chatStream.js";
+const [rail,carousel]=emblaCarouselVue({align:"start",duration:22});
+const slide=ref(0);
+watchEffect(cleanup=>{
+  const api=carousel.value;
+  if(!api)return;
+  const sync=()=>{slide.value=api.selectedScrollSnap();};
+  api.on("select",sync);
+  cleanup(()=>api.off("select",sync));
+});
 const layers = [
   ["entity", "命名实体", "地点", "东湖"],
   ["keyword", "关键词", "主题", "阅读"],
@@ -53,8 +64,13 @@ onUnmounted(() => { observer?.disconnect(); themeObserver?.disconnect(); });
       <header class="book-heading" data-arrive><span class="small-cap">02 / FOUNDATIONS</span><h2 id="foundation-title">文字与语义</h2></header>
       <div class="foundation-grid">
         <article class="foundation-card" data-arrive><h3>语义色板</h3><div class="swatches"><div v-for="[name,token] in palette" :key="token"><i :style="{background:'var('+token+')'}"></i><span>{{name}}</span><small>{{ colors[token] }}</small></div></div></article>
-        <article class="foundation-card" data-arrive><h3>标注图层</h3><div class="layers" role="group" aria-label="标注图层"><button v-for="[key,name] in layers" :key="key" type="button" :aria-pressed="layer===key" @click="layer=key">{{name}}</button></div>
-          <p class="line-reading">在<span :class="{entity:layer==='entity'}">东湖</span>边，<span :class="{verb:layer==='verb'}">遇见</span>一场关于<span :class="{keyword:layer==='keyword'}">阅读</span>的讨论。</p>
+        <article class="foundation-card" data-arrive><h3>标注图层</h3><div class="layers" role="group" aria-label="标注图层"><button v-for="[key,name] in layers" :key="key" type="button" :aria-pressed="layers[slide][0]===key" @click="carousel?.scrollTo(layers.findIndex(row=>row[0]===key),reducedMotion())">{{name}}</button></div>
+          <div ref="rail" class="specimen-rail" role="region" aria-roledescription="轮播" aria-label="标注示例"><div class="specimen-strip">
+            <div v-for="([layer,name,label,sample],index) in layers" :key="layer" :aria-hidden="slide!==index">
+            <p class="line-reading">在<span :class="{entity:layer==='entity'}">东湖</span>边，<span :class="{verb:layer==='verb'}">遇见</span>一场关于<span :class="{keyword:layer==='keyword'}">阅读</span>的讨论。</p>
+            <div class="layer-readout">{{label}} <span>{{sample}}</span></div>
+            </div>
+          </div></div>
 
         </article>
       </div>
@@ -71,4 +87,5 @@ onUnmounted(() => { observer?.disconnect(); themeObserver?.disconnect(); });
 .design-book :is(a,button):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @media(prefers-reduced-motion:no-preference){:global(html:not([data-motion="reduced"])) .arrived{animation:studio-arrive .52s cubic-bezier(.2,.7,.2,1) backwards}.foundation-card:nth-child(2).arrived{animation-delay:65ms}@keyframes studio-arrive{from{opacity:.25;transform:translateY(-10px)}to{opacity:1;transform:none}}}
 @media(max-width:760px){.book-hero{grid-template-columns:1fr;gap:20px}.book-links{margin-top:14px}.hero-intro>p{margin-top:10px}.foundation-grid{grid-template-columns:1fr}.book-section{scroll-margin-top:160px}}
+.specimen-rail{overflow:hidden;min-width:0;touch-action:pan-y pinch-zoom;cursor:grab}.specimen-strip{display:flex}.specimen-strip>div{flex:0 0 100%;min-width:0}.foundation-card{min-width:0}
 </style>

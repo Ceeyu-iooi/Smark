@@ -194,7 +194,7 @@ export async function generate(config, text, tasks, context = {}) {
         Authorization: "Bearer " + config.apiKey,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(config.timeoutSeconds * 1000),
+      signal: AbortSignal.any([AbortSignal.timeout(config.timeoutSeconds * 1000),context.assistant?.signal].filter(Boolean)),
       redirect: "error",
     });
     if (!response.ok) {
@@ -213,12 +213,13 @@ export async function generate(config, text, tasks, context = {}) {
       usage = data.usage || {};
     const count = (value) =>
       Number.isSafeInteger(value) && value >= 0 ? value : null;
-    log.promptTokens = count(usage.prompt_tokens);
-    log.completionTokens = count(usage.completion_tokens);
+    log.promptTokens = count(usage.prompt_tokens) ?? count(usage.input_tokens);
+    log.completionTokens = count(usage.completion_tokens) ?? count(usage.output_tokens);
     const hit = count(usage.prompt_cache_hit_tokens);
     const miss = count(usage.prompt_cache_miss_tokens);
     log.cachedTokens = (config.id === "deepseek" ? hit : null) ??
-      count(usage.prompt_tokens_details?.cached_tokens) ?? hit ??
+      count(usage.prompt_tokens_details?.cached_tokens) ?? count(usage.input_tokens_details?.cached_tokens) ??
+      count(usage.cached_tokens) ?? hit ??
       (log.promptTokens !== null && miss !== null && miss <= log.promptTokens ? log.promptTokens - miss : null);
     if (log.promptTokens === null && hit !== null && miss !== null)
       log.promptTokens = count(hit + miss);
@@ -235,7 +236,7 @@ export async function generate(config, text, tasks, context = {}) {
   } catch (error) {
     log.state = "failed";
     log.errorCode =
-      error.name === "TimeoutError"
+      context.assistant?.signal?.aborted ? "chatStopped" : error.name === "TimeoutError"
         ? "providerTimeout"
         : error.code || "providerUnavailable";
     throw Object.assign(new Error("模型调用未完成；没有自动重试。"), {

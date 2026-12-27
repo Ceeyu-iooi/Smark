@@ -17,7 +17,18 @@ export async function readCompletion(response, emit) {
     if (data === "[DONE]") { done = true; return; }
     const frame = parseStrictJson(data);
     requireValue(!frame.error && Array.isArray(frame.choices) && frame.choices.length <= 1, "invalidProviderResponse");
-    for (const key of ["id","model","usage"]) if (frame[key] != null) result[key] = frame[key];
+    for (const key of ["id","model"]) if (frame[key] != null) result[key] = frame[key];
+    // Some gateways split prompt details and completion totals over separate frames.
+    if (frame.usage) {
+      const usage = result.usage ??= {};
+      for (const [key,value] of Object.entries(frame.usage)) {
+        if (value == null || !/^(?:prompt_tokens|completion_tokens|input_tokens|output_tokens|total_tokens|cached_tokens|prompt_cache_hit_tokens|prompt_cache_miss_tokens|prompt_tokens_details|input_tokens_details)$/.test(key)) continue;
+        if(key.endsWith("_details")) {
+          const cached=value.cached_tokens;
+          if(Number.isSafeInteger(cached)&&cached>=0)usage[key]={cached_tokens:cached};
+        } else if(Number.isSafeInteger(value)&&value>=0)usage[key]=value;
+      }
+    }
     if (!frame.choices.length) return;
     const {delta = {}, finish_reason, index = 0} = frame.choices[0];
     requireValue(index === 0 && !choice.finish_reason && !delta?.refusal &&

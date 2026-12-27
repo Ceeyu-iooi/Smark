@@ -6,6 +6,11 @@ const inFlight=new Map();
 import {computed,ref,nextTick,onMounted,onBeforeUnmount,watch} from "vue";
 import {request,send,taskNames} from "../api.js";
 import {sessionUser} from "../session.js";
+import {localCommand} from "../../../agent/chatCommands.js";
+import AnswerTools from "./AnswerTools.vue";
+import ChatArtifact from "./ChatArtifact.vue";
+import {nextQuestions} from "../chatActions.js";
+import {toast} from "vue-sonner";
 import ChatModel from "./ChatModel.vue";
 import ChatMessage from "./ChatMessage.vue";
 import {sendChat,playback,reducedMotion} from "../chatStream.js";
@@ -60,15 +65,7 @@ function fingerprint(revision,version,layers){
     ? Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])) : value);
 }
 const signature=computed(()=>fingerprint(props.document.currentRevisionId,props.document.rowVersion,props.layers));
-const suggestions=computed(()=>{
-  const first=props.layers.ner?.[0]?.itemText;
-  const keyword=props.layers.keywords?.[0]?.itemText;
-  return [
-    keyword ? "用三句话概括「"+keyword.slice(0,16)+"」在文中的作用" : "用三句话概括这篇文本",
-    first ? "核对「"+first.slice(0,16)+"」的类别，修正误标" : "提取文中的命名实体",
-    props.layers.segmentation?.length ? "核对分词对应的词性并纠错" : "找出关键词并按重要性排序"
-  ];
-});
+const suggestions=computed(()=>nextQuestions(props.layers,chat.value));
 const lines=ref([]),active=ref("main"),drawer=ref(false),deleting=ref("");
 const live=ref(null),saved=ref(null),following=ref(true),drawerButton=ref(),newButton=ref();
 let player,clock,closing=false;
@@ -212,19 +209,39 @@ function enter(event){
   event.preventDefault();
   ask();
 }
-async function ask(){
-  if(!ready.value||props.saving||pending.value||!model.value||!input.value.trim())return;
-  const message=input.value.trim(),doc=props.document,target=model.value;
-  if(!target.hasApiKey){error.value="请先在模型设置中配置密钥。";return;}
-  const body={rowVersion:doc.rowVersion,revisionId:doc.currentRevisionId,provider:target.id,
-    model:target.model,baseUrl:target.baseUrl,remoteConsent:true,message,
+const interrupted=ref(null), stopping=ref(false);
+let requestId;
+function resetStop(){stopping.value=false;requestId=null;}
+async function stop(){
+  if(!requestId||stopping.value)return;
+  const id=requestId;
+  stopping.value=true;
+  try{
+    const response=await send(url+"/stop",{userId,requestId:id});
+    if(requestId===id&&!response.stopped){
+      stopping.value=false;
+      error.value="未确认停止，若仍在生成可再点一次。";
+    }
+  }catch{
+    if(requestId===id){stopping.value=false;error.value="停止请求失败，请重试。";}
+  }
+}
+async function ask(retry){
+  if(!ready.value||props.saving||pending.value||!(retry||input.value.trim()))return;
+  const message=retry||input.value.trim(),doc=props.document,target=model.value||{};
+  const localOnly=!!localCommand(message);
+  if(!localOnly&&!target.hasApiKey){error.value="请先在模型设置中配置密钥。";return;}
+  interrupted.value=null;
+  requestId=Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+  const body={requestId,rowVersion:doc.rowVersion,revisionId:doc.currentRevisionId,provider:target.id,
+    model:target.model,baseUrl:target.baseUrl,localOnly,remoteConsent:!localOnly,message,
     layers:JSON.parse(JSON.stringify(props.layers)),userId,thread:active.value,version:version.value,
     thinking:thinking.value&&["deepseek","aliyun"].includes(target.id)};
   pending.value=true;
   following.value=true;
   error.value="";
   sending.value=message;
-  input.value="";
+  if(!retry)input.value="";
   live.value={text:"",reasoning:"",elapsed:0,thinking:body.thinking};
   const start=performance.now();
   clock=setInterval(()=>{if(live.value)live.value.elapsed=performance.now()-start;},100);
@@ -237,6 +254,8 @@ async function ask(){
     const call=sendChat(url,body,player.receive);
     inFlight.set(thread,call);
     const result=await call;
+    resetStop();
+    error.value="";
     if(!field.value)return;
     await player.finish(result);
     if(!field.value)return;
@@ -247,8 +266,13 @@ async function ask(){
     if(result.task)answer.proposal={task:result.task,items:result.items,revisionId:body.revisionId,
       rowVersion:body.rowVersion,layers:body.layers};
     lines.value=[...lines.value.slice(-78),{role:"user",text:message,thread:body.thread,revision:body.revisionId,
-      endpoint:target.id+"|"+target.baseUrl},answer];
+      endpoint:localOnly?"local":target.id+"|"+target.baseUrl},answer];
   }catch(failure){
+    if(failure.code==="chatStopped"){
+      interrupted.value={thread:active.value,question:message,text:live.value?.text||""};
+      error.value="";
+      return;
+    }
     if(!input.value)input.value=message;
     else failures.value.set(active.value,message);
     error.value=failure.code?failure.message:"回复中断，请重新加载会话后核对。";
@@ -256,6 +280,7 @@ async function ask(){
   }finally{
     player.close();
     clearInterval(clock);
+    resetStop();
     inFlight.delete(thread);
     live.value=null;
     sending.value="";
@@ -273,7 +298,7 @@ function apply(){
   });
 }
 async function copy(text){
-  try{await navigator.clipboard.writeText(text);}
+  try{await navigator.clipboard.writeText(text);toast.success("回答已复制");}
   catch{error.value="复制失败，请手动选择文字。";}
 }
 </script>
@@ -290,7 +315,7 @@ async function copy(text){
     </header>
     <span v-if="!ready&&!error" role="status">正在加载会话…</span>
     <div ref="log" class="chat-log" role="log" :inert="drawer" @scroll="track">
-      <section v-if="!chat.length&&!sending&&ready" class="welcome">
+      <section v-if="!chat.length&&!sending&&ready&&interrupted?.thread!==active" class="welcome">
         <span class="assistant-orb"><OrbFace state="idle"/></span>
         <h2>今天想聊些什么？</h2>
         <button v-for="(question,i) in suggestions" :key="question" class="chat-choice" :style="{'--i':i}" @click="input=question;field.focus()">
@@ -301,11 +326,12 @@ async function copy(text){
         <p v-if="line.role==='user'" class="user"><small v-if="line.revision&&line.revision!==document.currentRevisionId">来自旧修订 · </small>{{line.text}}</p>
         <article v-else class="answer">
           <div class="byline">
-            <span class="assistant-orb"><OrbFace state="idle"/></span><strong>{{line.model}}</strong>
+            <span class="assistant-orb"><OrbFace state="idle"/></span><strong>{{line.local?"本地整理":line.model}}</strong>
             <small v-if="line.elapsedMs!=null">{{seconds(line.elapsedMs)}}</small>
           </div>
           <details v-if="line.reasoning"><summary>已思考 {{line.thinkingMs!=null?seconds(line.thinkingMs):''}}</summary><p>{{line.reasoning}}</p></details>
           <ChatMessage :line="line"/>
+          <ChatArtifact v-if="line.view" :view="line.view"/>
           <section v-if="line.proposal&&i===chat.length-1" class="proposal">
             <strong>{{taskNames[proposal.task]}} · {{changes.length}} 项变更</strong>
             <div class="edits">
@@ -325,16 +351,22 @@ async function copy(text){
             <p v-else-if="stale">标注版本已变化，请重新核对。</p>
             <template v-else-if="changes.length">
               <p v-if="proposal.task==='segmentation'&&layers.pos">更改分词后，需重新标注词性。</p>
-              <button class="apply" :disabled="pending||saving" @click="apply">{{saving?'保存中…':'应用并保存快照'}}</button>
+              <button class="apply" :disabled="pending||saving" @click="apply">{{saving?'保存中…':'保存修正结果'}}</button>
               <small>一并保存其他图层的当前改动</small>
             </template>
           </section>
-          <div class="answer-tools">
-            <button @click="copy(line.text)">复制</button>
-            <button v-if="i===chat.length-1" :disabled="pending" @click="input=chat[i-1].text;field.focus()">重新提问</button>
-          </div>
+          <AnswerTools :line="line" :chat="chat" :busy="pending||saving||!ready" @copy="copy(line.text)" @retry="ask(chat[i-1].text)"/>
         </article>
       </template>
+      <template v-if="interrupted?.thread===active">
+        <p class="user">{{interrupted.question}}</p>
+        <ChatMessage :line="interrupted"/>
+        <small>已停止生成 · 未写入会话</small>
+        <button class="text-action" @click="ask(interrupted.question)">重新生成</button>
+      </template>
+      <div v-if="chat.length&&!pending" class="follow-ups">
+        <button v-for="q in suggestions" :key="q" @click="input=q;field.focus()">{{q}} ↗</button>
+      </div>
       <template v-if="live">
         <p class="user">{{sending}}</p>
         <article class="answer live" aria-live="off">
@@ -353,17 +385,19 @@ async function copy(text){
       <span :title="failed">{{failed}}</span><button @click="recoverQuestion">{{input?'交换草稿':'恢复问题'}}</button>
       <button aria-label="丢弃未发出的问题" @click="failures.delete(active)"><AppIcon name="close" :size="14"/></button>
     </div>
-    <form @submit.prevent="ask" :inert="drawer">
+    <form @submit.prevent="ask()" :inert="drawer">
       <textarea ref="field" v-model="input" maxlength="4000" rows="2" aria-label="输入消息" placeholder="询问这篇文本，或聊点别的…" @keydown.enter="enter"/>
       <footer>
         <button v-if="!providers.length" type="button" @click="emit('reload')">重新加载模型</button>
         <ChatModel v-else v-model="selected" :providers="providers" @configure="emit('configure')"/>
         <button v-if="['deepseek','aliyun'].includes(selected)" type="button" class="think" :aria-pressed="thinking" @click="thinking=!thinking">
           <AppIcon name="spark" :size="15"/>深度思考</button>
-        <button class="send" aria-label="发送" :disabled="!ready||saving||pending||!model||!input.trim()"><AppIcon name="arrow"/></button>
+        <button v-if="live&&requestId" type="button" class="send stop" aria-label="停止生成" :disabled="stopping" @click="stop"><span/></button>
+        <button v-else class="send" aria-label="发送" :disabled="!ready||saving||pending||(!model&&!localCommand(input))||!input.trim()"><AppIcon name="arrow"/></button>
       </footer>
     </form>
-    <small class="disclosure" :title="model?.baseUrl">发送将附上原文、标注和相关对话，使用{{model?.name||'模型'}}额度</small>
+    <small class="disclosure" v-if="localCommand(input||sending)">使用当前标注在本地整理</small>
+    <small v-else class="disclosure" :title="model?.baseUrl">发送将附上原文、标注和相关对话，使用{{model?.name||'模型'}}额度</small>
     <Transition name="drawer">
       <div v-if="drawer" class="drawer-backdrop" @click.self="toggleDrawer">
         <nav aria-label="本篇会话">
@@ -390,18 +424,18 @@ async function copy(text){
   color:var(--text);border:1px solid var(--ring);border-radius:26px;box-shadow:0 20px 68px #10245026,0 3px 12px #12254d10;
   font-size:14px;line-height:1.7;overflow-wrap:anywhere;
 }
-header,footer,.chat-grip,.answer-tools,.byline,.delta>div,.drawer-title,.start,.think,.confirm{display:flex;align-items:center;gap:7px}
+header,footer,.chat-grip,.byline,.delta>div,.drawer-title,.start,.think,.confirm{display:flex;align-items:center;gap:7px}
 header,footer{flex-wrap:nowrap}
 button{color:inherit;background:transparent;border:0}
 button:disabled{opacity:.48;cursor:default}
 button:enabled:hover,summary:hover{color:var(--accent)}
 .tool-button{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;flex:none;padding:0}
-.tool-button:hover,.answer-tools button:hover{background:var(--bg-hover)}
+.tool-button:hover{background:var(--bg-hover)}
 .chat-grip{flex:1;cursor:grab;min-width:0;user-select:none;touch-action:none;padding:7px 10px;
   background:var(--raised);border:1px solid var(--line);border-radius:12px;font-size:13px}
 .chat-grip:active{cursor:grabbing}
 .chat-grip strong,.byline strong,.topic{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chat-grip span,small,.answer-tools,summary,.drawer-backdrop p{font-size:12px;color:var(--text-2)}
+.chat-grip span,small,summary,.drawer-backdrop p{font-size:12px;color:var(--text-2)}
 .chat-grip span,.byline small,.delta small:first-of-type{margin-left:auto;white-space:nowrap}
 .chat-grip svg,.chat-choice svg{color:var(--accent);flex:none}
 .chat-log{min-height:0;flex:1;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;padding:6px 4px;overflow-anchor:none}
@@ -412,12 +446,11 @@ button:enabled:hover,summary:hover{color:var(--accent)}
   background:var(--raised);border-radius:15px;padding:11px 14px;border:1px solid var(--line);box-shadow:0 3px 9px #132a5009}
 .chat-choice span{flex:1}
 .user{width:fit-content;max-width:86%;margin:0 0 14px auto;white-space:pre-wrap;background:var(--accent-soft);border-radius:19px 19px 5px;padding:9px 15px}
-.answer{border:1px solid var(--line);border-radius:21px;padding:12px 15px 10px;margin:0 0 24px;box-shadow:0 4px 14px #283f7610;background:var(--raised)}
+.answer{padding:4px 6px 0;margin:0 0 18px}
 .byline{font-size:12px;margin-bottom:10px;min-height:29px}
 .byline .assistant-orb{transform:scale(.56);margin:-12px -6px -12px -13px;flex:none}
 .live .byline strong{color:var(--accent)}
-.answer-tools{justify-content:end}
-.answer-tools button{padding:3px 7px;border-radius:7px}
+
 details p{font-size:13px;color:var(--text-2);border-left:2px solid var(--ring);padding-left:10px;white-space:pre-wrap;margin:6px 0 14px}
 summary{margin-bottom:8px;cursor:pointer}
 .annotation-chat :deep(.chat-tag){display:inline-block;background:var(--wash,var(--accent-soft));color:var(--tag,var(--accent));font-size:12px;border-radius:7px;padding:1px 6px;margin-inline:2px;font-weight:550}
@@ -440,6 +473,11 @@ form:focus-within{border-color:var(--ring);box-shadow:0 4px 22px #2166f113,0 0 0
 .send{width:36px;height:36px;display:grid;place-items:center;padding:0;flex:none}
 .send svg{rotate:-90deg}
 .apply,.start{width:100%;font-size:13px}
+.proposal button.apply,.proposal button.apply:enabled:hover,.send.stop{background:#151724;color:#fff}
+.stop span{height:13px;width:13px;background:currentColor;border-radius:3px}
+.follow-ups{display:flex;align-items:start;flex-direction:column;gap:7px;margin:8px 5px}
+.follow-ups button{padding:7px 13px;border-radius:16px;background:var(--bg-muted);font-size:13px;text-align:left;line-height:1.55}
+.follow-ups button:hover{background:var(--accent-soft)}
 .disclosure{text-align:center;font-size:11px}
 .recovery{display:flex;align-items:center;gap:5px;font-size:12px}
 .recovery span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

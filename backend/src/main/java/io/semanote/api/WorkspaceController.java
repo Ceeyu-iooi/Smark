@@ -146,6 +146,11 @@ public class WorkspaceController {
         collaboration.requireRead(id);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(jobs.conversation(id,userId));
     }
+    @PostMapping("/documents/{id}/assistant/stop")
+    public Object stopChat(@PathVariable String id, @RequestBody JsonNode body) {
+        collaboration.requireWrite(id);
+        return Map.of("stopped",jobs.stopChat(id,body));
+    }
     @PostMapping("/documents/{id}/assistant/clear")
     public Object clearConversation(@PathVariable String id, @RequestBody JsonNode body) {
         collaboration.requireWrite(id);

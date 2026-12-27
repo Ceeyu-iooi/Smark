@@ -16,14 +16,28 @@ import { enrichSpelling } from "./localSpelling.js";
 try {
   const buffers = [];
   let bytes = 0;
-  for await (const chunk of process.stdin) {
+  const chat = process.argv[2] === "chat";
+  const stop = new AbortController();
+  // Chat envelopes are a single JSON line. EOF on the open pipe is a stop request.
+  const input = process.stdin.iterator({destroyOnReturn:false});
+  for await (let chunk of input) {
+    const cut = chat ? chunk.indexOf(10) : -1;
+    if (cut >= 0) chunk = chunk.subarray(0, cut);
     bytes += chunk.length;
     requireValue(bytes <= 8 * 1024 * 1024, "inputTooLarge");
     buffers.push(chunk);
+    if (cut >= 0) break;
   }
   const envelope = parseStrictJson(
     new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(buffers)),
   );
+  if (chat) {
+    requireValue(envelope.action === "assist");
+    process.stdin.once("end", () => stop.abort());
+    if (process.stdin.readableEnded) stop.abort();
+    process.stdin.resume();
+    envelope.signal = stop.signal;
+  }
   let result;
   if (envelope.action === "assist") result = await assist(envelope, undefined, (kind, text) => {
     process.stdout.write(JSON.stringify({event:"progress",kind,text})+"\n");
@@ -106,4 +120,4 @@ try {
     }) + "\n",
   );
   process.exitCode = 2;
-}
+} finally { if (process.argv[2] === "chat") process.stdin.destroy(); }

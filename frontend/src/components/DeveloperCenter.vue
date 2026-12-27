@@ -94,6 +94,7 @@ const current = computed(
 function choose(id) {
   if (!entries.some((entry) => entry.id === id)) return;
   selected.value = id;
+  window.scrollTo({top:0,behavior:"instant"});
   history.replaceState(null, "", `/developer?view=${id}`);
 }
 </script>

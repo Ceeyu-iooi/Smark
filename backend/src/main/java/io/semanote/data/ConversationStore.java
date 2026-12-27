@@ -28,6 +28,7 @@ public class ConversationStore {
             for (int i = 0; i < lines.size(); i+=2) {
                 var question = lines.get(i);
                 if (!thread.equals(question.path("thread").asText("main"))) continue;
+                if ("local".equals(question.path("endpoint").asText())) continue;
                 if (!endpoint.equals(question.path("endpoint").asText()) ||
                     !revision.equals(question.path("revision").asText())) {
                     result.removeAll();
@@ -64,7 +65,7 @@ public class ConversationStore {
             .put("thread",body.path("thread").asText("main")).put("revision",body.path("revisionId").asText()).put("endpoint",endpoint);
         var line=lines.addObject().put("role","assistant").put("text",answer.path("reply").asText())
             .put("model",body.path("model").asText());
-        for (String key : java.util.List.of("reasoning","elapsedMs","thinkingMs","evidence","findings","invalidReview","unchanged"))
+        for (String key : java.util.List.of("reasoning","elapsedMs","thinkingMs","usage","local","view","evidence","findings","invalidReview","unchanged"))
             if (answer.hasNonNull(key)) line.set(key,answer.get(key));
         if (answer.has("task")) {
             var proposal=line.putObject("proposal");
