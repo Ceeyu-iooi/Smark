@@ -5,7 +5,7 @@ import {taskNames} from "../api.js";
 const props=defineProps({line:Object});
 // The validated diff carries the same comparison without duplicate provider tables.
 const content=computed(()=>blocks(props.line.text).filter(block=>{
-  if(!props.line.proposal||!block.table)return true;
+  if(!(props.line.proposal||props.line.diff)||!block.table)return true;
   const headings=block.table[0].join(" ");
   return !(/原标签|原标注|原词性|修改前/.test(headings)&&/新标签|新标注|新词性|修改后|建议/.test(headings));
 }));
@@ -36,16 +36,19 @@ const Inline=({text})=>inlineParts(text).map(({tag,content,bold,code})=>tag
           class="chat-tag" :class="'tag-'+(tagCode(key)||'other')">{{tagText(key)}} · {{count}}</span></p>
       </div>
     </section>
-    <section v-if="line.findings?.length&&!line.proposal" class="findings">
+    <section v-if="line.findings?.length&&!line.proposal&&!line.diff" class="findings">
       <strong>{{taskNames[line.findings[0].task]}}核查 · {{line.findings.length}} 项</strong>
       <div v-for="(row,i) in line.findings" :key="i">
         <b>{{row.word}}</b>
         <span v-if="row.label" class="chat-tag" :class="'tag-'+(tagCode(row.label)||'other')">{{tagText(row.label)}}</span>
         <small>第 {{row.index+1}} {{row.task==='pos'?'词':'项'}}</small>
-        <p>{{row.note}}</p>
+        <p v-if="row.note">{{row.note}}</p>
       </div>
     </section>
-    <p v-if="line.invalidReview" class="warning">建议与标注未能对应，未生成可保存的修改。</p>
+    <p v-if="line.invalidReview || line.rejected?.length" class="warning" role="status">
+      {{line.rejected?.map(task=>taskNames[task]).join("、") || "本次建议"}}未能逐项对应原文，已排除。可选择下方单层核查。
+    </p>
+    <p v-if="line.checked?.length" class="consistent">{{line.checked.map(task=>taskNames[task]).join("、")}}没有返回变更</p>
     <p v-if="line.unchanged" class="consistent">{{taskNames[line.unchanged]}}与提问时的标注一致</p>
   </div>
 </template>
@@ -64,6 +67,6 @@ tr+tr,.findings>div{border-top:1px solid var(--line)}
 .findings>*{padding:8px 10px;font-size:13px;display:block}
 .findings small{float:right;color:var(--text-2)}
 .findings p{margin:4px 0 0;color:var(--text-2)}
-.warning{color:var(--danger,#bc2945)}
+.warning{color:var(--text-2);padding-left:10px;border-left:2px solid var(--annotation-time);font-size:13px}
 .consistent{color:var(--annotation-person)}
 </style>

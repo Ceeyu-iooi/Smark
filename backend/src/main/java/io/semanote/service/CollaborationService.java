@@ -65,7 +65,7 @@ public class CollaborationService {
     public void acknowledgeNotice(String edition, String expectedUserId) {
         String id=checkAccount(expectedUserId);
         // Only published bulletin identifiers can be recorded, never arbitrary browser input.
-        if (!"0.1.3.1-8".equals(edition) && !"0.1.3.1-7".equals(edition) && !"0.1.3.1-6".equals(edition) && !"0.1.3.1-5".equals(edition) && !"0.1.3.1-4".equals(edition) && !"0.1.3.1-3".equals(edition) && !"0.1.3.1-2".equals(edition) && !"workspace-01".equals(edition) && !"workspace-02".equals(edition)) throw new ApiFailure(400,"invalidEdition","请刷新后查看更新日志。");
+        if (!"0.1.3.1-9".equals(edition) && !"0.1.3.1-8".equals(edition) && !"0.1.3.1-7".equals(edition) && !"0.1.3.1-6".equals(edition) && !"0.1.3.1-5".equals(edition) && !"0.1.3.1-4".equals(edition) && !"0.1.3.1-3".equals(edition) && !"0.1.3.1-2".equals(edition) && !"workspace-01".equals(edition) && !"workspace-02".equals(edition)) throw new ApiFailure(400,"invalidEdition","请刷新后查看更新日志。");
         repository.jdbc().update("INSERT IGNORE INTO workspaceNotice(userId,edition) VALUES (?,?)",
                 id, edition);
     }
@@ -134,9 +134,9 @@ public class CollaborationService {
     }
     public Object assignments() {
         var actor = current();
-        var rows = repository.jdbc().queryForList("SELECT a.*,d.title,d.archived,d.currentSnapshotId,u.username AS assigneeName,r.username AS reviewerName FROM annotationAssignment a JOIN textDocument d ON d.id=a.documentId JOIN workspaceUser u ON u.id=a.assigneeId JOIN workspaceUser r ON r.id=a.reviewerId WHERE "+scope("d")+" ORDER BY a.updatedAt DESC");
+        var rows = repository.jdbc().queryForList("SELECT a.*,d.title,d.archived,d.currentSnapshotId,u.username AS assigneeName,r.username AS reviewerName FROM annotationAssignment a JOIN textDocument d ON d.id=a.documentId JOIN workspaceUser u ON u.id=a.assigneeId JOIN workspaceUser r ON r.id=a.reviewerId WHERE "+scope("d")+" ORDER BY a.updatedAt DESC,a.id");
         String user = actor == null ? "" : actor.get("id").toString();
-        for (var row : rows) row.put("nextAction",AssignmentFlow.nextAction(row,user));
+        for (var row : rows) AssignmentFlow.describe(row,user);
         return rows;
     }
     /** Show actual actors only. Legacy assignments with no event have no known dispatcher. */
@@ -230,6 +230,7 @@ public class CollaborationService {
                 var document=repository.one("SELECT * FROM textDocument WHERE id=? FOR UPDATE",assignment.get("documentId"));
                 if(Boolean.TRUE.equals(document.get("archived")) || Integer.valueOf(1).equals(document.get("archived"))) throw new ApiFailure(409,"archived","请先恢复已归档文本。");
                 snapshotId=Objects.toString(document.get("currentSnapshotId"),"");
+                if (snapshotId.isEmpty()) throw new ApiFailure(409,"snapshotRequired","当前修订还没有快照，请先保存标注。");
                 if ("returned".equals(state) && snapshotId.equals(assignment.get("snapshotId")))
                     throw new ApiFailure(409,"revisionRequired","请先按退回意见修改并保存新快照。");
                 if(body.has("expectedSnapshotId") && !snapshotId.equals(body.path("expectedSnapshotId").asText("")))

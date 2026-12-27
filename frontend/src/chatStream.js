@@ -29,7 +29,7 @@ export async function sendChat(path, body, receive) {
 
 // Do not flash partial fenced commands or raw JSON, even if a delimiter spans packets.
 export function visibleReply(text) {
-  return text.split(/\x60{3}smark\b/i,1)[0].replace(/\x60{1,3}(?:s(?:m(?:a(?:r(?:k)?)?)?)?)?$/i,"");
+  return text.split(/\x60{3}[ \t]*smark\b/i,1)[0].replace(/\x60{1,3}[ \t]*(?:s(?:m(?:a(?:r(?:k)?)?)?)?)?$/i,"");
 }
 
 export const reducedMotion=()=>document.documentElement.dataset.motion==="reduced" ||
@@ -51,7 +51,7 @@ export function playback(render) {
       pending[key]=chars.slice(size).join("");
       if(pending[key])break;
     }
-    render(shown.reasoning,visibleReply(shown.reply),/\x60{3}smark\b/i.test(shown.reply));
+    render(shown.reasoning,visibleReply(shown.reply),/\x60{3}[ \t]*smark\b/i.test(shown.reply));
     if(pending.reasoning||pending.reply)timer=setTimeout(tick,32);
   }
   return {

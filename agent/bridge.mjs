@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { proposalDiff } from "./chatDiff.js";
 import { assist } from "./assistant.js";
 import { annotate, manual } from "./agent.js";
 import { validateResponse, requireValue } from "./contract.js";
@@ -108,13 +109,33 @@ try {
       }catch{/* review is optional; existing results stay untouched */}
     }
   }
+  if (envelope.action==="assist" && result.task) {
+    const diff=proposalDiff(result,envelope.layers);
+    if (diff.length<=100 && Buffer.byteLength(JSON.stringify(diff))<=16384) result.diff=diff;
+  }
   process.stdout.write(JSON.stringify(result) + "\n");
 } catch (error) {
+  const explanations = {
+    chatTokenLimit:"模型已用完本次输出额度。请缩小核查范围或关闭深度思考后重试。",
+    responseTooLarge:"回答过长，请一次核查一个图层。",
+    providerUnavailable:"连接模型服务失败，未自动重发。请检查网络后再发送。",
+    invalidEndpoint:"模型地址不可用，请核对供应商配置。",
+    missingApiKey:"请先在模型设置中配置密钥。",
+    providerRefusal:"模型未能回答这个问题，请调整核查范围。",
+    providerTimeout:"模型响应超时，请缩小核查范围或关闭深度思考后重试。",
+    incompleteCompletion:"模型未返回完整结果，请重新生成。",
+    providerRateLimited:"模型服务正在限流，请稍后重试。",
+    providerAuthentication:"模型密钥未通过验证，请核对模型设置。",
+    providerHttpError:"模型未接受本次请求，请核对模型名称和思考模式。",
+    invalidProviderResponse:"模型响应格式不完整，请重新生成。",
+    emptyCompletion:"模型未给出正文，请关闭深度思考或缩小范围后重试。"
+  };
+  const known=Object.hasOwn(explanations,error.code);
   process.stdout.write(
     JSON.stringify({
       error: {
         code: typeof error.code === "string" ? error.code : "invalidAnnotation",
-        message: "智能体未完成，请检查输入、标注依赖或供应商配置。",
+        message: known ? explanations[error.code] : "智能体未完成，请检查输入、标注依赖或供应商配置。",
         retryable: false,
       },
     }) + "\n",

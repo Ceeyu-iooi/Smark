@@ -543,6 +543,14 @@
   },
   "components": [
     {
+      "name": "Annotation comparison",
+      "kind": "card",
+      "refersTo": "annotation-chat",
+      "description": "同一词的标签变化",
+      "html": "<div class=\"ds-diff\"><strong>词性 · 翻阅</strong><small>第 3 词</small><div><span>名词</span> → <span>动词</span></div></div>",
+      "css": ".ds-diff{color:var(--text);padding:12px;border-block:1px solid var(--line)}.ds-diff small{margin-left:16px;color:var(--text-2)}.ds-diff div{margin-top:8px}.ds-diff span{background:var(--annotation-location-bg);color:var(--annotation-location);padding:3px 7px;border-radius:7px}.ds-diff span+span{background:var(--annotation-person-bg);color:var(--annotation-person)}"
+    },
+    {
       "name": "Papilot Primary Button",
       "kind": "button",
       "refersTo": "button-primary",

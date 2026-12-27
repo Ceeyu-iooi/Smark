@@ -48,6 +48,10 @@ public class SchemaIndexes {
      * See docs/decisions.md 2026-12-10.
      */
     public static final List<IndexSpec> REQUIRED = List.of(
+            new IndexSpec("recentActivity", "assignmentEvent",
+                    "CREATE INDEX recentActivity ON assignmentEvent (createdAt DESC, id DESC)"),
+            new IndexSpec("recentAssignments", "annotationAssignment",
+                    "CREATE INDEX recentAssignments ON annotationAssignment (updatedAt DESC, id)"),
             new IndexSpec("documentsByArchiveUpdated", "textDocument",
                     "CREATE INDEX documentsByArchiveUpdated ON textDocument (archived, updatedAt DESC, id)"),
             new IndexSpec("snapshotsByDocument", "annotationSnapshot",

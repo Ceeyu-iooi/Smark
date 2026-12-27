@@ -4,10 +4,12 @@ import {taskNames} from "../api.js";
 import {tagText,tagCode} from "../chatPresentation.js";
 import AppIcon from "./AppIcon.vue";
 const props=defineProps({view:Object});
-const limit=ref(6);
+const limit=ref(6),kind=ref("all");
+function choose(value){kind.value=value;limit.value=6;}
 const roles={subject:"参与者",object:"对象",time:"时间",location:"地点",cause:"起因",result:"结果"};
 const phrase=entries=>entries?.map(entry=>entry.itemText).join("、");
-const graph=computed(()=>[...props.view.events||[],...props.view.relations||[]]);
+const graph=computed(()=>kind.value==="all"?
+  [...props.view.events,...props.view.relations]:props.view[kind.value]);
 const json=computed(()=>JSON.stringify({revisionId:props.view.revisionId,layers:props.view.layers},null,2));
 const size=computed(()=>new Blob([json.value]).size);
 function download(){
@@ -27,8 +29,12 @@ function download(){
   </section>
   <section v-if="view.kind==='graph'&&graph.length" class="artifact">
     <header>事件与关系 <small>{{view.events.length}} 个事件 · {{view.relations.length}} 条关系</small></header>
-    <template v-for="(row,i) in graph.slice(0,limit)" :key="i">
-      <div class="edge" v-if="row.subject && row.object">
+    <div class="graph-tabs" role="group" aria-label="显示内容" v-if="view.events.length&&view.relations.length">
+      <button v-for="(name,key) in {all:'全部',events:'事件',relations:'关系'}" :key="key"
+        :aria-pressed="kind===key" @click="choose(key)">{{name}}</button>
+    </div>
+    <template v-for="(row,i) in graph.slice(0,limit)" :key="kind+i">
+      <div class="edge" v-if="row.subject && row.object" :title="row.itemText">
         <span>{{row.subject.itemText}}</span><small>{{tagText(row.label)}} <AppIcon name="arrow" :size="14"/></small><span>{{row.object.itemText}}</span>
       </div>
       <details v-else :open="i===0">
@@ -51,10 +57,11 @@ function download(){
     </template>
     <button v-if="graph.length>limit" @click="limit+=10">展开更多</button>
   </section>
-  <section v-if="view.kind==='meaning'" class="artifact">
+  <section v-if="view.kind==='meaning'&&view.groups.length" class="artifact">
     <details v-for="(group,i) in view.groups" :key="group.key" :open="i===0">
       <summary>{{taskNames[group.key]}} · {{group.total}} 项</summary>
       <div class="excerpt" v-for="(row,k) in group.rows" :key="k">
+        <small>片段 {{k+1}}</small>
         <span v-if="row.label" class="chat-tag" :class="'tag-'+(tagCode(row.label)||'other')">{{tagText(row.label)}}</span> {{row.itemText}}
       </div>
       <small v-if="group.total>group.rows.length">已显示前 {{group.rows.length}} 项</small>
@@ -62,7 +69,12 @@ function download(){
   </section>
 </template>
 <style scoped>
-.artifact{border:1px solid var(--line);border-radius:17px;overflow:auto;max-height:320px;padding:12px 14px;margin-block:10px;background:var(--raised);font-size:13px}
+.graph-tabs{display:flex;gap:4px;margin-top:8px}
+.graph-tabs button{border-radius:16px;padding:5px 12px;font-size:12px;color:var(--text-2)}
+.graph-tabs button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
+.excerpt small{margin-bottom:5px}
+.artifact:has(.file-row){border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.artifact{overflow:auto;max-height:320px;padding:6px 0;margin-block:10px;background:var(--raised);font-size:13px}
 header,.file-row,.edge,.branch{display:flex;align-items:center;gap:10px}
 header,.file-row{justify-content:space-between;font-weight:600}
 button{border:0;background:none;color:var(--accent)}

@@ -65,12 +65,13 @@ public class ConversationStore {
             .put("thread",body.path("thread").asText("main")).put("revision",body.path("revisionId").asText()).put("endpoint",endpoint);
         var line=lines.addObject().put("role","assistant").put("text",answer.path("reply").asText())
             .put("model",body.path("model").asText());
-        for (String key : java.util.List.of("reasoning","elapsedMs","thinkingMs","usage","local","view","evidence","findings","invalidReview","unchanged"))
+        for (String key : java.util.List.of("reasoning","elapsedMs","thinkingMs","usage","local","view","evidence","findings","invalidReview","unchanged","rejected","checked","diff"))
             if (answer.hasNonNull(key)) line.set(key,answer.get(key));
         if (answer.has("task")) {
             var proposal=line.putObject("proposal");
             proposal.set("task",answer.get("task"));
             proposal.set("items",answer.get("items"));
+            if (answer.has("additional")) proposal.set("additional",answer.get("additional"));
             proposal.set("rowVersion",body.get("rowVersion"));
             proposal.set("revisionId",body.get("revisionId"));
             proposal.set("layers",body.get("layers"));

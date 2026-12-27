@@ -26,9 +26,10 @@ export function chatView(message,layers,revisionId) {
       relations:names.includes("relations")?layers.relations:[]};
   }
   if(/主旨|语义|主题|情感|意图|概括|大意/.test(message)){
-    const groups=["semantic","intent","sentiment"].filter(key=>names.includes(key)&&layers[key].length)
+    const direct=localCommand(message)==="meaning";
+    const groups=["semantic","intent","sentiment"].filter(key=>(!direct||fields[key].test(message))&&names.includes(key)&&layers[key].length)
       .map(key=>({key,total:layers[key].length,rows:layers[key].slice(0,12).map(({itemText,label})=>({itemText:shortText(itemText),label}))}));
-    if(groups.length)return {kind:"meaning",groups};
+    if(groups.length||direct)return {kind:"meaning",groups};
   }
 }
 
@@ -37,6 +38,8 @@ export function localViewAnswer(message,view){
   const command=localCommand(message);
   if(view?.kind==="file"&&command==="file")
     return {local:true,view,reply:Object.keys(view.layers).length?"已整理提问时的标注。":"当前没有可导出的标注。"};
+  if(view?.kind==="meaning"&&command==="meaning")
+    return {local:true,view,reply:view.groups.length?"以下片段来自提问时的标注。":"当前没有对应的标注。"};
   if(view?.kind==="graph"&&command==="graph")
     return {local:true,view,reply:view.events.length||view.relations.length?"按提问时的标注绘制。":"还没有事件或关系标注。"};
 }

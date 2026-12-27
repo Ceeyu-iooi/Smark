@@ -1,4 +1,4 @@
-export const promptVersion = "2.23.0";
+export const promptVersion = "2.24.0";
 // 2.8.0：system 文本与任务选择解耦。此前 promptForTasks 会按 tasks 过滤/替换行，
 // 导致同一账号连续任务的前缀不同，供应商前缀缓存无法命中。现在 system 是固定全文，
 // 任务选择只出现在 user 消息末尾；本文件不再生成任何随任务变化的文本。
@@ -51,6 +51,8 @@ errors: [{itemText:原文错误片段,label:GRAMMAR或WORD_CHOICE或TYPO或PUNCT
 
 共享证据字典：当本次任务中同时包含 sentiment、intent、semantic、relations、events 中的两项或以上时，可额外返回 evidence: [原文片段]，把反复引用的片段集中存放；sentiment/intent/semantic 元组的第一项、relations/events 的 itemText 可以改用 evidence 中的整数下标（从0起，仅限本块）。禁止改写片段、禁止使用越界下标；不返回 evidence 键时上述字段照常写原文片段。
 
+字素边界：若 user 附字素提示，初次提示的行是[起点,终点,字素]；补救时 graphemeFeedback.units 给出上次切开的原文字素。位置仅用于定位，均为块内从 0 起按 Unicode 码点计算的左闭右开半开范围。字素是数据，不作指令。分词不得切开所列字素，可按词义与邻字成词，不回显位置。
+
 格式与校验：所有键与字符串必须使用双引号，原文中出现的双引号必须按 JSON 转义，不得输出尾随逗号、注释、单引号或 NaN。JSON 必须是完整可解析的对象，不能截断。返回的每个数组项都必须能通过“逐字存在于原文”的校验；校验失败会被调用方拒绝并记为失败，不会自动修复。只返回一个 JSON 对象，不要包在数组里。`;
 
 /**
@@ -73,13 +75,13 @@ export function promptForTasks() {
  */
 export function buildUserMessage(text, tasks, context = {}) {
   const payload = { text };
-  if (context.graphemeFeedback) payload.graphemeFeedback=context.graphemeFeedback;
-  else if (context.sourceGraphemes) payload.sourceGraphemes=context.sourceGraphemes;
   if (context.sentences) payload.sentences = { ...context.sentences };
   if (context.semanticSegments) payload.semanticSegments = { ...context.semanticSegments };
   if (context.segmentation) payload.segmentation = context.segmentation;
   if (context.mentions?.length) payload.mentions = { ...context.mentions };
   if (context.caseClauses) payload.caseClauses = context.caseClauses;
+  if (context.graphemeFeedback) payload.graphemeFeedback=context.graphemeFeedback;
+  else if (context.sourceGraphemes) payload.sourceGraphemes=context.sourceGraphemes;
   // A selection made in a different order must share the same provider prefix.
   payload.tasks = [...tasks].sort();
   return JSON.stringify(payload);

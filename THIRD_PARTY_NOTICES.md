@@ -20,6 +20,10 @@ Semanote 的原创代码采用根目录 MIT 许可。下列移植部分保留各
 - 上游 `static/vendor/token-monitor/activity-skyline3d.js` 原样保留。其 MIT 许可和 Copyright (c) 2026 Javis 见 [token-monitor-LICENSE](docs/licenses/lingxi/token-monitor-LICENSE)。
 - 以前的 Vue SVG 图表是独立实现；本轮主统计、总览和模型用量改为直接使用上游控制器，未使用的旧图表组件与辅助实现已移除。标注关系/事件图仍保留原业务组件。
 
+## 工作台交互组件
+
+表格使用 TanStack Table 的 Vue 适配器，日期选择器在 Vue 中复用 React Day Picker 的日期区间工具。示例轮播、统计数字和浮层分别使用 Embla Carousel Vue、Number Flow Vue 和 Floating UI DOM。消息通知使用 Sonner 的 Vue 移植版 vue-sonner。版本、作者及许可见[工作台依赖清单](docs/licenses/workbench.txt)。
+
 ## 其他运行依赖与素材
 
 Vue 3、Bootstrap 5 沿用其 MIT 许可，许可位于依赖目录并随构建同步到 `frontend/dist/licenses/`。项目图标沿用既有 SVG 图标组件；没有引入字体文件。原项目 Logo 保留原来源，不生成替代标识。

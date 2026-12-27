@@ -1102,8 +1102,8 @@ function resetHistory() {
   past.value = [];
   future.value = [];
 }
-function remember(task) {
-  past.value.push(captureEdit(draftLayers.value, task));
+function remember(task,group) {
+  past.value.push(captureEdit(draftLayers.value, task,group));
   if (past.value.length > 30) past.value.shift();
   future.value = [];
   actionError.value = "";
@@ -1866,13 +1866,16 @@ watch([()=>current.value?.id,()=>current.value?.currentRevisionId,()=>page.value
   chatLoaded.value=false;
   overText.value=false;
 });
-async function applySuggestion({task,items},done){
+async function applySuggestion({task,items,additional=[]},done){
   if(!canAssist.value)return;
   if(!editing.value)beginEditing(task);
   if(!editing.value)return;
-  remember(task);
-  draftLayers.value[task]=items;
-  if(task==="segmentation")delete draftLayers.value.pos;
+  const edits=[{task,items},...additional];
+  remember(task,edits.map(edit=>edit.task));
+  for (const edit of edits) {
+    draftLayers.value[edit.task]=JSON.parse(JSON.stringify(edit.items));
+    if(edit.task==="segmentation")delete draftLayers.value.pos;
+  }
   activeLayer.value=task;
   hiddenTags.value=[];
   // The chat action explicitly saves the entire current layer set as a snapshot.

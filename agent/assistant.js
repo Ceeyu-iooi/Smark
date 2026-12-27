@@ -1,7 +1,7 @@
 import {chatView,localViewAnswer} from "./chatViews.js";
 import { parseStrictJson } from "./json.js";
 import { generate } from "./provider.js";
-import { attachmentFor, reviewInstruction, review, evidenceFor } from "./chatReview.js";
+import { attachmentFor, reviewInstruction, reviewBundle, evidenceFor } from "./chatReview.js";
 import { requireValue, taskTypes } from "./contract.js";
 
 // Keep invariant instructions first, followed by a canonical document prefix.
@@ -42,15 +42,16 @@ export async function assist(envelope, complete = generate, onDelta) {
   turns[0].content=prefix+turns[0].content;
   const start=performance.now();
   let thinkingEnd;
-  const assistant={version:"assistant-5",signal:envelope.signal,onDelta:onDelta && ((kind,delta)=>{
+  const assistant={version:"assistant-6",signal:envelope.signal,onDelta:onDelta && ((kind,delta)=>{
     if(kind==="reply")thinkingEnd??=performance.now();
     onDelta(kind,delta);
   }),prefix:instruction+prefix,thinking:envelope.thinking===true,
     messages:[{role:"system",content:instruction},...turns]};
   const {payload, log}=await complete(providerConfig,text,["assistant"],{assistant});
-  requireValue(typeof payload.reply==="string" && payload.reply.trim() && payload.reply.length<=16000);
-  const block=/\x60{3}smark\b/i.exec(payload.reply);
+  requireValue(typeof payload.reply==="string" && payload.reply.trim() && payload.reply.length<=65536);
+  const block=/\x60{3}[ \t]*smark\b/i.exec(payload.reply);
   const reply=block ? payload.reply.slice(0,block.index).trim() || "请核对标注变更。" : payload.reply;
+  requireValue(reply.length<=16000,"responseTooLarge");
   const answer={reply};
   if(view)answer.view=view;
   if(log) {
@@ -59,21 +60,25 @@ export async function assist(envelope, complete = generate, onDelta) {
     answer.usage={input:counter(log.promptTokens),output:counter(log.completionTokens),
       cached:counter(log.cachedTokens)};
   }
-  if(typeof payload.reasoning==="string" && payload.reasoning)answer.reasoning=payload.reasoning.slice(0,16000);
+  if(typeof payload.reasoning==="string" && payload.reasoning)answer.reasoning=payload.reasoning.slice(0,16000).replace(/[\uD800-\uDBFF]$/,"");
   if(onDelta) {
     answer.elapsedMs=Math.round(performance.now()-start);
     if(answer.reasoning && thinkingEnd)answer.thinkingMs=Math.round(thinkingEnd-start);
   }
   if(!block) {
-    if(payload.task!=null)return {...answer,...review(envelope,payload)};
+    if(payload.task!=null || payload.reviews)return {...answer,...reviewBundle(envelope,payload)};
     const evidence=evidenceFor(message,layers);
     if(evidence.length&&!view)answer.evidence=evidence;
     return answer;
   }
   try {
     const json = payload.reply.slice(block.index+block[0].length).trim();
-    requireValue(json.endsWith("\x60\x60\x60"));
-    return {...answer,...review(envelope,parseStrictJson(json.slice(0,-3)))};
+    const end=json.indexOf("\x60\x60\x60");
+    requireValue(end>=0 && !json.slice(end+3).includes("\x60\x60\x60"));
+    const result=reviewBundle(envelope,parseStrictJson(json.slice(0,end)));
+    const tail=json.slice(end+3).trim();
+    if(tail && (reply.length+tail.length+2)<=16000) answer.reply+="\n\n"+tail;
+    return {...answer,...result};
   } catch {
     // Keep the readable answer. Never expose an unvalidated command as an edit.
     return {...answer,invalidReview:true};

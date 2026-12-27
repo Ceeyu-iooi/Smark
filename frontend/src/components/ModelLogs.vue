@@ -150,6 +150,8 @@ function formatDataset(label) {
     <div v-if="data" class="reuse-summary">
       <span>本地复用 <b>{{ summary.localHits }}</b> 次</span>
       <span>远程请求 <b>{{ summary.calls }}</b> 次</span>
+      <span v-if="summary.measuredInput">命中 {{summary.measuredHits.toLocaleString()}} / {{summary.measuredInput.toLocaleString()}} 输入 Token</span>
+      <span v-if="summary.unknownCacheUsage">{{summary.unknownCacheUsage}} 次缓存用量未知</span>
 
     </div>
     <UsageCharts :from="filters.from" :hours="data.hourlySeries" :until="filters.until" v-if="data" :series="data.dailySeries || []" />
@@ -294,8 +296,9 @@ function formatDataset(label) {
                       <dd>{{ row.promptVersion }}</dd>
                     </div>
                     <div v-if="row.cache!=='local'">
-                      <dt>供应商缓存</dt>
-                      <dd>{{ row.cachedTokens == null ? '未上报' : row.cachedTokens === 0 ? '本次未命中' : '命中 '+row.cachedTokens+' tokens' }}</dd>
+                      <dt>供应商缓存{{row.thinking===true?' · 深度思考':''}}</dt>
+                      <dd v-if="row.cacheEvidence==='conflict'">供应商返回的计数不一致，已排除</dd>
+                      <dd v-else>{{ row.cachedTokens == null ? '未上报' : row.cachedTokens === 0 ? '本次未命中。同一模型、思考模式和原文前缀更有利于复用，实际命中由供应商决定。' : '命中 '+row.cachedTokens+' tokens' }}</dd>
                     </div>
                   </dl>
                 </td>

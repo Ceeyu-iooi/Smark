@@ -18,6 +18,7 @@ const model = computed(() =>
 );
 const running = computed(() => model.value.running);
 const savedShare=computed(()=>model.value.activeCount?model.value.savedCount/model.value.activeCount*100:null);
+const waiting=computed(()=>props.jobs.filter(job=>job.state==="queued").length);
 const rows = computed(() => model.value.rows);
 const entities = computed(() => model.value.entities);
 const entityTotal = computed(() => model.value.entityTotal);
@@ -80,7 +81,7 @@ const entityTotal = computed(() => model.value.entityTotal);
               统计详情 <AppIcon name="arrow" />
             </button>
           </div>
-          <span>快照保存率</span><strong>{{savedShare===null?"—":savedShare.toFixed(1)+"%"}}</strong>
+          <span>快照保存率</span><strong><AnimatedNumber v-if="savedShare!==null" :value="savedShare/100" :format="{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1}"/><template v-else>—</template></strong>
           <div class="save-track" aria-hidden="true"><i :style="{width:(savedShare||0)+'%'}"/></div>
         </div>
         <div class="summary-block">
@@ -89,7 +90,7 @@ const entityTotal = computed(() => model.value.entityTotal);
               查看队列 <AppIcon name="arrow" />
             </button>
           </div>
-          <span>自动标注</span><strong><AnimatedNumber :value="running"/></strong><small>排队或执行中</small>
+          <span>自动标注</span><strong><AnimatedNumber :value="running"/></strong><small>执行中 {{running-waiting}} · 排队 {{waiting}}</small>
         </div>
       </article>
       <TeamActivity @open="emit('open',$event)" @team="emit('navigate','collaboration')"/>
