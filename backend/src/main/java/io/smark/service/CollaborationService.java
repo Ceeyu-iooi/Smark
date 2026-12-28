@@ -168,9 +168,61 @@ public class CollaborationService {
         // All writes affecting annotation/assignment state acquire the document first.
         repository.one("SELECT id FROM textDocument WHERE id=? FOR UPDATE",documentId);
     }
+    /** Identity from the authenticated request, never user-supplied task payload or worker thread. */
+    String annotationActor() {
+        var actor = enabled ? current() : null;
+        return actor == null ? null : (String) actor.get("id");
+    }
+
+    boolean lockActiveAnnotator(String actor) {
+        return actor != null && !repository.jdbc().queryForList(
+            "SELECT id FROM workspaceUser WHERE id=? AND active=TRUE FOR SHARE", String.class, actor).isEmpty();
+    }
+
+    /** Call only inside the annotation transaction *after* locking the actor then current document. */
+    void claimLocked(String documentId, String actor) {
+        var db = repository.jdbc();
+        String assignment = WorkspaceService.identity(), timestamp = WorkspaceService.now();
+        // A document's UNIQUE row is the source of truth. Duplicate means a manual dispatch or
+        // a prior first annotator already owns it. Never overwrite ownership or reopen a task.
+        db.update("""
+            INSERT INTO annotationAssignment(id,documentId,assigneeId,reviewerId,state,rowVersion,updatedAt)
+            VALUES (?,?,?,NULL,'assigned',1,?) ON DUPLICATE KEY UPDATE id=annotationAssignment.id
+            """, assignment, documentId, actor, timestamp);
+        db.update("""
+            INSERT INTO assignmentEvent(id,assignmentId,actorId,fromState,toState,snapshotId,note,createdAt)
+            SELECT ?,id,?,'','assigned','','首次标注自动认领',? FROM annotationAssignment WHERE id=?
+            """, WorkspaceService.identity(), actor, timestamp, assignment);
+    }
+
+    public Object assignmentSummary() {
+        String sharedScope=scope("d");
+        return repository.jdbc().queryForMap("""
+            SELECT COUNT(a.id) AS assigned, COUNT(CASE WHEN a.state='accepted' THEN 1 END) AS completed,
+                   COUNT(*)-COUNT(a.id) AS unassigned, COUNT(*) AS total,
+                   (SELECT COUNT(*) FROM workspaceUser WHERE active=TRUE) AS members
+              FROM textDocument d LEFT JOIN annotationAssignment a ON a.documentId=d.id
+             WHERE d.archived=FALSE AND
+            """ + sharedScope);
+    }
+
+    // Preserve two-person acceptance for self-claimed work, including single-account installs.
+    // Choose at submission, not claim, so recording legitimate work never depends on a second user.
+    private String lockDefaultReviewer(String actor) {
+        var db = repository.jdbc();
+        var candidates = db.queryForList("""
+            SELECT id FROM workspaceUser WHERE active=TRUE AND id<>?
+            ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END,createdAt,id LIMIT 1
+            """, String.class, actor);
+        if (candidates.isEmpty()) return null;
+        var locked = db.queryForList("SELECT id FROM workspaceUser WHERE id=? AND active=TRUE FOR SHARE",
+                                     String.class,candidates.getFirst());
+        return locked.isEmpty() ? null : locked.getFirst();
+    }
+
     public Object assignments() {
         var actor = current();
-        var rows = repository.jdbc().queryForList("SELECT a.*,d.title,d.archived,d.currentSnapshotId,u.username AS assigneeName,r.username AS reviewerName FROM annotationAssignment a JOIN textDocument d ON d.id=a.documentId JOIN workspaceUser u ON u.id=a.assigneeId JOIN workspaceUser r ON r.id=a.reviewerId WHERE "+scope("d")+" ORDER BY a.updatedAt DESC,a.id");
+        var rows = repository.jdbc().queryForList("SELECT a.*,d.title,d.archived,d.currentSnapshotId,u.username AS assigneeName,COALESCE(r.username,'待指定') AS reviewerName FROM annotationAssignment a JOIN textDocument d ON d.id=a.documentId JOIN workspaceUser u ON u.id=a.assigneeId LEFT JOIN workspaceUser r ON r.id=a.reviewerId WHERE "+scope("d")+" ORDER BY a.updatedAt DESC,a.id");
         String user = actor == null ? "" : actor.get("id").toString();
         for (var row : rows) AssignmentFlow.describe(row,user);
         return rows;
@@ -189,7 +241,7 @@ public class CollaborationService {
     }
     public Object team() {
         current();
-        return repository.jdbc().queryForList("SELECT u.id,u.username,v.avatar,p.revision AS avatarRevision FROM workspaceUser u LEFT JOIN workspaceAvatar v ON v.userId=u.id LEFT JOIN workspaceAvatarUpload p ON p.userId=u.id WHERE active=TRUE ORDER BY username");
+        return repository.jdbc().queryForList("SELECT u.id,u.username,u.role,v.avatar,p.revision AS avatarRevision FROM workspaceUser u LEFT JOIN workspaceAvatar v ON v.userId=u.id LEFT JOIN workspaceAvatarUpload p ON p.userId=u.id WHERE active=TRUE ORDER BY username");
     }
     // Serialize account changes. Deactivation preserves task and audit references.
     public Object updateUser(String id,JsonNode body) {
@@ -270,6 +322,7 @@ public class CollaborationService {
         String actor = user.get("id").toString();
         return transaction.execute(status -> {
             lockTransitionActor(actor);
+            String reviewer=lockDefaultReviewer(actor);
             // The archive, save and assignment paths all serialize on document IDs.
             // Resolve immutable assignment references before taking locks in document order.
             var ordered = new TreeMap<String, String>();
@@ -279,7 +332,7 @@ public class CollaborationService {
                 String id=entry.getValue();
                 var row=selected.get(id);
                 var document=lockTransitionDocument(entry.getKey());
-                transitionLocked(actor,id,document,row,"submit","");
+                transitionLocked(actor,id,document,row,"submit","",reviewer);
             }
             return Map.of("submitted", selected.size());
         });
@@ -317,12 +370,13 @@ public class CollaborationService {
         if(note.codePointCount(0,note.length())>1000) throw new ApiFailure(400,"invalidNote","验收意见不能超过 1000 个字符。");
         return transaction.execute(status -> {
             lockTransitionActor(actor);
+            String reviewer="submit".equals(action) ? lockDefaultReviewer(actor) : null;
             var document=lockTransitionDocument(assignmentDocument(id));
-            return transitionLocked(actor,id,document,body,action,note);
+            return transitionLocked(actor,id,document,body,action,note,reviewer);
         });
     }
 
-    private Object transitionLocked(String actor,String id,Map<String,Object> document,JsonNode body,String action,String note) {
+    private Object transitionLocked(String actor,String id,Map<String,Object> document,JsonNode body,String action,String note,String defaultReviewer) {
         var rows=repository.jdbc().queryForList("SELECT * FROM annotationAssignment WHERE id=? AND documentId=? FOR UPDATE",id,document.get("id"));
         if(rows.isEmpty()) throw taskConflict();
         var assignment=rows.getFirst();
@@ -340,7 +394,9 @@ public class CollaborationService {
         } else if("return".equals(action) && note.isEmpty()) {
             throw new ApiFailure(400,"noteRequired","退回时请填写修改意见。");
         }
-        repository.jdbc().update("UPDATE annotationAssignment SET state=?,snapshotId=?,reviewNote=?,rowVersion=rowVersion+1,updatedAt=? WHERE id=?",next,snapshotId,note,WorkspaceService.now(),id);
+        if ("submit".equals(action) && assignment.get("reviewerId")==null && defaultReviewer==null)
+            throw new ApiFailure(409,"reviewerRequired","提交需要另一名活跃成员验收，请管理员先添加成员。");
+        repository.jdbc().update("UPDATE annotationAssignment SET state=?,snapshotId=?,reviewNote=?,reviewerId=COALESCE(reviewerId,?),rowVersion=rowVersion+1,updatedAt=? WHERE id=?",next,snapshotId,note,defaultReviewer,WorkspaceService.now(),id);
         repository.jdbc().update("INSERT INTO assignmentEvent(id,assignmentId,actorId,fromState,toState,snapshotId,note,createdAt) VALUES (?,?,?,?,?,?,?,?)",WorkspaceService.identity(),id,actor,state,next,snapshotId,note,WorkspaceService.now());
         return Map.of("id",id,"state",next);
     }

@@ -64,8 +64,21 @@ public class SchemaIndexes {
     public SchemaIndexes(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
     @jakarta.annotation.PostConstruct public void installAll() {
+        allowUnselectedReviewer();
         for (IndexSpec spec : REQUIRED) install(spec);
         for (String table : BINARY_COLLATED_TABLES) ensureBinaryCollation(table);
+    }
+
+    /** Existing explicit reviewer values and FKs are unchanged; only self-claimed work may await a reviewer. */
+    void allowUnselectedReviewer() {
+        String nullable=jdbc.queryForObject("""
+            SELECT IS_NULLABLE FROM information_schema.COLUMNS
+            WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='annotationAssignment' AND COLUMN_NAME='reviewerId'
+            """, String.class);
+        if ("NO".equals(nullable)) {
+            // Refuse a copying/exclusive fallback on a live workspace.
+            jdbc.execute("ALTER TABLE annotationAssignment MODIFY reviewerId CHAR(36) NULL, ALGORITHM=INPLACE, LOCK=NONE");
+        }
     }
 
     /** Align legacy tables with utf8mb4_0900_bin so PK lookups and joins stay index-backed. */

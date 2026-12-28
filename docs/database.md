@@ -1,5 +1,8 @@
 # 文本标注系统数据库逻辑设计
 
+首标认领沿用 `annotationAssignment.documentId` 的唯一键和 `assignmentEvent`，不复制一套归属状态。主动派发仍需不同的标注员与验收员；自认领的 `reviewerId` 在提交时确定，提交前允许 NULL。升级仅放宽这一列的约束；MySQL 8.4 使用在线 `ALGORITHM=INPLACE, LOCK=NONE`，需 ALTER 权限。表结构、规则及接口见[协作契约](collaboration-contract.md)。
+
+
 2026-12-10 当前增补：物理结构以 `backend/src/main/resources/schema.sql` 为准，新增用户、会话、任务分配与流转事件表。字段与状态约束见 [多用户协作契约](collaboration-contract.md)，服务器存储及恢复见 [部署说明](server-deployment.md)。下文阶段描述保留其历史身份。
 
 阶段：P01 初稿、P02 需求回看；日期：2026-10-27。P01 已获进入 P02 的用户指示，证据见 [验收记录](acceptance.md)；本次 P02 校正待用户验收。本文是表、字段和关系的逻辑设计，不是建库脚本或已实现的软件。

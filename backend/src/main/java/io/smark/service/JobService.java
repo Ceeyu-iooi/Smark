@@ -361,11 +361,12 @@ public class JobService {
             envelope.put("previousResponse", baseline.response());
             envelope.put("previousMode", baseline.mode());
         }
+        String actor = collaboration == null ? null : collaboration.annotationActor();
         var attempt = new Attempt(id, documentId, revisionId, timestamp);
         scheduled.incrementAndGet();
         try {
             executor.execute(() -> {
-                try { execute(attempt, envelope); }
+                try { execute(attempt, envelope, actor); }
                 finally { scheduled.decrementAndGet(); }
             });
         } catch (java.util.concurrent.RejectedExecutionException rejected) {
@@ -388,7 +389,7 @@ public class JobService {
         }
     }
 
-    private void execute(Attempt attempt, Map<String, Object> envelope) {
+    private void execute(Attempt attempt, Map<String, Object> envelope, String actor) {
         // One atomic claim per stored attempt. Do not invoke any provider if another
         // worker or startup recovery already moved the row out of queued.
         if (attempt.update(repository, "queued", "state='running',updatedAt=?", WorkspaceService.now()) != 1) return;
@@ -408,7 +409,23 @@ public class JobService {
                 progress.put(attempt, checkpoint);
             });
             String finalState = response.path("status").asText("failed");
-            int updated = attempt.update(repository, "running", "state=?,responseJson=?,updatedAt=?", finalState, repository.json(response), WorkspaceService.now());
+            String json = repository.json(response);
+            java.util.function.IntSupplier publish = () -> attempt.update(repository, "running",
+                    "state=?,responseJson=?,updatedAt=?", finalState, json, WorkspaceService.now());
+            boolean claimable = actor != null && ("success".equals(finalState) || "partialFailure".equals(finalState))
+                    && WorkspaceService.hasNewAnnotationItems(response.path("layers"),
+                            envelope.get("previousResponse") instanceof JsonNode previous ? previous.path("layers") : null);
+            int updated = !claimable ? publish.getAsInt() : transaction.execute(status -> {
+                // Provider work has finished outside the transaction. Lock in account/document/job
+                // order; keep a late result as history but never give ownership of a newer revision.
+                boolean active = collaboration.lockActiveAnnotator(actor);
+                var live = repository.jdbc().queryForList(
+                    "SELECT id FROM textDocument WHERE id=? AND currentRevisionId=? AND archived=FALSE FOR UPDATE",
+                    String.class, attempt.documentId(), attempt.revisionId());
+                int published = publish.getAsInt();
+                if (active && !live.isEmpty() && published == 1) collaboration.claimLocked(attempt.documentId(),actor);
+                return published;
+            });
             if (updated == 1 && ("success".equals(finalState) || "partialFailure".equals(finalState))) workspace.invalidateCaches();
         } catch (ApiFailure failure) {
             attempt.update(repository, "running", "state='failed',errorMessage=?,updatedAt=?", failure.getMessage(), WorkspaceService.now());
