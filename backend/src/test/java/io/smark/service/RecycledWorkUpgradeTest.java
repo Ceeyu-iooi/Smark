@@ -34,7 +34,7 @@ class RecycledWorkUpgradeTest {
             service.retireLegacyRecycledWork();service.retireLegacyRecycledWork();
             assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM annotationAssignment WHERE id=?",Integer.class,task));
             assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM assignmentEvent WHERE id=?",Integer.class,event));
-            assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM recycledAssignment WHERE id=? AND documentId=? AND closedBy='system:recycle-upgrade' AND JSON_UNQUOTE(JSON_EXTRACT(eventsJson,'$[0].id'))=? AND JSON_UNQUOTE(JSON_EXTRACT(assignmentJson,'$.snapshotId'))=?",Integer.class,task,doc,event,snap));
+            assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM recycledAssignment WHERE id=? AND documentId=? AND closedBy='system:recycle-upgrade' AND JSON_CONTAINS(JSON_EXTRACT(eventsJson,'$[0].id'),JSON_QUOTE(?)) AND JSON_CONTAINS(JSON_EXTRACT(assignmentJson,'$.snapshotId'),JSON_QUOTE(?))",Integer.class,task,doc,event,snap));
             assertEquals("interrupted",db.queryForObject("SELECT state FROM annotationJob WHERE id=?",String.class,job));
             assertEquals("合成原文",db.queryForObject("SELECT textBody FROM textRevision WHERE id=?",String.class,rev));
             assertEquals(snap,db.queryForObject("SELECT currentSnapshotId FROM textDocument WHERE id=? AND archived=TRUE",String.class,doc));

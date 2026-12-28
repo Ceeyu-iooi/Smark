@@ -236,7 +236,7 @@ async function commit() {
         <div v-if="failure" class="feedback error-feedback" role="alert">
           {{ failure }} <button class="text-action" @click="reload++">重试</button>
         </div>
-        <Skeleton v-else-if="fetching" layout="library-list"/>
+        <Skeleton v-else-if="fetching"/>
         <fieldset v-else-if="shown.length && (batch||selection.size||filter==='archived')" class="batch-tools"
           :disabled="busy || selecting">
           <label><input type="checkbox" :checked="checked === shown.length"

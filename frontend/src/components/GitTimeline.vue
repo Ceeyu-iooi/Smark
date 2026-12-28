@@ -342,7 +342,7 @@ onMounted(load);
             </p>
           </div>
         </header>
-        <Skeleton v-if="detailBusy" layout="commit"/>
+        <Skeleton v-if="detailBusy"/>
         <template v-else-if="detail"
           ><p v-if="detail.patchTruncated" class="feedback">
             代码差异超过展示上限；当前为前 1 MiB，文件统计完整。

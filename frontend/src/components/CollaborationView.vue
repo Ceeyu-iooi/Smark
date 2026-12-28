@@ -174,7 +174,7 @@ watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.r
     </header>
     <p v-if="error" role="alert" class="feedback error-feedback">{{ error }}</p>
     <ToastStack publisher-only :notice="notice" @received="notice=''"/>
-    <Skeleton v-if="loading && !users.length && !assignments.length" :layout="manage ? 'users' : 'team'"/>
+    <Skeleton v-if="loading && !users.length && !assignments.length" layout="team"/>
     <template v-else>
     <MemberCreateDialog v-if="manage && admin && sessionUser.authEnabled" ref="memberDialog" @created="memberCreated"/>
     <div v-if="admin && sessionUser.authEnabled && management" class="collaboration-forms">

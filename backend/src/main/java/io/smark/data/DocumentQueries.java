@@ -192,6 +192,7 @@ public final class DocumentQueries {
                     + " AND a.documentId=d.id AND a.revisionId=d.currentRevisionId)"
                     + " OR EXISTS (SELECT 1 FROM annotationJob j WHERE j.documentId=d.id"
                     + " AND j.revisionId=d.currentRevisionId AND j.state IN ('success','partialFailure')"
-                    + " AND JSON_SEARCH(j.responseJson,'one','success',NULL,'$.layers.*.status') IS NOT NULL)";
+                    // Compare JSON scalars: JSON_SEARCH uses LIKE and can mix connection/JSON collations.
+                    + " AND 'success' MEMBER OF (JSON_EXTRACT(j.responseJson,'$.layers.*.status')))";
     public static final String ANNOTATED_COUNT = DOCUMENT_COUNT + "(" + ANNOTATED_CURRENT + ") AND ";
 }
