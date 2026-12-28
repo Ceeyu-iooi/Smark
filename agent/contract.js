@@ -545,6 +545,41 @@ export function validateResponse(request, response) {
         "invalidLocalNerRepairJournal");
     }
   }
+  const nerAttempts=response.layers.ner?.attempts;
+  if(response.execution?.remoteNerReferenceRecovery!==undefined ||
+      response.execution?.localFallbackReasons?.ner==="conflictingReferencesAfterRepair" ||
+      (nerAttempts?.at(-1)?.provider==="local" && nerAttempts?.at(-2)?.phase==="repair" &&
+       nerAttempts?.at(-3)?.error?.code==="conflictingEntityReference" &&
+       nerAttempts.at(-1)?.status==="success" && response.execution?.localFallbackLayers?.includes("ner"))){
+    const d=response.execution.remoteNerReferenceRecovery,layer=response.layers.ner;
+    const attempts=layer?.attempts,local=attempts?.at(-1),repair=attempts?.at(-2),initial=attempts?.at(-3);
+    requireValue(request.mode==="hybrid" && response.execution.mode==="hybrid" &&
+      effectiveTasks.includes("ner") && layer?.status==="success" && layer.result?.items?.length>0 &&
+      layer.result.items.length<=512 && !response.entityReview && !response.independentLocalNer &&
+      !response.execution.remoteNerRejected && !response.execution.remoteNerRepairJournal &&
+      d && Object.keys(d).length===9 && d.source==="validatedBeforeRemote" &&
+      d.scope==="entireLocalLayer" && d.localResultId===layer.result.resultId &&
+      d.needsReview===true && d.acceptedRemoteRows===0 &&
+      Number.isSafeInteger(d.initialFailures) && d.initialFailures>=1 &&
+      Number.isSafeInteger(d.initialConflicts) && d.initialConflicts>=d.initialFailures && d.initialConflicts<=512 &&
+      Number.isSafeInteger(d.excludedRemoteCandidates) && d.excludedRemoteCandidates>=0 &&
+      ["conflictingEntityReference","invalidEntityReference","ambiguousEntityReference",
+        "invalidOccurrence","invalidSentenceIndex","sourceMismatch","emptyLayer"].includes(d.repairReason) &&
+      response.execution.repairCalls===1 &&
+      response.execution.localFallbackLayers?.includes("ner") &&
+      response.execution.localFallbackReasons?.ner==="conflictingReferencesAfterRepair" &&
+      local?.provider==="local" && local.status==="success" && local.error===null &&
+      typeof initial?.provider==="string" && initial.provider!=="local" &&
+      repair?.provider===initial.provider && initial.status==="failed" && repair.status==="failed" &&
+      initial.phase==="initial" && repair.phase==="repair" && initial.error?.code==="conflictingEntityReference" &&
+      initial.error?.issues?.conflictingEntityReference===d.initialConflicts && repair.error?.code===d.repairReason &&
+      Date.parse(local.finishedAt)<=Date.parse(initial.startedAt) &&
+      Date.parse(local.finishedAt)<=Date.parse(repair.startedAt) &&
+      Date.parse(initial.startedAt)<=Date.parse(initial.finishedAt) &&
+      Date.parse(initial.startedAt)<=Date.parse(repair.startedAt) &&
+      Date.parse(repair.startedAt)<=Date.parse(repair.finishedAt),
+      "invalidLocalNerReferenceRecovery");
+  }
   // Draft-only rows are outside layers so automatic snapshots cannot publish them.
   if(response.localSentimentReview!==undefined)requireValue(exactLocalSentimentReview(request,response),"invalidReview");
   if (response.entityReview !== undefined) {

@@ -70,6 +70,7 @@ import {
   draftModelAssertions, draftLocalSentimentReview, draftRoleOccurrenceOptions,
   reviewLocation,
   executionSummary,
+  jobFailureSummary,
   hybridFallbackSummary,
   hybridLocalEntityComparison,
   sourcePositions as positions,
@@ -2056,7 +2057,7 @@ async function applySuggestion({task,items,additional=[]},done){
                         <div v-for="{task,reason} in failedLayers" :key="task" class="failure-row">
                           <b>×</b><strong>{{ taskNames[task] }}</strong><span>{{ reason }}</span>
                         </div>
-                        <p v-if="!failedLayers.length">任务中断或未返回有效结果</p>
+                        <p v-if="!failedLayers.length">{{ jobFailureSummary(candidate) }}</p>
                         <details v-if="entityReview || independentLocalReview || localBlockEntities.length || modelAssertionDrafts.length || localSentimentReview || roleOccurrenceDrafts.length">
                           <summary>核对候选</summary>
                           <p v-if="entityReview" class="caption mt-2 mb-0">

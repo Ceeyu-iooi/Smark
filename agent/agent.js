@@ -51,7 +51,7 @@ import { localItems, localTasks } from "./localAnnotation.js";
 import { alignCorrections, recordEntities, recordKeywords, recordSemantics, structuredRecord } from "./recordAlignment.js";
 import { hasLocalSixLayer, localSixItems } from "./localSixLayers.js";
 import { nonFactualContext } from "./localStructure.js";
-import { mentionGroups, expandRole, usesMentions } from "./hybrid.js";
+import { mentionGroups, expandRole, usesMentions, repairHybridEntityOrdinals } from "./hybrid.js";
 import { lockCache } from './cacheLock.js';
 
 /** 与实际请求的末尾斜杠和 JSON 默认值一致。先查规范写入位置，再兼容旧键。 */
@@ -64,7 +64,9 @@ function cacheVariants(config) {
 
 export const adapterVersion = "2.17.0";
 const unreadableReplies = new Set(["invalidProviderResponse","invalidJson","emptyCompletion","incompleteCompletion"]);
-const unavailableReplies = new Set(["providerUnavailable","providerTimeout","providerHttpError","providerAuthentication","providerRateLimited"]);
+const unavailableReplies = new Set(["providerUnavailable","providerTimeout","providerHttpError","providerAuthentication","providerRateLimited","cacheBusy","cacheUnavailable"]);
+const cacheIoErrors=new Set(["EACCES","EPERM","EROFS","ENOTDIR","ENOSPC","EDQUOT","EIO","EMFILE","ENFILE"]);
+function cacheFailure(error){return error?.code==="cacheBusy"?"cacheBusy":cacheIoErrors.has(error?.code)?"cacheUnavailable":null;}
 const graphemeSegmenter = new Intl.Segmenter("zh", { granularity: "grapheme" });
 
 const chunkDelimiters = new Map(Object.entries({
@@ -845,6 +847,7 @@ export async function annotate(
     previousMode,
     onProgress = () => {},
     providerCall = generate,
+    cacheLocker = lockCache,
     localNlp = null,
     prepareKeywordFallback = null,
     mode = "hybrid",
@@ -1083,8 +1086,14 @@ export async function annotate(
   const trackNerEvidence = smarkEnv("HYBRID_NER_RECOVERY") !== "0" &&
     mode==="hybrid" && request.mode==="hybrid" && !previousResponse &&
     remoteTasks.includes("ner") && !judgment && request.text.length<=4096;
+  // This second admission path is intentionally separate from the old
+  // wholly-absent recovery (which still excludes court records). It requires
+  // a freshly authorized repair and exact ready local-only evidence.
+  const trackNerReference = smarkEnv("HYBRID_NER_RECOVERY") !== "0" &&
+    mode==="hybrid" && request.mode==="hybrid" && !previousResponse &&
+    autoRepair===true && request.autoRepair===true && remoteTasks.includes("ner");
   let preRemoteLocalNer=null;
-  if(trackNerEvidence && javaEntityRows?.length && localNlp?.stages?.rows==="ready"){
+  if((trackNerEvidence || trackNerReference) && javaEntityRows?.length && localNlp?.stages?.rows==="ready"){
     try {
       const beforeReq={...request,mode:"local",tasks:["ner"]};
       const frozenEvidence=structuredClone(localNlp);
@@ -1092,7 +1101,7 @@ export async function annotate(
       validateResponse(beforeReq,frozen);
       const layer=frozen.layers.ner,items=layer.result?.items;
       const anchors=new Set(javaEntityRows.map(row=>JSON.stringify(row)));
-      if(layer.status==="success" && items?.length && items.length<=128 &&
+      if(layer.status==="success" && items?.length && items.length<=(trackNerReference?512:128) &&
         frozen.execution.networkCalls===0 && items.every(item=>item.spans.length===1) &&
         items.some(item=>anchors.has(JSON.stringify([item.spans[0].start,item.spans[0].end,item.label]))))
         preRemoteLocalNer=structuredClone(layer);
@@ -1127,11 +1136,28 @@ export async function annotate(
           localNlp?.engine ?? "rules", context.hints]));
         paths = [resolve(runtimeRoot, "annotation-cache", key + ".json"), ...cachePaths];
       }
-      const release = useCache ? await lockCache(paths[0], (config.timeoutSeconds + 30) * 1000) : null;
+      let release;
+      try { release = useCache ? await cacheLocker(paths[0], (config.timeoutSeconds + 30) * 1000) : null; }
+      catch(error) {
+        const code=mode==="hybrid" && cacheFailure(error);
+        if(!code)throw error;
+        // Another worker may own the cache key. Do not bypass its lock by
+        // issuing duplicate billable inference; preserve other chunks and
+        // let the existing independently validated local layer recover.
+        counters.cacheUnavailableChunks=(counters.cacheUnavailableChunks??0)+context.starts.length;
+        counters.chunks+=context.starts.length;
+        results.push({valid:{},failures:Object.fromEntries(remoteTasks.map(t=>[t,code])),
+          starts:context.starts,length:Array.from(context.text).length});
+        onProgress({event:"progress",taskType:"joint",status:"running",phase:"chunks",layer:null,
+          networkCalls:counters.networkCalls,localCacheHits:counters.localCacheHits,completedChunks:counters.chunks,totalChunks});
+        continue;
+      }
       try {
         results.push(await processGroup(context, paths, {}, sentences, context.hints, retainedPosPath));
       } finally {
-        await release?.();
+        try { await release?.(); }
+        catch(error){if(mode!=="hybrid" || !cacheFailure(error))throw error;
+          counters.cacheWriteFailures=(counters.cacheWriteFailures??0)+1;}
       }
     }
     return results;
@@ -1153,14 +1179,16 @@ export async function annotate(
     let promote = false, review = null;
     const assertionChecks = {};
     const candidates = new Map();
+    let cacheReadFailure=false;
     async function readEntry(path) {
       if (candidates.has(path)) return candidates.get(path);
       let entry = {};
       try {
         entry = await readJson(path, {});
       } catch (error) {
-        if (!(error instanceof SyntaxError)) throw error;
-        counters.cacheRepairs++;
+        if (mode==="hybrid" && cacheFailure(error)) {cacheReadFailure=true;entry={};}
+        else if (!(error instanceof SyntaxError)) throw error;
+        else counters.cacheRepairs++;
       }
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) { entry = {}; counters.cacheRepairs++; }
       candidates.set(path, entry);
@@ -1288,12 +1316,16 @@ export async function annotate(
       counters.localCacheHits++;
       counters.reusedLayers += Object.keys(valid).length;
       if (useCache)
-        await recordCacheHit(
-          config,
-          Object.keys(valid),
-          request.requestId,
-          chunk.text,
-        );
+        try{await recordCacheHit(config,Object.keys(valid),request.requestId,chunk.text);}
+        catch(error){if(mode!=="hybrid"||!cacheFailure(error))throw error;
+          counters.cacheWriteFailures=(counters.cacheWriteFailures??0)+1;}
+    }
+    if(cacheReadFailure){
+      // A cache read I/O fault is not a known miss. Keep verified siblings,
+      // but do not spend on an inference whose prior receipt is unreadable.
+      for(const task of missing)failures[task]="cacheUnavailable";
+      missing.length=0;
+      counters.cacheUnavailableChunks=(counters.cacheUnavailableChunks??0)+chunk.starts.length;
     }
     let receivedPayload = false;
     // A failed/missing/ambiguous/cached attempt is unsafe by default. Each
@@ -1301,6 +1333,7 @@ export async function annotate(
     const nerAttemptHistory=[];
     const brokenGraphemes=[];
     const initialConflicts = new Map();
+    let repairNerReferences = false;
     for (let attempted = missing, repair = false; attempted.length;) {
       const retainedTokens =
         previousTokens ?? valid.segmentation?.map((item) => item.itemText);
@@ -1308,9 +1341,9 @@ export async function annotate(
       const modelTasks = [...attempted];
       if (attempted.includes("pos") && !modelTasks.includes("segmentation") && !retainedTokens?.length)
         modelTasks.unshift("segmentation");
-      const nerAttempt=trackNerEvidence && modelTasks.includes("ner") ?
+      const nerAttempt=(trackNerEvidence || trackNerReference) && modelTasks.includes("ner") ?
         {phase:repair?"repair":"initial",startedAt:new Date().toISOString(),finishedAt:null,
-          allAbsent:false,rejected:0,barrier:false} : null;
+          allAbsent:false,rejected:0,barrier:false,referenceConflicts:0,acceptedRows:0,reason:null,targetedReferenceRepair:repair && repairNerReferences} : null;
       if(nerAttempt)nerAttemptHistory.push(nerAttempt);
       let reply = null;
       if (modelTasks.length && blockedProvider) {
@@ -1330,7 +1363,8 @@ export async function annotate(
         });
         try {
           const includeSentences = modelTasks.some(task => usesMentions(task) || ["intent", "sentiment"].includes(task));
-          const mentions = modelTasks.some(usesMentions) ? hints.map(h => h.row) : [];
+          const literalNerRepair=repair && repairNerReferences && !modelTasks.some(t=>t!=="ner" && usesMentions(t));
+          const mentions = !literalNerRepair && modelTasks.some(usesMentions) ? hints.map(h => h.row) : [];
           if (counters.localNlp) counters.localNlp.offered += mentions.length;
           if (counters.localNlp?.uie && mentions.length)
             counters.localNlp.uie.offered += hints.filter(h=>h.source==="uie").length;
@@ -1347,6 +1381,7 @@ export async function annotate(
                 modelTasks.some(task=>task==="segmentation" || task==="pos")
               ? {graphemeFeedback:{units:brokenGraphemes}} : {}),
             ...(mentions.length ? { mentions } : {}),
+            ...(repair && repairNerReferences && modelTasks.includes("ner") ? { nerReferenceRepair:true } : {}),
             ...(clauses && modelTasks.some(task => assertionTasks.has(task)) ?
               {caseClauses:Object.fromEntries(Object.entries(clauses).map(([id,row])=>[id,row.itemText]))} : {}),
             ...(includeSentences && sentences.length ? { sentences: sentences.map(({ itemText }) => itemText) } : {}),
@@ -1432,8 +1467,35 @@ export async function annotate(
               if (task === "ner") {
                 if(nerAttempt && reply.payload.ner!==undefined &&
                     (!Array.isArray(reply.payload.ner) || reply.payload.ner.length))nerAttempt.barrier=true;
-                const entities = groundEntities(reply.payload.ner, chunk.text, sentences, hints,
+                let entities = groundEntities(reply.payload.ner, chunk.text, sentences, literalNerRepair ? [] : hints,
                   trackNerEvidence ? request.text : null);
+                if (!literalNerRepair && mode==="hybrid" && request.mode==="hybrid" &&
+                    localNlp?.stages?.rows==="ready" && entities.issues.conflictingEntityReference &&
+                    entities.rejected===entities.issues.conflictingEntityReference) {
+                  const fixed=repairHybridEntityOrdinals(reply.payload.ner,chunk,sentences,hints,javaEntityRows);
+                  if (fixed && fixed.changes===entities.rejected) {
+                    const checked=groundEntities(fixed.rows,chunk.text,sentences,hints);
+                    if (!checked.error && checked.raw.length) {
+                      entities=checked;
+                      locallyRepaired=true; // Local proof must never enter a remote-only cache.
+                      counters.anchoredNerOrdinalRepairs=(counters.anchoredNerOrdinalRepairs??0)+fixed.changes*chunk.starts.length;
+                    }
+                  }
+                }
+                if (nerAttempt && trackNerReference) {
+                  nerAttempt.acceptedRows=entities.raw.length;
+                  nerAttempt.reason=entities.error || (entities.raw.length?"valid":"emptyLayer");
+                  if (entities.error==="conflictingEntityReference" &&
+                      entities.rejected===entities.issues.conflictingEntityReference)
+                    nerAttempt.referenceConflicts=entities.rejected;
+                }
+                if (repair && repairNerReferences && !entities.raw.length &&
+                    (!entities.error || literalNerRepair && entities.error==="invalidEntityReference")) {
+                  // An empty second response cannot erase a real unresolved reference.
+                  failures.ner="conflictingEntityReference";
+                  delete stored.ner;
+                  continue;
+                }
                 if(nerAttempt){
                   // Prove every raw row wholly absent; no normalization,
                   // error rewriting or later repair can launder a real row.
@@ -1464,7 +1526,13 @@ export async function annotate(
                         ({ itemText: row[0], label: row[1], occurrence })), chunk.text),
                     };
                   }
-                  failures.ner = entities.error;
+                  // A second position/reference error does not erase the
+                  // initial conflict. Retain its actual cause in the journal.
+                  const positionErrors=["conflictingEntityReference","invalidEntityReference","ambiguousEntityReference",
+                    "invalidOccurrence","invalidSentenceIndex","sourceMismatch"];
+                  const stillUnresolved=repair && repairNerReferences &&
+                    Object.keys(entities.issues).every(code=>positionErrors.includes(code));
+                  failures.ner = stillUnresolved ? "conflictingEntityReference" : entities.error;
                   delete stored.ner;
                   continue;
                 }
@@ -1537,7 +1605,9 @@ export async function annotate(
                 if (intact !== items) { items = intact; validated = toRaw(task, items, chunk.text); }
               }
               valid[task] = items;
-              if (!locallyRepaired && !discarded && (!useCache || cacheable(task, items))) {
+              // A targeted second prompt is not equivalent to the ordinary first-call cache key.
+              const referenceRepairOutput = repair && repairNerReferences && task==="ner";
+              if (!referenceRepairOutput && !locallyRepaired && !discarded && (!useCache || cacheable(task, items))) {
                 const separateRetainedPos = task === "pos" && !modelTasks.includes("segmentation") && retainedTokens?.length &&
                   retainedPosPath && retainedPosPath !== cachePath &&
                   !(Array.isArray(stored.segmentation) && isDeepStrictEqual(stored.segmentation.map(row => row?.itemText), retainedTokens));
@@ -1599,7 +1669,11 @@ export async function annotate(
           if (!reply) accountUsage(error.log);
         }
       }
-      if(nerAttempt)nerAttempt.finishedAt=new Date().toISOString();
+      if(nerAttempt){
+        nerAttempt.finishedAt=new Date().toISOString();
+        nerAttempt.outcome=failures.ner ?? (valid.ner?"success":null);
+        nerAttempt.reason??=failures.ner ?? null;
+      }
       if (repair) {
         // A valid corrected reply may replace the original claim. A missing
         // or broken retry must not erase its conflict and enable local rescue.
@@ -1620,6 +1694,8 @@ export async function annotate(
       const malformed = failed.every(task => ["invalidJson", "emptyCompletion"].includes(failures[task]));
       if (reply ? !small && failed.length === attempted.length : !small || !malformed) break;
       repairBudget--;
+      repairNerReferences = mode==="hybrid" && request.mode==="hybrid" && failed.includes("ner") &&
+        failures.ner==="conflictingEntityReference";
       counters.repairCalls++;
       for (const task of failed) {
         if (mode === "hybrid" && ["conflictingQuoteRoles","conflictingSemanticFields"].includes(failures[task]))
@@ -1630,13 +1706,19 @@ export async function annotate(
       repair = true;
     }
     if (valid.ner && pinnedWords.size) stored.nerPinned = 1;
-    if (useCache && isolatedPosEntry && retainedPosPath) {
-      const releasePos = await lockCache(retainedPosPath, (config.timeoutSeconds + 30) * 1000);
-      try { await atomicJson(retainedPosPath, isolatedPosEntry); }
-      catch { counters.cacheWriteFailures = (counters.cacheWriteFailures || 0) + 1; }
-      finally { await releasePos?.(); }
+    if (useCache && !cacheReadFailure && isolatedPosEntry && retainedPosPath) {
+      let releasePos;
+      try { releasePos=await cacheLocker(retainedPosPath,(config.timeoutSeconds+30)*1000); }
+      catch(error){if(mode!=="hybrid"||!cacheFailure(error))throw error;
+        counters.cacheWriteFailures=(counters.cacheWriteFailures??0)+1;}
+      if(releasePos){
+        try { await atomicJson(retainedPosPath, isolatedPosEntry); }
+        catch { counters.cacheWriteFailures = (counters.cacheWriteFailures || 0) + 1; }
+        finally { try{await releasePos();}catch(error){if(mode!=="hybrid"||!cacheFailure(error))throw error;
+          counters.cacheWriteFailures=(counters.cacheWriteFailures??0)+1;} }
+      }
     }
-    if (useCache && (promote || receivedPayload)) {
+    if (useCache && !cacheReadFailure && (promote || receivedPayload)) {
       if (mode === "model" && !hasModelPosEvidence(stored)) {
         delete stored.posEvidenceVersion;
         delete stored.posEvidenceRows;
@@ -1647,7 +1729,9 @@ export async function annotate(
     const reused = remoteTasks.filter(task => valid[task] && !failures[task]);
     if (chunk.starts.length > 1 && reused.length) {
       for (let i = 1; i < chunk.starts.length; i++)
-        await recordCacheHit(config, reused, request.requestId, chunk.text);
+        try {await recordCacheHit(config, reused, request.requestId, chunk.text);}
+        catch(error){if(mode!=="hybrid"||!cacheFailure(error))throw error;
+          counters.cacheWriteFailures=(counters.cacheWriteFailures??0)+1;}
       counters.localCacheHits += chunk.starts.length - 1;
       counters.reusedLayers += (chunk.starts.length - 1) * reused.length;
     }
@@ -1663,7 +1747,7 @@ export async function annotate(
       completedChunks: counters.chunks,
       totalChunks,
     });
-    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks, ...(trackNerEvidence && {nerAttemptHistory}) };
+    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks, ...((trackNerEvidence || trackNerReference) && {nerAttemptHistory}) };
   }
   const conflicts = new Set();
   const scanFailures = new Set(), missingEntityRanges = [];
@@ -1806,7 +1890,7 @@ export async function annotate(
   // a complete negative proof across EVERY initial and repair call, and
   // use the pre-remote local receipt, not a fresh computation after repair.
   function recoverAllAbsentNer(error,conflict) {
-    if(!trackNerEvidence || !preRemoteLocalNer || conflict ||
+    if(!trackNerEvidence || !preRemoteLocalNer || preRemoteLocalNer.result.items.length>128 || conflict ||
        error.code!=="sourceMismatch" || counters.repairCalls>1 ||
        entityFailureCodes.size!==1 || !entityFailureCodes.has("sourceMismatch") ||
        parts.ner?.some(p=>p.items.length) || !completed.length ||
@@ -1832,6 +1916,54 @@ export async function annotate(
        !(Date.parse(localAttempt.finishedAt)<=Date.parse(initial.start)) ||
        (repair.count && !(Date.parse(initial.start)<=Date.parse(repair.start))))return null;
     return {layer:preRemoteLocalNer,phases,total};
+  }
+  // A reference conflict is not a valid model result. If the single
+  // opted-in repair still cannot establish the original positions, publish
+  // the independently validated WHOLE local layer instead (never merge a
+  // partial remote candidate). Every failing chunk needs an exact local
+  // anchor in its own range. Keep both remote failure phases in the receipt.
+  function recoverReferenceConflictNer(error) {
+    if(!trackNerReference || !preRemoteLocalNer ||
+       error.code!=="conflictingEntityReference" || counters.repairCalls!==1 ||
+       entityFailureCodes.size!==1 || !entityFailureCodes.has("conflictingEntityReference"))
+      return null;
+    const failed=completed.filter(b=>b.failures.ner || !b.valid.ner);
+    const localAttempt=preRemoteLocalNer.attempts?.at(-1);
+    if(!failed.length || localAttempt?.provider!=="local" || localAttempt.status!=="success")
+      return null;
+    const anchors=new Set(javaEntityRows.map(row=>JSON.stringify(row)));
+    const local=preRemoteLocalNer.result.items
+      .filter(({spans:[s],label})=>anchors.has(JSON.stringify([s.start,s.end,label])));
+    const phases=[];
+    const repairReasons=new Set(["conflictingEntityReference","invalidEntityReference","ambiguousEntityReference","invalidOccurrence","invalidSentenceIndex","sourceMismatch","emptyLayer"]);
+    for(const block of failed){
+      const h=block.nerAttemptHistory;
+      if(block.failures.ner!=="conflictingEntityReference" || !Array.isArray(h) ||
+         h.length<1 || h.length>2 || h[0].phase!=="initial" ||
+         h[0].outcome!=="conflictingEntityReference" ||
+         !Number.isSafeInteger(h[0].referenceConflicts) || h[0].referenceConflicts<1 ||
+         !block.starts.every(start=>local.some(({spans:[s]})=>s.start>=start && s.end<=start+block.length)))
+        return null;
+      const first=h[0], repair=h[1];
+      if(repair && (repair.phase!=="repair" || !repair.targetedReferenceRepair ||
+         repair.outcome!=="conflictingEntityReference" || !repairReasons.has(repair.reason)))
+        return null;
+      for(const a of h){
+        if(!(Date.parse(localAttempt.finishedAt)<=Date.parse(a.startedAt)) ||
+           !(Date.parse(a.startedAt)<=Date.parse(a.finishedAt)))return null;
+        phases.push({...a,copies:block.starts.length});
+      }
+      if(repair && !(Date.parse(first.finishedAt)<=Date.parse(repair.startedAt)))return null;
+    }
+    if(phases.filter(a=>a.phase==="repair").length!==1)return null;
+    const first=phases.filter(a=>a.phase==="initial"), last=phases.find(a=>a.phase==="repair");
+    const totalConflicts=first.reduce((sum,a)=>sum+a.referenceConflicts*a.copies,0);
+    // All supplied remote rows are excluded from this result. A good remote
+    // chunk can stay in the remote-only cache, but cannot alter this receipt.
+    if(!Number.isSafeInteger(totalConflicts) || totalConflicts>512)return null;
+    const discarded=completed.reduce((n,b)=>n+(b.valid.ner?.length||0)*b.starts.length,0)+
+      phases.reduce((n,a)=>n+a.acceptedRows*a.copies,0);
+    return {layer:preRemoteLocalNer,first,last,totalConflicts,discarded};
   }
   // A failed block can offer independently located local evidence for
   // manual review. A verified span does not prove the failed block is complete.
@@ -1919,7 +2051,16 @@ export async function annotate(
       }
       // Apply after all local NLP, date, taxonomy and record reconciliation
       // so a title candidate cannot be restored by another evidence path.
-      if (mode === "local" && task === "ner") layerItems = finalizeLocalNer(layerItems);
+      if (mode === "local" && task === "ner") {
+        layerItems = finalizeLocalNer(layerItems);
+        if (localNlp?.uie?.state === "partial" && !javaEntityRows) {
+          // A partial scan cannot certify an empty document, including when the
+          // last actually observed entity is removed by final title/date checks.
+          const observed = new Set(localNlp.uie.rows.map(row=>JSON.stringify(row)));
+          requireValue(layerItems.some(item=>item.spans.some(({start,end})=>
+            observed.has(JSON.stringify([start,end,item.label])))), "localNlpUnavailable");
+        }
+      }
       if (align && task === "keywords") {
         const local = mode === "local" || fromLocal ? layerItems : localResult("keywords");
         if (local?.length) layerItems = recordKeywords(request.text,local,
@@ -2071,8 +2212,31 @@ export async function annotate(
         const emitted = new Set(alternative.flatMap(row=>row.spans.map(({start,end})=>`${start}:${end}`)));
         return [...rejectedLabelSpans].every(key=>emitted.has(key));
       })();
+      const referenceRecovery = task==="ner" && !alternative ? recoverReferenceConflictNer(error) : null;
       const retainedNer = task === "ner" && !alternative ? recoverAllAbsentNer(error, conflict) : null;
-      if (retainedNer) {
+      if(referenceRecovery){
+        const {layer,first,last,totalConflicts,discarded}=referenceRecovery;
+        fromLocal=true;
+        recoveryReason="conflictingReferencesAfterRepair";
+        layers.ner.status="success";
+        layers.ner.result=layer.result;
+        layers.ner.error=null;
+        preRemoteLocalAttempt=layer.attempts.at(-1);
+        const firstStart=first.map(a=>a.startedAt).sort()[0],firstEnd=first.map(a=>a.finishedAt).sort().at(-1);
+        for(const [phase,a] of [["initial",{startedAt:firstStart,finishedAt:firstEnd,
+            reason:"conflictingEntityReference",rejected:totalConflicts}],["repair",{...last,rejected:last.referenceConflicts*last.copies}]]){
+          layers.ner.attempts.push({attemptId:randomUUID(),provider:config.id,model:config.model,
+            adapterVersion,promptVersion,resolvedModel:null,providerRequestId:null,phase,
+            startedAt:a.startedAt,finishedAt:a.finishedAt,status:"failed",
+            error:{code:a.reason,...(a.rejected?{issues:{conflictingEntityReference:a.rejected}}:{}),
+              message:"远端实体未通过编号或位置校验，已回退到事先独立校验的本地候选，仍需复核。",retryable:true}});
+        }
+        counters.remoteNerReferenceRecovery={
+          source:"validatedBeforeRemote",scope:"entireLocalLayer",localResultId:layer.result.resultId,
+          initialFailures:first.length,initialConflicts:totalConflicts,repairReason:last.reason,
+          excludedRemoteCandidates:discarded,acceptedRemoteRows:0,needsReview:true,
+        };
+      } else if (retainedNer) {
         // The successful attempt is listed last for existing consumers. Its
         // timestamps, IDs and result come from the real pre-inference receipt.
         const {layer, phases: {initial, repair}, total} = retainedNer;

@@ -27,6 +27,8 @@ export const localNoEvidenceReason = (task, layer) =>
 
 const fallbackReasonNames = new Map([
   ["providerAuthentication", "供应商认证未通过"],
+  ["cacheBusy", "缓存被其他任务占用，未重复调用模型"],
+  ["cacheUnavailable", "缓存暂不可用，未重复调用模型"],
   ["providerUnavailable", "模型服务不可用"],
   ["providerTimeout", "模型服务超时"],
   ["providerHttpError", "模型服务请求失败"],
@@ -40,6 +42,7 @@ const fallbackReasonNames = new Map([
   ["emptyLayer", "模型该层未给出标注"],
   ["invalidLabel", "模型返回了不支持的标签"],
   ["unanchoredProviderEntities", "已拒绝无原文依据的全部远端实体，保留独立本地校验结果"],
+  ["conflictingReferencesAfterRepair", "远端实体编号或位置冲突，已回退独立本地候选，仍需复核"],
   ["unanchoredProviderEntitiesAfterRepair", "已拒绝首轮及补跑全部无原文依据的远端实体，保留远端调用前的独立本地校验结果"],
   ["invalidAnnotation", "模型结果未通过校验"],
 ]);
@@ -94,6 +97,22 @@ export function hybridLocalEntityComparison(document, job) {
   return rows.length === candidate.rows.length ? {rows,count:candidate.count} : null;
 }
 
+/** Job-level failures are distinct from per-layer validation failures. Only
+ * display known backend messages; arbitrary provider text can include source data. */
+export function jobFailureSummary(job) {
+  if (!job || !["failed", "interrupted", "partialFailure"].includes(job.state)) return "";
+  const error = job.errorMessage;
+  if (job.state === "interrupted" || error === "服务曾中断，未形成完整回执；显式重试可能重新调用全部层，请先核对供应商记录。")
+    return "服务中断，任务没有形成完整回执；重试前请核对供应商调用记录。";
+  if (error === "调用超时，未自动重发；请核对后显式重试。")
+    return "智能体整体调用超时，尚未形成完整回执；请核对后再重试。";
+  if (error === "智能体暂不可用，请检查本地 Node.js 与模型配置。")
+    return "智能体暂不可用，请检查本地运行环境与模型服务。";
+  if (error === "调用未完成，未自动重发。")
+    return "任务执行或结果提交中断，未自动重发。";
+  return "任务未形成完整回执；尚未确认具体中断原因。";
+}
+
 /** Local reuse counts chunk/layer pairs. Provider caching counts only input tokens. */
 export function executionSummary(run) {
   if (!run) return "";
@@ -120,11 +139,14 @@ export function executionSummary(run) {
   if (run.localNlp?.uie?.state==="ready") parts.push(`UIE 候选 ${run.localNlp.uie.offered} 条`);
   if (run.localNlp?.uie?.state==="unavailable") parts.push("UIE 暂不可用，已走常规标注");
   if (run.localNlp?.uie?.state==="skippedSize") parts.push("文本超出 UIE 处理长度");
+  if (run.mode === "local" && run.localNerCoverage?.state === "partial")
+    parts.push("部分本地实体模型未完成，实体覆盖可能不全");
   if (run.restoredEntityLabels) parts.push(`本地核对实体类型 ${run.restoredEntityLabels} 处`);
   if (run.restoredEntityBlocks) parts.push(`本地补齐实体 ${run.restoredEntityBlocks} 块`);
   const skipped = Object.values(run.discardedClauseCandidates ?? {}).reduce((sum,n)=>sum+n,0);
   if (skipped) parts.push(`已排除 ${skipped} 条无法定位的关系或事件候选`);
   if (run.ignoredNoOpEdits) parts.push(`已过滤 ${run.ignoredNoOpEdits} 条无实质修改的建议`);
+  if (run.cacheUnavailableChunks) parts.push(`缓存不可用 ${run.cacheUnavailableChunks} 块，未重复请求`);
   if (run.cacheWriteFailures) parts.push(`缓存写入失败 ${run.cacheWriteFailures} 块`);
   return parts.join(" · ");
 }

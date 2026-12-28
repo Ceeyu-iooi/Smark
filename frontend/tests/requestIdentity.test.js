@@ -175,3 +175,38 @@ test("重试丢回包不得认领另一模式或供应商的任务，不自动�
     assert.equal(posts,1);assert.equal(reads,1);
   }
 });
+
+
+test("明确维护拒绝时同一次点击等健康门闩开放，保持原始编号、模式与授权", async () => {
+  for (const mode of ["local", "hybrid"]) {
+    const calls = [], requests = [], waits = [];
+    let probes = 0;
+    const submit = createAnnotationSubmitter(async (_,body) => {
+      requests.push(structuredClone(body));
+      if (requests.length === 1) throw Object.assign(new Error("maintenance"),{status:503,code:"releaseDraining"});
+      return {...receipt(body.requestId,body),request:body};
+    }, async path => {
+      calls.push(path);
+      if (++probes === 1) return {status:"ready",annotationAdmission:"draining"};
+      if (probes === 2) throw Object.assign(new Error("restart"),{status:502});
+      if (probes === 3) return {status:"ready"};
+      return {status:"ready",annotationAdmission:"open"};
+    }, () => "same-id", async ms => waits.push(ms));
+    assert.equal(await submit({...input,mode,remoteConsent:mode!=="local",autoRepair:mode!=="local"}),"same-id");
+    assert.equal(requests.length,2);
+    assert.deepEqual(requests[0],requests[1]);
+    assert.deepEqual(calls,["/health","/health","/health","/health"]);
+    assert.deepEqual(waits,[5000,5000,5000,5000]);
+  }
+});
+
+test("维护等待上限后不重发；开放之后丢失回执也只读原请求编号",async()=>{
+  const refusal = Object.assign(new Error("maintenance"),{status:503,code:"releaseDraining"});
+  let posts=0,probes=0;
+  const stalled=createAnnotationSubmitter(async()=>{posts++;throw refusal;},async()=>{probes++;return {status:"ready",annotationAdmission:"drained"};},()=>"one",async()=>{});
+  await assert.rejects(stalled(input),{code:"releaseDraining"});
+  assert.equal(posts,1);assert.equal(probes,36);
+  posts=0;const reads=[];
+  const lost=createAnnotationSubmitter(async()=>{if(++posts===1)throw refusal;throw new TypeError("network");},async path=>{reads.push(path);return path==="/health"?{status:"ready",annotationAdmission:"open"}:receipt("one");},()=>"one",async()=>{});
+  assert.equal(await lost(input),"one");assert.equal(posts,2);assert.deepEqual(reads,["/health","/jobs/one"]);
+});

@@ -229,3 +229,9 @@ test("interrupted linked retry describes verified ancestry without claiming ever
   const plan=annotationRetryPlan({id:"child",previousJobId:"prior",state:"interrupted",request:{mode:"model",tasks:["pos","paragraphs"]},response:null});
   assert.match(plan.summary,/保留最近可核实的成功层/);assert.match(plan.summary,/可能重复计费/);assert.doesNotMatch(plan.summary,/重新处理：/);
 });
+
+test("partial local entity head coverage is visible and is not presented as a whole-document scan",()=>{
+  const localNerCoverage={state:"partial",incompleteHeads:["ORGANIZATION"]};
+  assert.match(executionSummary({mode:"local",localNerCoverage}),/实体覆盖可能不全/);
+  assert.doesNotMatch(executionSummary({mode:"model",localNerCoverage}),/实体覆盖可能不全/);
+});

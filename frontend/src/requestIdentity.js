@@ -11,8 +11,13 @@ export function createRequestId(cryptoProvider = globalThis.crypto) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** One confirmation dialog owns its request IDs. A lost receipt never triggers another POST. */
-export function createAnnotationSubmitter(send, read, issueId = createRequestId) {
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const releaseDraining = error => error?.status === 503 && error.code === "releaseDraining";
+
+/** One confirmation dialog owns its request IDs. A lost receipt never triggers another POST.
+ * An explicit release-drain refusal means no task was accepted; wait for the
+ * authenticated health contract to reopen before repeating the SAME request. */
+export function createAnnotationSubmitter(send, read, issueId = createRequestId, delay = wait) {
   const attempts = new Map();
   let batchId;
   return async function submit({ documentId, revisionId, tasks, provider, previousJobId, autoRepair = false, mode, remoteConsent = true }) {
@@ -34,14 +39,38 @@ export function createAnnotationSubmitter(send, read, issueId = createRequestId)
           (job.request?.mode ?? "hybrid") === (mode ?? "hybrid") &&
           JSON.stringify(job.request?.tasks) === JSON.stringify(tasks) &&
           (job.request?.autoRepair === true) === (autoRepair === true));
-    try {
-      attempt.confirmed = matches(await send(path, {
-        ...input, requestId: attempt.id, remoteConsent,
-        ...(!previousJobId && mode ? {batchId: batchId ??= attempt.id} : {}),
-      }));
-    } catch (error) {
-      // A definite refusal should keep its own explanation, not look like a lost receipt.
-      if ((error.status >= 400 && error.status < 500) || error.code === "queueFull") throw error;
+    const body = {
+      ...input, requestId: attempt.id, remoteConsent,
+      ...(!previousJobId && mode ? {batchId: batchId ??= attempt.id} : {}),
+    };
+    // At most 36 bounded probes, with five-second spacing. Never replay a
+    // transport failure, a generic 503, or a response with unknown identity.
+    let remainingPolls = 36;
+    for (;;) {
+      try {
+        attempt.confirmed = matches(await send(path, body));
+        break;
+      } catch (error) {
+        if (releaseDraining(error)) {
+          let open = false;
+          while (remainingPolls > 0) {
+            remainingPolls--;
+            await delay(5000);
+            try {
+              const health = await read("/health", { cache: "no-store", signal: AbortSignal.timeout(4000) });
+              if (health?.status === "ready" && health.annotationAdmission === "open") {
+                open = true;
+                break;
+              }
+            } catch { /* The service may be restarting. A failed probe is not permission to repost. */ }
+          }
+          if (open) continue;
+          throw Object.assign(new Error("服务器仍在维护，本次尚未受理；请维护完成后重试。"), {status:503,code:"releaseDraining"});
+        }
+        // A definite refusal should keep its own explanation, not look like a lost receipt.
+        if ((error.status >= 400 && error.status < 500) || error.code === "queueFull") throw error;
+        break;
+      }
     }
     if (!attempt.confirmed) {
       try {

@@ -49,11 +49,15 @@ export function localItems(task, text, nlp, tokens = []) {
   requireValue(localTasks.has(task), "localTaskUnsupported");
   const ethnonyms = ["ner","pos","segmentation"].includes(task) ? ethnonymRanges(text) : new Map();
   if (task === "ner") {
-    requireValue(hanlpStageUsable(nlp, "rows") || nlp?.uie?.state === "ready", "localNlpUnavailable");
+    const fullScan=hanlpStageUsable(nlp,"rows") || nlp?.uie?.state==="ready";
+    const partialScan=nlp?.uie?.state==="partial" && Array.isArray(nlp.uie.rows) && nlp.uie.rows.length>0;
+    requireValue(fullScan || partialScan, "localNlpUnavailable");
     // Match within sentence boundaries, independent of the provider prompt budget.
     const impossibleDates=impossibleGregorianDates(text);
     const rows = new Map(), bySurface = new Map();
     let cachedPositions = 0;
+    const surviving=new Set(partialScan ? nlp.uie.rows.map(row=>JSON.stringify(row)) : []);
+    let groundedSurvivor=false;
     const indexAt = (word, start) => {
       if (bySurface.has(word)) return bySurface.get(word).get(start) ?? -1;
       const starts = positions(text,word);
@@ -74,13 +78,17 @@ export function localItems(task, text, nlp, tokens = []) {
           return end !== undefined && absoluteEnd<=end;
         })) continue;
         const index = indexAt(word,absoluteStart);
-        if(index>=0)rows.set(JSON.stringify([word,label,index]),{itemText:word,label,occurrence:index});
+        if(index>=0){
+          rows.set(JSON.stringify([word,label,index]),{itemText:word,label,occurrence:index});
+          if(surviving.has(JSON.stringify([absoluteStart,absoluteEnd,label]))) groundedSurvivor=true;
+        }
       }
     }
     for(const {word,label,start} of maskedPeople(text)){
       const occurrence=indexAt(word,start);
       if(occurrence>=0) rows.set(JSON.stringify([word,label,occurrence]),{itemText:word,label,occurrence});
     }
+    requireValue(fullScan || groundedSurvivor, "localNlpUnavailable");
     return convertItems(task,[...rows.values()],text);
   }
   if (task === "keywords") {

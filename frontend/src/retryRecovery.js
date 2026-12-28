@@ -2,7 +2,7 @@
 // The server enforces idempotency even if a delayed first POST arrives after a 404.
 import { createAnnotationSubmitter, createRequestId } from "./requestIdentity.js";
 
-export function createRetryRecovery(send, read, { viewer, storage, issueId = createRequestId } = {}) {
+export function createRetryRecovery(send, read, { viewer, storage, issueId = createRequestId, delay } = {}) {
   const memory = new Map();
   function get(key) {
     if (memory.has(key)) return memory.get(key);
@@ -38,7 +38,7 @@ export function createRetryRecovery(send, read, { viewer, storage, issueId = cre
     }
     set(key,id);
     try {
-      await createAnnotationSubmitter(send,read,()=>id)(input);
+      await createAnnotationSubmitter(send,read,()=>id,delay)(input);
       set(key,null);
       return {id, recovered:false};
     } catch(e) {
@@ -47,7 +47,7 @@ export function createRetryRecovery(send, read, { viewer, storage, issueId = cre
         if (existing) return existing;
         throw unknown();
       }
-      if (!prior && (e.status>=400 && e.status<500 || e.code==="queueFull")) set(key,null);
+      if (!prior && (e.status>=400 && e.status<500 || e.code==="queueFull" || e.code==="releaseDraining")) set(key,null);
       throw e;
     }
   };

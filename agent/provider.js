@@ -8,6 +8,7 @@ import { hash, requireValue } from "./contract.js";
 import {
   systemPrompt,
   promptVersion,
+  hybridNerReferenceRepairVersion,
   promptForTasks,
   buildUserMessage,
 } from "./prompts.js";
@@ -173,6 +174,7 @@ export async function generate(config, text, tasks, context = {}) {
     durationMs: null,
     errorCode: null,
     promptVersion: context.assistant?.version ?? promptVersion,
+    ...(context.nerReferenceRepair === true && tasks.includes("ner") ? { repairPromptVersion:hybridNerReferenceRepairVersion } : {}),
     // 仅说明本次请求是否具备可复用的稳定前缀，以及估算长度（estimate，不是计费数字）。
     cacheScope: "prefix",
     stablePrefixTokensEstimate: estimateStablePrefixTokens(context.assistant?.prefix ?? systemPrompt),
