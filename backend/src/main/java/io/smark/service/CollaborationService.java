@@ -22,6 +22,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @Service
 @org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization
 public class CollaborationService {
+    private static final String AUTO_CLAIM_NOTE = "首次标注自动认领";
     private final WorkspaceRepository repository;
     private final TransactionTemplate transaction;
     public final boolean enabled;
@@ -191,8 +192,8 @@ public class CollaborationService {
             """, assignment, documentId, actor, timestamp);
         db.update("""
             INSERT INTO assignmentEvent(id,assignmentId,actorId,fromState,toState,snapshotId,note,createdAt)
-            SELECT ?,id,?,'','assigned','','首次标注自动认领',? FROM annotationAssignment WHERE id=?
-            """, WorkspaceService.identity(), actor, timestamp, assignment);
+            SELECT ?,id,?,'','assigned','',?,? FROM annotationAssignment WHERE id=?
+            """, WorkspaceService.identity(), actor, AUTO_CLAIM_NOTE, timestamp, assignment);
     }
 
     public Object assignmentSummary() {
@@ -230,14 +231,21 @@ public class CollaborationService {
     /** Show actual actors only. Legacy assignments with no event have no known dispatcher. */
     public Object activity() {
         current();
-        return repository.jdbc().queryForList("""
-            SELECT e.id,e.createdAt,e.toState,u.username,u.id AS avatarUserId,v.avatar,p.revision AS avatarRevision,d.title,d.id AS documentId
+        var events=repository.jdbc().queryForList("""
+            SELECT e.id,e.createdAt,e.toState,u.username,u.id AS avatarUserId,v.avatar,p.revision AS avatarRevision,
+                   d.title,d.id AS documentId,
+                   CASE WHEN e.fromState='' AND e.toState='assigned' AND e.note=? AND e.actorId=a.assigneeId
+                        THEN 1 ELSE 0 END AS autoClaim
             FROM assignmentEvent e JOIN annotationAssignment a ON a.id=e.assignmentId
             JOIN textDocument d ON d.id=a.documentId JOIN workspaceUser u ON u.id=e.actorId
             LEFT JOIN workspaceAvatar v ON v.userId=u.id
             LEFT JOIN workspaceAvatarUpload p ON p.userId=u.id
             ORDER BY e.createdAt DESC,e.id DESC LIMIT 30
-            """);
+            """, AUTO_CLAIM_NOTE);
+        // MySQL CASE is numeric. The public projection is always a JSON boolean, never the note.
+        for (var event : events)
+            event.put("autoClaim", ((Number)event.get("autoClaim")).intValue()==1);
+        return events;
     }
     public Object team() {
         current();

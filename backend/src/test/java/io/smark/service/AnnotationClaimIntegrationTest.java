@@ -105,6 +105,21 @@ class AnnotationClaimIntegrationTest {
         actor.set("admin");collaboration.assign(json("{\"documentId\":\"explicit\",\"assigneeId\":\"user2\",\"reviewerId\":\"admin\"}"));
         actor.set("user1");workspace.saveSnapshot("explicit",saveBody("explicit",1,true));
         assertEquals("user2",owner("explicit"));assertEquals(1,count("SELECT COUNT(*) FROM assignmentEvent WHERE assignmentId=?",task("explicit")));
+        JsonNode activity=mapper.valueToTree(collaboration.activity());
+        var autoClaimEvents=new ArrayList<JsonNode>();var manualEvents=new ArrayList<JsonNode>();
+        for (var event:activity) {
+            assertTrue(event.path("autoClaim").isBoolean(),"The wire contract is a boolean");
+            assertFalse(event.has("note"),"Activity must not expose internal notes");
+            if (!"assigned".equals(event.path("toState").asText())) {
+                assertFalse(event.path("autoClaim").asBoolean());continue;
+            }
+            switch (event.path("documentId").asText()) {
+                case "solo" -> autoClaimEvents.add(event);
+                case "explicit" -> manualEvents.add(event);
+            }
+        }
+        assertEquals(1,autoClaimEvents.size());assertTrue(autoClaimEvents.getFirst().path("autoClaim").asBoolean());
+        assertEquals(1,manualEvents.size());assertFalse(manualEvents.getFirst().path("autoClaim").asBoolean());
         doThrow(new IllegalStateException("synthetic counter failure")).when(metrics).record(anyString(),eq("rollback"),anyString(),any());
         assertThrows(IllegalStateException.class,()->workspace.saveSnapshot("rollback",saveBody("rollback",1,true)));
         assertEquals(0,count("SELECT COUNT(*) FROM annotationSnapshot WHERE documentId='rollback'"));

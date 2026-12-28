@@ -2,7 +2,7 @@
 
 ## 团队进度与首次标注
 
-`GET /api/v1/assignments/summary` 返回 `{assigned, completed, unassigned, total, members}`。总数不含回收站，已完成指已验收的已分配文本；分母为零时无完成进度。成员数包含没有任务的活跃账号。`GET /api/v1/team` 同时返回服务端角色 `role`。
+`GET /api/v1/assignments/summary` 返回 `{assigned, completed, unassigned, total, members}`。总数不含回收站，已完成指已验收的已分配文本；分母为零时无完成进度。成员数包含没有任务的活跃账号。`GET /api/v1/team` 同时返回服务端角色 `role`。`GET /api/v1/activity` 的事件附带布尔值 `autoClaim`；只有首次标注自动认领事件为 true，主动派发及后续流转始终为 false，内部事件备注不包含在活动流中。
 
 自动认领随首份有效快照或当前修订的有效异步候选一起提交，不由客户端先行派发。查看、空结果及失败不会产生分配。自动任务尚未提交时 `reviewerId` 可能为 null、`reviewerName` 为“待指定”；其余任务流转与权限见[协作契约](collaboration-contract.md)。
 
