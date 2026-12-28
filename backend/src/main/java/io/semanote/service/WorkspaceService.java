@@ -96,8 +96,18 @@ public class WorkspaceService {
         return documents(query,pending,selection,false);
     }
     public Object documents(DocumentQuery query, boolean pending, boolean selection, boolean annotated) {
+        return documents(query,pending,selection,annotated,"all");
+    }
+    public Object documents(DocumentQuery query, boolean pending, boolean selection, boolean annotated, String assignment) {
+        String assigneeId=null;
+        switch (assignment) {
+            case "all" -> {}
+            case "mine" -> assigneeId=collaboration.current().get("id").toString();
+            case "unassigned" -> collaboration.requireAdmin();
+            default -> throw new ApiFailure(400,"invalidFilter","未知的任务筛选。");
+        }
         DocumentQueries.Filters filters = new DocumentQueries.Filters(query.archived(), query.source(),
-                query.query(), DocumentQuery.likePattern(query.query()), pending, annotated);
+                query.query(), DocumentQuery.likePattern(query.query()), pending, annotated, assignment, assigneeId);
         if (selection) return repository.jdbc().queryForList(DocumentQueries.selectionSql(filters, scope()),
                 DocumentQueries.countParameters(filters));
         if (query.wantsFull()) return listRows(filters, true);
@@ -234,74 +244,87 @@ public class WorkspaceService {
     }
 
     public Map<String, Integer> archiveSelection(JsonNode rows) {
-        var entries = new ArrayList<>(selectionVersions(rows).entrySet());
-        transaction.executeWithoutResult(status -> {
-            var timestamp = now();
-            for (int i = 0; i < entries.size(); i += 500) {
-                var chunk = entries.subList(i, Math.min(i + 500, entries.size()));
-                List<Object> params = new ArrayList<>();
-                params.add(timestamp);
-                chunk.forEach(entry -> { params.add(entry.getKey()); params.add(entry.getValue()); });
-                String pairs = String.join(",", java.util.Collections.nCopies(chunk.size(), "(?,?)"));
-                int changed = repository.jdbc().update("UPDATE textDocument SET archived=1,"
-                        + "rowVersion=rowVersion+1,updatedAt=? WHERE archived=0 AND (id,rowVersion) IN ("
-                        + pairs + ")", params.toArray());
-                if (changed != chunk.size()) conflict();
-            }
-        });
-        invalidateCaches();
-        return Map.of("count", entries.size());
+        var versions=selectionVersions(rows);
+        changeTrash(versions, false);
+        return Map.of("count",versions.size());
     }
 
-    /** Purge archived versions only. Preserve review history and active jobs. */
     public Object purge(String id, JsonNode body) {
-        purgeVersions(Map.of(id,expectedVersion(body)));
+        changeTrash(Map.of(id,expectedVersion(body)),true);
         return Map.of("deleted",true);
     }
 
     public Map<String, Integer> purgeSelection(JsonNode rows) {
-        var versions = selectionVersions(rows);
-        purgeVersions(versions);
-        return Map.of("count", versions.size());
+        var versions=selectionVersions(rows);
+        changeTrash(versions,true);
+        return Map.of("count",versions.size());
     }
 
-    // Batch values come only from the confirmed selection. A later conflict rolls back earlier chunks.
-    private void purgeVersions(Map<String, Long> versions) {
-        var entries = new ArrayList<>(versions.entrySet());
+    /** Lock in the same order as submission. Every selected version changes, or none do. */
+    private void changeTrash(Map<String,Long> versions, boolean purge) {
+        var entries=new ArrayList<>(versions.entrySet());
         entries.sort(Map.Entry.comparingByKey());
-        transaction.executeWithoutResult(status -> {
-            var db = repository.jdbc();
-            for (int offset = 0; offset < entries.size(); offset += 300) {
-                var chunk = entries.subList(offset, Math.min(entries.size(), offset + 300));
-                Object[] ids = chunk.stream().map(Map.Entry::getKey).toArray();
-                String in = " IN (" + String.join(",", java.util.Collections.nCopies(ids.length, "?")) + ")";
-                // Acquire annotationAssignment locks before textDocument to match saveSnapshot/transition lock order.
-                boolean hasAssignments = !db.queryForList(
-                        "SELECT id FROM annotationAssignment WHERE documentId" + in + " ORDER BY documentId FOR UPDATE", ids).isEmpty();
-                var params = new ArrayList<Object>();
-                chunk.forEach(entry -> { params.add(entry.getKey()); params.add(entry.getValue()); });
-                String pairs = String.join(",", java.util.Collections.nCopies(chunk.size(), "(?,?)"));
-                if (db.queryForList("SELECT id FROM textDocument WHERE archived=TRUE AND (id,rowVersion) IN ("
-                        + pairs + ") ORDER BY id FOR UPDATE", params.toArray()).size() != chunk.size()) conflict();
-                if (hasAssignments || !db.queryForList("SELECT id FROM annotationJob WHERE documentId" + in
-                        + " AND state IN ('queued','running') FOR UPDATE", ids).isEmpty())
-                    throw new ApiFailure(409,"linkedDocument","选中文本关联协作记录或未结束的任务，本次未删除任何文本。");
-                for (String table : List.of("textRevision","annotationSnapshot"))
-                    db.update("DELETE FROM versionAuthor WHERE versionId IN (SELECT id FROM " + table + " WHERE documentId" + in + ")", ids);
-                db.update("UPDATE annotationSnapshot SET baseSnapshotId=NULL WHERE documentId" + in, ids);
-                for (String table : List.of("snapshotKeywordCount","snapshotLabelCount","snapshotMetrics","annotationSnapshot","annotationJob","textRevision"))
-                    db.update("DELETE FROM " + table + " WHERE documentId" + in, ids);
-                if (db.update("DELETE FROM textDocument WHERE archived=TRUE AND id" + in, ids) != ids.length) conflict();
+        var actor=collaboration.current();
+        var actorId=actor.get("id").toString();
+        for (int attempt=1; ;attempt++) {
+            try {
+                transaction.executeWithoutResult(status -> {
+                    var db=repository.jdbc();
+                    for(int offset=0; offset<entries.size(); offset+=300) {
+                        var chunk=entries.subList(offset,Math.min(entries.size(),offset+300));
+                        Object[] ids=chunk.stream().map(Map.Entry::getKey).toArray();
+                        String in=" IN (" + String.join(",",java.util.Collections.nCopies(ids.length,"?")) + ")";
+                        var locked=db.queryForList("SELECT documentId,assigneeId FROM annotationAssignment WHERE documentId"+in+" ORDER BY documentId FOR UPDATE",ids);
+                        // Shared files can be archived; only their assignee or an administrator can cancel someone’s dispatch.
+                        if(!purge && !"admin".equals(actor.get("role")) && locked.stream().anyMatch(row->!actorId.equals(row.get("assigneeId"))))
+                            throw new ApiFailure(403,"accessDenied","已分配的文本仅可由标注员本人或管理员移入回收站。");
+                        var params=new ArrayList<Object>(); params.add(purge);
+                        chunk.forEach(entry->{params.add(entry.getKey());params.add(entry.getValue());});
+                        String pairs=String.join(",",java.util.Collections.nCopies(ids.length,"(?,?)"));
+                        if(db.queryForList("SELECT id FROM textDocument WHERE archived=? AND (id,rowVersion) IN ("+pairs+") ORDER BY id FOR UPDATE",params.toArray()).size()!=chunk.size()) conflict();
+                        // Review history survives archival without keeping a live task. Old recycled rows may still have assignments.
+                        if(!purge && !locked.isEmpty()) {
+                            var historyArgs=new ArrayList<Object>();historyArgs.add(actorId);historyArgs.add(now());historyArgs.addAll(java.util.Arrays.asList(ids));
+                            db.update("INSERT INTO recycledAssignment(id,documentId,closedBy,closedAt,assignmentJson,eventsJson) SELECT a.id,a.documentId,?,?,"
+                                    +"JSON_OBJECT('assigneeId',a.assigneeId,'reviewerId',a.reviewerId,'state',a.state,'snapshotId',a.snapshotId,'reviewNote',a.reviewNote,'rowVersion',a.rowVersion,'updatedAt',a.updatedAt),"
+                                    +"COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('id',e.id,'actorId',e.actorId,'fromState',e.fromState,'toState',e.toState,'snapshotId',e.snapshotId,'note',e.note,'createdAt',e.createdAt)) FROM assignmentEvent e WHERE e.assignmentId=a.id),JSON_ARRAY()) "
+                                    +"FROM annotationAssignment a WHERE a.documentId"+in,historyArgs.toArray());
+                        }
+                        db.update("DELETE e FROM assignmentEvent e JOIN annotationAssignment a ON a.id=e.assignmentId WHERE a.documentId"+in,ids);
+                        db.update("DELETE FROM annotationAssignment WHERE documentId"+in,ids);
+                        if(!purge) {
+                            var args=new ArrayList<Object>();args.add(now());args.addAll(java.util.Arrays.asList(ids));
+                            db.update("UPDATE annotationJob SET state='interrupted',errorMessage='文本已移入回收站',updatedAt=? WHERE state IN ('queued','running') AND documentId"+in,args.toArray());
+                            if(db.update("UPDATE textDocument SET archived=TRUE,rowVersion=rowVersion+1,updatedAt=? WHERE id"+in,args.toArray())!=ids.length) conflict();
+                            continue;
+                        }
+                        for(String table:List.of("textRevision","annotationSnapshot")) {
+                            String idsQuery=" WHERE versionId IN (SELECT id FROM "+table+" WHERE documentId"+in+")";
+                            db.update("DELETE FROM versionAuthorIdentity"+idsQuery,ids);
+                            db.update("DELETE FROM versionAuthor"+idsQuery,ids);
+                        }
+                        db.update("UPDATE annotationSnapshot SET baseSnapshotId=NULL WHERE documentId"+in,ids);
+                        for(String table:List.of("snapshotKeywordCount","snapshotLabelCount","snapshotMetrics","annotationSnapshot","annotationJob","textRevision"))
+                            db.update("DELETE FROM "+table+" WHERE documentId"+in,ids);
+                        if(db.update("DELETE FROM textDocument WHERE archived=TRUE AND id"+in,ids)!=ids.length) conflict();
+                    }
+                });
+                break;
+            } catch(org.springframework.dao.PessimisticLockingFailureException race) {
+                if(attempt==3) throw new ApiFailure(409,"busyDocument","并发操作尚未结束，请刷新再试；本批没有更改。");
             }
-        });
+        }
         invalidateCaches();
     }
 
     public Map<String, Object> archive(String documentId, JsonNode body) {
         if (!body.path("archived").isBoolean()) throw new ApiFailure(400, "invalidArchive", "请明确归档或恢复。");
-        int changed = repository.jdbc().update("UPDATE textDocument SET archived=?,rowVersion=rowVersion+1,updatedAt=? WHERE id=? AND rowVersion=?", body.path("archived").asBoolean(), now(), documentId, expectedVersion(body));
-        if (changed != 1) { document(documentId); conflict(); }
-        invalidateCaches();
+        if(body.path("archived").asBoolean()) changeTrash(Map.of(documentId,expectedVersion(body)),false);
+        else {
+            int changed=repository.jdbc().update("UPDATE textDocument SET archived=FALSE,rowVersion=rowVersion+1,updatedAt=? WHERE id=? AND rowVersion=? AND archived=TRUE",now(),documentId,expectedVersion(body));
+            if(changed!=1){document(documentId);conflict();}
+            invalidateCaches();
+        }
         return document(documentId);
     }
 
@@ -362,6 +385,9 @@ public class WorkspaceService {
                 String username = author();
                 repository.jdbc().batchUpdate("INSERT INTO versionAuthor VALUES (?,?)",
                         revisions.stream().map(row -> new Object[]{row[0], username}).toList());
+                String actorId=authorId();
+                if(actorId!=null) repository.jdbc().batchUpdate("INSERT INTO versionAuthorIdentity(versionId,userId) VALUES (?,?)",
+                        revisions.stream().map(row -> new Object[]{row[0],actorId}).toList());
                 progress.accept(ids.size(), selected.size());
             }
             return ids;
@@ -378,14 +404,22 @@ public class WorkspaceService {
         return user == null ? "系统" : user.get("username").toString();
     }
 
+    private String authorId() {
+        var actor=collaboration==null?null:collaboration.current();
+        return actor==null?null:actor.get("id").toString();
+    }
+
     private void recordAuthor(String versionId) {
         repository.jdbc().update("INSERT INTO versionAuthor VALUES (?,?)", versionId, author());
+        String actorId=authorId();
+        if(actorId!=null) repository.jdbc().update("INSERT INTO versionAuthorIdentity(versionId,userId) VALUES (?,?)",versionId,actorId);
     }
 
     public Map<String, Object> history(String documentId) {
         repository.one("SELECT id FROM textDocument WHERE id=?", documentId);
-        return Map.of("revisions", repository.jdbc().queryForList("SELECT r.*,a.username FROM textRevision r LEFT JOIN versionAuthor a ON a.versionId=r.id WHERE documentId=? ORDER BY revisionNumber DESC", documentId),
-                "snapshots", repository.jdbc().queryForList("SELECT id,revisionId,producerKind,baseSnapshotId,jobId,createdAt,a.username FROM annotationSnapshot s LEFT JOIN versionAuthor a ON a.versionId=s.id WHERE documentId=? ORDER BY createdAt DESC,id", documentId));
+        String authors=" LEFT JOIN versionAuthor a ON a.versionId=v.id LEFT JOIN versionAuthorIdentity actor ON actor.versionId=v.id LEFT JOIN workspaceAvatar face ON face.userId=actor.userId LEFT JOIN workspaceAvatarUpload au ON au.userId=actor.userId ";
+        return Map.of("revisions", repository.jdbc().queryForList("SELECT v.*,a.username,actor.userId AS authorId,face.avatar,au.revision AS avatarRevision FROM textRevision v"+authors+"WHERE v.documentId=? ORDER BY v.revisionNumber DESC", documentId),
+                "snapshots", repository.jdbc().queryForList("SELECT v.id,v.revisionId,v.producerKind,v.baseSnapshotId,v.jobId,v.createdAt,a.username,actor.userId AS authorId,face.avatar,au.revision AS avatarRevision FROM annotationSnapshot v"+authors+"WHERE v.documentId=? ORDER BY v.createdAt DESC,v.id", documentId));
     }
 
     public Map<String, Object> saveSnapshot(String documentId, JsonNode body) {

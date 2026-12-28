@@ -51,7 +51,11 @@ public final class DocumentQueries {
     private static final String FULL_COLUMNS = LIST_COLUMNS + ",r.textBody";
 
     /** Filter values of one list request; {@code pattern} is the escaped LIKE pattern. */
-    public record Filters(Boolean archived, String source, String query, String pattern, boolean pending, boolean annotated) {
+    public record Filters(Boolean archived, String source, String query, String pattern, boolean pending, boolean annotated,
+                          String assignment, String assigneeId) {
+        public Filters(Boolean archived,String source,String query,String pattern,boolean pending,boolean annotated) {
+            this(archived,source,query,pattern,pending,annotated,"all",null);
+        }
         public Filters(Boolean archived,String source,String query,String pattern,boolean pending) {
             this(archived,source,query,pattern,pending,false);
         }
@@ -73,6 +77,10 @@ public final class DocumentQueries {
                     + "WHERE j.documentId=d.id AND j.revisionId=d.currentRevisionId "
                     + "AND j.state IN ('success','partialFailure')))");
         }
+        if ("mine".equals(filters.assignment()))
+            sql.append(" AND d.archived=FALSE AND EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id AND a.assigneeId=?)");
+        else if ("unassigned".equals(filters.assignment()))
+            sql.append(" AND d.archived=FALSE AND NOT EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id)");
         if (filters.archived() != null) sql.append(" AND d.archived=?");
         if (!"all".equals(filters.source())) {
             // sourceJson->>'$.kind' is 'corpus', 'import' or 'manual'.
@@ -84,6 +92,7 @@ public final class DocumentQueries {
 
     private static List<Object> whereParameters(Filters filters) {
         List<Object> values = new ArrayList<>(5);
+        if ("mine".equals(filters.assignment())) values.add(filters.assigneeId());
         if (filters.archived() != null) values.add(filters.archived());
         if (!"all".equals(filters.source())) values.add(filters.source());
         if (filters.hasKeyword()) { values.add(filters.pattern()); values.add(filters.pattern()); }

@@ -320,3 +320,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
     <ModelPicker v-model="provider" :providers="providers" @configure="emit('configure')"/>
   </header>
 </template>
+
+<style scoped>
+.sidebar-footer .brand>.member-avatar{width:29px;height:29px}
+</style>

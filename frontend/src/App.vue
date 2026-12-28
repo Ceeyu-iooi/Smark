@@ -742,7 +742,7 @@ async function importFiles(files) {
 const archiveBusy = ref(false);
 async function archiveDocuments(rows) {
   if (archiveBusy.value) return;
-  if (!window.confirm('将选中的 ' + rows.length + ' 份文本移入回收站？可以恢复。')) return;
+  if (!window.confirm('将选中的 ' + rows.length + ' 份文本移入回收站？原文和标注历史可恢复；现有分配会解除，未完成的标注任务会终止。')) return;
   if (!leaveDraft()) return;
   archiveBusy.value = true;
   try {
@@ -1993,7 +1993,7 @@ async function applySuggestion({task,items,additional=[]},done){
               </button>
             </div>
 
-            <Skeleton v-if="loading" :layout="page"/>
+            <template v-if="loading"><Skeleton v-if="page!=='collaboration' && page!=='users'" :layout="page"/></template>
             <div v-else-if="loadError && !meta" class="empty-state">
               <h2>暂时无法读取工作空间</h2>
               <p>请检查服务连接后重试。</p>

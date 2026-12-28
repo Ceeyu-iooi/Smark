@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { eventLayout, relationshipLayout, nodeWidth, nodeHeight } from "../src/graphLayout.js";
-import { directedRelationships, orderedEvents, relationshipGraph } from "../src/graphPresentation.js";
+import { directedRelationships, orderedEvents, eventSequenceLinks, relationshipGraph } from "../src/graphPresentation.js";
 
 const relation = (from, to, label, itemId) => ({
   itemId, label, subject: { itemText: from }, object: { itemText: to }, itemText: from + label + to,
@@ -55,7 +55,7 @@ test("independent label rails avoid overlaps across hubs, reciprocal edges, cycl
   assert.equal(eventIsolated.groups[0].label, "未关联的事件");
 });
 
-test("complete dates sort first, ties use original spans; ambiguous times stay separate", () => {
+test("dated passages anchor one narrative; undated passages stay with their source instead of gaining dates", () => {
   const event = (start, ...dates) => ({
     spans: [{ start }], roles: { time: dates.map(itemText => ({ itemText })) },
   });
@@ -67,11 +67,15 @@ test("complete dates sort first, ties use original spans; ambiguous times stay s
   assert.equal(orderedEvents([event(1, "2024-03-01 27:30")])[0].timestamp, null);
   assert.equal(orderedEvents([event(1, "2024年3月1日下午3点")])[0].timestamp, Date.UTC(2024, 2, 1));
   const ordered = orderedEvents(items);
-  assert.deepEqual(ordered.map(entry => entry.item.spans[0].start), [15, 6, 10, 4, 8, 12, 14, 22, 24]);
+  assert.deepEqual(ordered.map(entry => entry.item.spans[0].start), [15, 22, 24, 4, 6, 8, 10, 12, 14]);
   const layout = eventLayout(ordered.map(entry => ({ ...entry, dated: entry.timestamp !== null })));
-  assert.deepEqual(layout.groups.map(group => group.count), [3, 6]);
-  assert.equal(layout.groups[0].sameDay, true);
-  assert.ok(layout.positions[3][1] > layout.positions[2][1] + nodeHeight);
+  assert.deepEqual(layout.groups.map(group => group.count), [9]);
+  assert.equal(layout.groups[0].readingOrder,true);
+  assert.equal(ordered.filter(row=>row.timestamp===null).length,6);
+  assert.equal(eventSequenceLinks(ordered).length,8);
+  assert.ok(eventSequenceLinks(ordered).every(link=>link.readingOrder && !link.sameDay));
+  assert.deepEqual(eventSequenceLinks([event(1),event(2)].map(()=>({timestamp:1})))[0].sameDay,true);
+  assert.deepEqual(orderedEvents([event(10),event(2)]).map(e=>e.item.spans[0].start),[2,10]);
 });
 
 test("timeline has bounded, disjoint slots for every date/unknown split at desktop and narrow widths", () => {

@@ -164,3 +164,16 @@ CREATE TABLE IF NOT EXISTS documentChat (
   PRIMARY KEY (documentId,userId),
   CONSTRAINT chatDocument FOREIGN KEY (documentId) REFERENCES textDocument(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- Closed dispatch is an audit receipt, not a live assignment. Restoring a text never reopens it.
+CREATE TABLE IF NOT EXISTS recycledAssignment (
+  id CHAR(36) PRIMARY KEY, documentId CHAR(36) NOT NULL, closedBy VARCHAR(64) NOT NULL,
+  closedAt VARCHAR(32) NOT NULL, assignmentJson JSON NOT NULL, eventsJson JSON NOT NULL,
+  KEY recycledAssignmentDocument(documentId),
+  CONSTRAINT recycledAssignmentDocumentFK FOREIGN KEY(documentId) REFERENCES textDocument(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- Stable author identity for new revisions. Legacy name-only records use initials, never an unrelated account.
+CREATE TABLE IF NOT EXISTS versionAuthorIdentity (
+  versionId CHAR(36) PRIMARY KEY, userId VARCHAR(36) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

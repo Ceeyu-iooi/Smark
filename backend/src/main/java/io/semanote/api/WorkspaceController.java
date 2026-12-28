@@ -74,10 +74,11 @@ public class WorkspaceController {
                             @RequestParam(required = false) String fields,
                             @RequestParam(defaultValue = "false") boolean pending,
                             @RequestParam(defaultValue = "false") boolean annotated,
-                            @RequestParam(defaultValue = "false") boolean selection) {
+                            @RequestParam(defaultValue = "false") boolean selection,
+                            @RequestParam(defaultValue = "all") String assignment) {
         if (pending && annotated) throw new ApiFailure(400, "invalidFilter", "不能同时筛选待标注与已标注文本。");
-        if (!annotated && !pending && !selection && !io.semanote.service.DocumentQuery.isPaged(page, size, query, archived, source, fields)) return workspace.documents();
-        return workspace.documents(io.semanote.service.DocumentQuery.parse(page, size, query, archived, source, fields), pending, selection, annotated);
+        if ("all".equals(assignment) && !annotated && !pending && !selection && !io.semanote.service.DocumentQuery.isPaged(page, size, query, archived, source, fields)) return workspace.documents();
+        return workspace.documents(io.semanote.service.DocumentQuery.parse(page, size, query, archived, source, fields), pending, selection, annotated, assignment);
     }
     @GetMapping("/documents/pinned")
     public Object pinned(@RequestParam List<String> ids) {

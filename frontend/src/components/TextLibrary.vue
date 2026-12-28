@@ -34,7 +34,14 @@ const statuses = computed(() => indexDocumentStatus(shown.value, props.jobs));
 const pages = computed(() => Math.max(1, Math.ceil(total.value / 24)));
 const selected = computed(() => shown.value.find(row => row.id === selectedId.value));
 const checked = computed(() => shown.value.filter(row => selection.value.has(row.id)).length);
+const admin=computed(()=>sessionUser.value?.authEnabled && sessionUser.value.role==="admin");
+const filters=computed(()=>[
+  ["done","已标注"],["todo","待标注"],["all","全部"],
+  ...(sessionUser.value?.authEnabled?[["mine","我的任务"]]:[]),
+  ...(admin.value?[["unassigned","待分配"]]:[]),["archived","回收站"],
+]);
 const scope = computed(() => new URLSearchParams({
+  assignment: ["mine","unassigned"].includes(filter.value)?filter.value:"all",
   query: query.value.trim(), archived: String(filter.value === "archived"),
   pending: String(filter.value === "todo"), annotated:String(filter.value==="done"),
 }).toString());
@@ -50,7 +57,7 @@ watch(scope, () => {
   selectedId.value = null;
 });
 watch(() => props.archivedBatch, () => selection.value.clear());
-watch(() => props.removedRow, row => selection.value.delete(row.id));
+watch(() => props.removedRow, row => { if (row) selection.value.delete(row.id); });
 watch(selected,row=>emit("select",row));
 watch([selectedId, () => selected.value?.currentSnapshotId], () => snapshot.value = null);
 let generation = 0;
@@ -102,7 +109,7 @@ function pick(row) {
 function remove(row) {
   if (
     window.confirm(
-      `将“${row.title}”移入回收站？原文和标注历史会保留，可以恢复。`,
+      `将“${row.title}”移入回收站？原文和标注历史可恢复；现有分配会解除，未完成的标注任务会终止。`,
     )
   )
     emit("archive", row, true);
@@ -126,9 +133,8 @@ async function loadAssignments(){
     if(ticket===taskRead){ assignments.value=null; assignmentError.value=error.message; }
   }
 }
-if(sessionUser.value?.authEnabled) watch(reload,loadAssignments,{immediate:true});
+if(sessionUser.value?.authEnabled) watch([reload,()=>props.documents],loadAssignments,{immediate:true});
 const selectedTask=computed(()=>assignments.value?.get(selectedId.value));
-const admin=computed(()=>sessionUser.value?.authEnabled && sessionUser.value.role==="admin");
 async function prepare(rows, purge=false) {
   targets.value=rows.map(({id,title,rowVersion})=>({id,title,rowVersion}));
   deleting.value=purge;
@@ -164,6 +170,7 @@ async function commit() {
     } else {
       await send("/assignments/batch",{documentIds:targets.value.map(item=>item.id),assigneeId:recipient.value,reviewerId:reviewer.value});
       await loadAssignments();
+      reload.value++;
       selection.value.clear();
     }
     emit("notice",deleting.value?"文本已彻底删除":"已分配 "+targets.value.length+" 份文本");
@@ -211,11 +218,7 @@ async function commit() {
         /></label>
         <div class="list-controls"><div v-slide class="switcher" aria-label="文本筛选">
           <button
-            v-for="[id, label] in [
-              ['done','已标注'], ['todo', '待标注'],
-              ['all', '全部'],
-              ['archived', '回收站'],
-            ]"
+            v-for="[id, label] in filters"
             :key="id"
             :aria-pressed="filter === id"
             :aria-selected="filter === id"
@@ -232,8 +235,8 @@ async function commit() {
         <div v-if="failure" class="feedback error-feedback" role="alert">
           {{ failure }} <button class="text-action" @click="reload++">重试</button>
         </div>
-        <Skeleton v-else-if="fetching"/>
-        <fieldset v-else-if="shown.length && (batch||selection.size)" class="batch-tools"
+        <Skeleton v-else-if="fetching" layout="library-list"/>
+        <fieldset v-else-if="shown.length && (batch||selection.size||filter==='archived')" class="batch-tools"
           :disabled="busy || selecting">
           <label><input type="checkbox" :checked="checked === shown.length"
             :indeterminate="checked > 0 && checked < shown.length"
@@ -258,7 +261,6 @@ async function commit() {
               :data-selected="selectedId === item.id"
             >
               <input
-                v-if="batch || !item.archived || selection.size"
                 :checked="selection.has(item.id)" :disabled="busy || selecting" @change="toggle(item, $event.target.checked)"
                 type="checkbox"
                 :value="item.id"
@@ -387,7 +389,7 @@ async function commit() {
   </div>
   <dialog ref="operation" class="flow-operation" @cancel="waiting && $event.preventDefault()">
       <h2>{{deleting?'彻底删除文本？':'分配文本 · '+targets.length+' 份'}}</h2>
-      <p v-if="deleting">将永久删除选中的 {{targets.length}} 份文本及其修订和标注快照，无法恢复。若包含协作记录或未结束的任务，整批保留。<br>{{targets.slice(0,3).map(row=>row.title).join("、")}}{{targets.length>3?" 等":""}}</p>
+      <p v-if="deleting">将永久删除选中的 {{targets.length}} 份文本及其修订和标注快照，无法恢复。相关任务和协作历史也会删除。若文本已恢复或版本发生变化，本批不会删除。<br>{{targets.slice(0,3).map(row=>row.title).join("、")}}{{targets.length>3?" 等":""}}</p>
       <template v-else>
         <label>标注成员<select v-model="recipient" class="form-select"><option value="">请选择成员</option><option v-for="m in members" :value="m.id">{{m.username}}</option></select></label>
         <label>验收成员<select v-model="reviewer" class="form-select"><option v-for="m in members" :disabled="m.id===recipient" :value="m.id">{{m.username}}</option></select></label>
@@ -398,3 +400,9 @@ async function commit() {
       <button class="btn btn-primary" :disabled="waiting||(!deleting&&(!recipient||recipient===reviewer||!members.length))" @click="commit">{{deleting?'确认彻底删除':'确认分配'}}</button></footer>
     </dialog>
 </template>
+
+<style scoped>
+.list-controls{flex-wrap:wrap;row-gap:6px}
+.list-controls>.switcher:first-child{display:flex;overflow:auto;max-width:100%;min-width:0}
+.list-controls>.switcher:first-child button{white-space:nowrap;flex-shrink:0}
+</style>

@@ -1,4 +1,5 @@
 <script setup>
+import { avatarSrc } from "../avatars.js";
 import VersionDiff from "./VersionDiff.vue";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { request } from "../api.js";
@@ -134,7 +135,7 @@ const diff = computed(() => {
           @click="choose(entry,$event.currentTarget)"
         >
           <strong><small class="saved-pill">✓ 已保存</small>{{ entry.label }}</strong
-          ><span>{{ entry.username || "作者未记录" }}</span
+          ><span class="revision-author"><img v-if="entry.authorId && (entry.avatarRevision || entry.avatar != null)" :src="avatarSrc({id:entry.authorId, avatar:entry.avatar, avatarRevision:entry.avatarRevision})" width="20" height="20" alt=""/><i v-else aria-hidden="true">{{ Array.from(entry.username || '·')[0] }}</i>{{ entry.username || "作者未记录" }}</span
           ><time>{{
             entry.createdAt
               ? new Date(entry.createdAt).toLocaleString("zh-CN")
@@ -161,5 +162,8 @@ const diff = computed(() => {
   </section>
 </template>
 <style scoped>
+.revision-entry .revision-author{display:inline-flex;align-items:center;gap:.4rem;font-size:.8125rem;line-height:1.4}
+.revision-author img,.revision-author i{width:20px;height:20px;display:grid;place-items:center;flex:none;border-radius:50%;object-fit:cover;background:var(--subtle,#edf1f8);color:var(--text);font-size:11px;font-style:normal;font-weight:600}
+
 .history-comparison{position:fixed;inset:auto;margin:0;width:min(680px,95vw);padding:16px;border:1px solid var(--accent-line);border-radius:17px;background:var(--raised);color:var(--text);box-shadow:0 18px 56px #18275229;overflow:auto;overscroll-behavior:contain}
 </style>

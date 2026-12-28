@@ -32,7 +32,7 @@ function associations(){
 }
 import { entityNames } from "../api.js";
 import {
-  relationshipGraph, orderedEvents, eventContext, assertionSourceContext, directedRelationships, judgmentIndex, judgmentLink, judgmentSharedNames,
+  relationshipGraph, orderedEvents, eventSequenceLinks, eventContext, assertionSourceContext, directedRelationships, judgmentIndex, judgmentLink, judgmentSharedNames,
 } from "../graphPresentation.js";
 import { workspaceDiagram } from "../archifyWorkspace.js";
 
@@ -149,12 +149,7 @@ const eventModel = computed(() => ({
       facts: eventFacts(item),
     }],
   })),
-  links: events.value.slice(1).flatMap(({ timestamp }, i) => {
-    if (timestamp === null) return [];
-    const sameDay = events.value[i].timestamp === timestamp;
-    return [{ id: "sequence-" + i, from: "event-" + i, to: "event-" + (i + 1), sameDay,
-      label: sameDay ? "同日 · 按原文排列" : "日期先后" }];
-  }),
+  links: eventSequenceLinks(events.value),
 }));
 const sharedModel=computed(()=>({title:'事件关系图',isolatedLabel:'未关联的事件',narrow:narrow.value,nodes:eventModel.value.nodes,links:associations()}))
 const model = computed(() => tab.value === "events" ? eventModel.value : tab.value==='shared'?sharedModel.value:relationModel.value);

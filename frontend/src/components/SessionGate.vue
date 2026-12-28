@@ -44,7 +44,7 @@ onMounted(check);
 <template>
   <Suspense v-if="sessionUser">
     <component :is="developerPage ? DeveloperCenter : App" v-bind="developerPage ? {} : { initialWorkspace }"/>
-    <template #fallback><Skeleton :layout="developerPage ? 'list' : 'dashboard'"/></template>
+    <template #fallback><Skeleton :layout="developerPage ? 'developer' : 'dashboard'"/></template>
   </Suspense>
   <main v-else class="session-page aurora">
     <section v-if="ready" class="entry-card">
