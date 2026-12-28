@@ -159,7 +159,13 @@ class AnnotationClaimIntegrationTest {
                 catch(ApiFailure e){assertEquals(409,e.status);return false;}finally{actor.remove();}
             });
             assertNotEquals(archive.get(20,TimeUnit.SECONDS),save.get(20,TimeUnit.SECONDS));
-            if (!archive.get()) workspace.archive("trashRace",mapper.createObjectNode().put("archived",true).put("rowVersion",2));
+            if (!archive.get()) {
+                var trash=mapper.createObjectNode().put("archived",true).put("rowVersion",2);
+                actor.set("user2");
+                assertEquals(403,assertThrows(ApiFailure.class,()->workspace.archive("trashRace",trash)).status);
+                actor.set("admin");
+                workspace.archive("trashRace",trash);
+            }
             assertEquals(0,count("SELECT COUNT(*) FROM annotationAssignment WHERE documentId='trashRace'"));
             int version=count("SELECT rowVersion FROM textDocument WHERE id='trashRace'");
             workspace.archive("trashRace",mapper.createObjectNode().put("archived",false).put("rowVersion",version));
