@@ -267,7 +267,7 @@ export async function recordCacheHit(config, tasks, jobId, text) {
     promptVersion,
   });
 }
-export function cacheIdentity(config, text) {
+export function cacheIdentity(config, text, isolatedProofread = false) {
   return hash(
     JSON.stringify([
       "source-contract-2.2",
@@ -278,6 +278,7 @@ export function cacheIdentity(config, text) {
       config.jsonMode,
       config.maxOutputTokens || 8192,
       "grounding-2.20.0",
+      ...(isolatedProofread ? ["isolated-proofread-v1"] : []),
       hash(systemPrompt),
       hash(text),
     ]),

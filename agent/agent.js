@@ -891,6 +891,9 @@ export async function annotate(
       (task) => layers[task].status !== "success",
     ),
     remoteTasks = mode === "local" ? [] : pending.filter((task) => task !== "paragraphs");
+  const isolatedProofread = remoteTasks.length === 1 && remoteTasks[0] === "errors" &&
+    config?.id === "aliyun" && config.model === "deepseek-v4.1-flash" &&
+    config.jsonMode !== false && config.baseUrl?.replace(/\/$/, "") === "https://dashscope.aliyuncs.com/compatible-mode/v1";
   if (remoteTasks.length) validateProvider(config);
   const judgment = pending.some(task => task === "ner" || assertionTasks.has(task))
     ? judgmentReconciler(request.text, mode) : null;
@@ -1104,7 +1107,7 @@ export async function annotate(
     const variants = useCache ? cacheVariants(config) : [];
     const cachePaths = useCache ? [chunk.text, ...chunk.originals].flatMap(source =>
       variants.map(variant =>
-        resolve(runtimeRoot, "annotation-cache", cacheIdentity(variant, source) + (mode === "model" ? ".model" : "") + ".json"))
+        resolve(runtimeRoot, "annotation-cache", cacheIdentity(variant, source, isolatedProofread) + (mode === "model" ? ".model" : "") + ".json"))
     ) : [];
     const retainedPosPath = useCache && chunk.previousTokens?.length && remoteTasks.includes("pos")
       ? resolve(runtimeRoot, "annotation-cache", hash(JSON.stringify([mode === "model" ? "retained-pos-model-v1" : "retained-pos-v1", cacheIdentity(variants[0], chunk.text), chunk.previousTokens])) + ".json")
@@ -1337,6 +1340,7 @@ export async function annotate(
             !retainedTokens?.length && modelTasks.includes("segmentation") ? initialGraphemes(chunk) : undefined;
           reply = await providerCall(config, chunk.text, modelTasks, {
             jobId: request.requestId,
+            ...(isolatedProofread ? { isolatedProofread: true } : {}),
             ...(sourceGraphemes ? {sourceGraphemes} : {}),
             ...(repair && mode==="model" && brokenGraphemes.length &&
                 modelTasks.some(task=>task==="segmentation" || task==="pos")
