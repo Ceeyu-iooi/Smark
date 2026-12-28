@@ -18,6 +18,13 @@ async function call(cookie,path,body,method=body===undefined?"GET":"POST",expect
 }
 async function login(username,secret){return (await call(null,"/auth/login",{username,password:secret})).cookie;}
 const admin=await login("admin",password);
+const noticeId="0.1.3.1-11";
+const adminAccount=(await call(admin,"/auth/me")).payload;
+await call(admin,"/auth/notices/"+noticeId,{userId:adminAccount.id});
+await call(admin,"/auth/notices/"+noticeId,{userId:adminAccount.id});
+check("current preview acknowledgement persists once",(await call(admin,"/auth/me")).payload.seenEditions.filter(value=>value===noticeId).length===1);
+await call(admin,"/auth/notices/unknown-edition",{userId:adminAccount.id},"POST",400);
+
 check("anonymous cannot read workspace",(await call(null,"/documents",undefined,"GET",401)).payload.error);
 const secret=randomBytes(18).toString("hex");
 await call(admin,"/users",{username:"visitor",password:secret,role:"member"});
