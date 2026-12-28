@@ -1,15 +1,14 @@
 <script setup>
 import {useWorkspaceTable} from "../workspaceTable.js";
 import SortHeader from "./SortHeader.vue";
-import {handoff as states} from "../assignment.js";
+import {activityAction, handoff as states} from "../assignment.js";
 import { onMounted, ref } from "vue";
 import { request } from "../api.js";
 import { avatarSrc } from "../avatars.js";
 import AppIcon from "./AppIcon.vue";
 defineEmits(["open","team"]);
-const actions = {assigned:"派发", submitted:"提交", returned:"退回", accepted:"通过"};
 const events = ref([]), error = ref(""), loading = ref(false);
-const {rows,columns,order,query}=useWorkspaceTable(events,{username:"成员",createdAt:"时间",title:"任务",toState:"操作后"},"createdAt",row=>actions[row.toState]+" "+states[row.toState]);
+const {rows,columns,order,query}=useWorkspaceTable(events,{username:"成员",createdAt:"时间",title:"任务",toState:"操作后"},"createdAt",row=>activityAction(row)+" "+states[row.toState]);
 const time = new Intl.DateTimeFormat("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
 async function load() {
   loading.value=true;
@@ -38,11 +37,11 @@ onMounted(load);
         <tbody><tr v-if="!rows.length"><td colspan="4">没有匹配的动态 <button class="text-action" @click="query=''">清除筛选</button></td></tr><tr v-for="event in rows" :key="event.id">
           <td><span class="actor" :title="event.username"><img :src="avatarSrc(event)" alt=""><span>{{event.username}}</span></span></td>
           <td><time :datetime="event.createdAt">{{time.format(new Date(event.createdAt))}}</time></td>
-          <td><button class="document-link" :title="event.title" @click="$emit('open',event.documentId)">{{actions[event.toState]}} · {{event.title}}</button><time class="compact-time" :datetime="event.createdAt">{{time.format(new Date(event.createdAt))}}</time></td>
+          <td><button class="document-link" :title="event.title" @click="$emit('open',event.documentId)">{{activityAction(event)}} · {{event.title}}</button><time class="compact-time" :datetime="event.createdAt">{{time.format(new Date(event.createdAt))}}</time></td>
           <td><span :data-state="event.toState">{{states[event.toState]}}</span></td>
         </tr></tbody>
       </table>
     </div>
-    <p v-else class="dashboard-empty">{{loading?'正在读取动态…':'暂无派发、提交或验收记录'}}</p>
+    <p v-else class="dashboard-empty">{{loading?'正在读取动态…':'暂无团队动态'}}</p>
   </article>
 </template>

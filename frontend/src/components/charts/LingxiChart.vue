@@ -9,6 +9,7 @@ const props = defineProps({
   groups: { type: Array, default: () => [] },
   type: { type: String, default: "line" },
   title: { type: String, default: "统计图" },
+  legendLabel: { type: String, default: "" },
   unit: { type: String, default: "条" },
 });
 const host = ref(null),
@@ -171,6 +172,11 @@ async function draw() {
         ?.setAttribute("aria-label", props.title);
       const pie = root.querySelector(".usage-interactive-pie");
       if (pie) {
+        const legend = pie.querySelector(".usage-legend");
+        if (legend && props.legendLabel) {
+          legend.setAttribute("role", "region");
+          legend.setAttribute("aria-label", props.legendLabel);
+        }
         const groups = JSON.parse(pie.dataset.models || "[]");
         pie.querySelectorAll("[data-pie-index]").forEach((mark) => {
           const row = groups[Number(mark.dataset.pieIndex)];
@@ -186,7 +192,7 @@ async function draw() {
     error.value = "图表暂时无法绘制，可切换视图后重试";
   }
 }
-watch(() => [props.rows, props.groups, props.type], draw, { deep: true });
+watch(() => [props.rows, props.groups, props.type, props.legendLabel], draw, { deep: true });
 onMounted(() => {
   draw();
   theme = new MutationObserver(() => {

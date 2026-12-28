@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref, defineAsyncComponent } from "vue";
 import BrandConstructionLab from "./BrandConstructionLab.vue";
+import ToastStack from "./ToastStack.vue";
 import SurfaceSpecimen from "./SurfaceSpecimen.vue";
 const OrbMotionLab = defineAsyncComponent(() => import("./OrbMotionLab.vue"));
 
@@ -9,23 +10,22 @@ import emblaCarouselVue from "embla-carousel-vue";
 import {watchEffect} from "vue";
 import {reducedMotion} from "../chatStream.js";
 const [rail,carousel]=emblaCarouselVue({align:"start",duration:22});
-const slide=ref(0);
+const slide=ref(0), notice=ref("");
 watchEffect(cleanup=>{
   const api=carousel.value;
   if(!api)return;
   const sync=()=>{slide.value=api.selectedScrollSnap();};
-  api.on("select",sync);
-  cleanup(()=>api.off("select",sync));
+  sync();api.on("select",sync).on("reInit",sync);
+  cleanup(()=>api.off("select",sync).off("reInit",sync));
 });
-const layers = [
-  ["entity", "命名实体", "地点", "东湖"],
-  ["keyword", "关键词", "主题", "阅读"],
-  ["verb", "词性", "动词", "遇见"],
+const plates = [
+  {id:"entity",name:"命名实体",kind:"NER",lead:"傍晚的",mark:"东湖",tail:"，留住了最后一抹霞光。",tag:"地点"},
+  {id:"keyword",name:"关键词",kind:"KEY",lead:"小组把",mark:"城市记忆",tail:"定为本次访谈的主题。",tag:"主题"},
+  {id:"verb",name:"词性",kind:"POS",lead:"研究者将散落的访谈记录",mark:"归档",tail:"，留待复核。",tag:"动词"},
+  {id:"feedback",name:"操作反馈",kind:"UI"},
 ];
-function advance(step){
-  const target=(slide.value+step+layers.length)%layers.length;
-  carousel.value?.scrollTo(target,reducedMotion());
-}
+function jump(index){carousel.value?.scrollTo(index,reducedMotion());}
+function advance(step){jump((slide.value+step+plates.length)%plates.length);}
 const palette = [
   ["画布","--bg"],["墨色","--ink-action"],["选择","--primary"],
   ["人物","--annotation-person"],["时间","--annotation-time"],["地点","--annotation-location"],
@@ -68,26 +68,44 @@ onUnmounted(() => { observer?.disconnect(); themeObserver?.disconnect(); });
       <header class="book-heading" data-arrive><span class="small-cap">02 / FOUNDATIONS</span><h2 id="foundation-title">文字与语义</h2></header>
       <div class="foundation-grid">
         <article class="foundation-card" data-arrive><h3>语义色板</h3><div class="swatches"><div v-for="[name,token] in palette" :key="token"><i :style="{background:'var('+token+')'}"></i><span>{{name}}</span><small>{{ colors[token] }}</small></div></div></article>
-        <article class="foundation-card" data-arrive><h3>标注图层</h3><div class="layers" role="group" aria-label="标注图层"><button v-for="[key,name] in layers" :key="key" type="button" :aria-pressed="layers[slide][0]===key" @click="carousel?.scrollTo(layers.findIndex(row=>row[0]===key),reducedMotion())">{{name}}</button></div>
-          <div ref="rail" tabindex="0" @keydown.left.prevent="advance(-1)" @keydown.right.prevent="advance(1)" class="specimen-rail" role="region" aria-roledescription="轮播" aria-label="标注示例"><div class="specimen-strip">
-            <div v-for="([layer,name,label,sample],index) in layers" :key="layer" :aria-hidden="slide!==index">
-            <p class="line-reading">在<span :class="{entity:layer==='entity'}">东湖</span>边，<span :class="{verb:layer==='verb'}">遇见</span>一场关于<span :class="{keyword:layer==='keyword'}">阅读</span>的讨论。</p>
-            <div class="layer-readout">{{label}} <span>{{sample}}</span></div>
-            </div>
-          </div></div>
-          <footer class="rail-nav">
-            <span aria-live="polite">{{slide+1}} / {{layers.length}}　{{layers[slide][1]}}</span>
-            <button aria-label="上一个标注示例" @click="advance(-1)">←</button>
-            <button aria-label="下一个标注示例" @click="advance(1)">→</button>
+        <article class="foundation-card plate-card" data-arrive>
+          <header class="plate-head"><h3>交互图册</h3><span>{{String(slide+1).padStart(2,'0')}} / {{String(plates.length).padStart(2,'0')}}</span></header>
+          <div class="layers" role="group" aria-label="图册页"><button v-for="(item,i) in plates" :key="item.id" type="button" :aria-pressed="slide===i" @click="jump(i)">{{item.name}}</button></div>
+          <div ref="rail" tabindex="0" class="specimen-rail" role="region" aria-roledescription="轮播" aria-label="设计规范交互图册"
+               @keydown.left.prevent="advance(-1)" @keydown.right.prevent="advance(1)" @keydown.home.prevent="jump(0)" @keydown.end.prevent="jump(plates.length-1)">
+            <div class="specimen-strip"><div v-for="(item,i) in plates" :key="item.id" :aria-hidden="slide!==i" :inert="slide!==i" role="group" aria-roledescription="幻灯片" :aria-label="(i+1)+' / '+plates.length+' '+item.name">
+              <div class="plate-sheet"><div class="plate-kicker">{{item.kind}} <span>{{item.name}}</span></div>
+                <template v-if="item.id!=='feedback'">
+                  <p class="line-reading">{{item.lead}}<strong :class="item.id">{{item.mark}}</strong>{{item.tail}}</p>
+                  <div class="layer-readout"><span>{{item.mark}}</span><i aria-hidden="true">→</i><b>{{item.tag}}</b></div>
+                </template>
+                <template v-else><p class="line-reading">标注保存</p>
+                  <div class="demo-actions"><button type="button" @click="notice='标注已保存'">保存成功</button><button type="button" @click="notice='保存失败，请稍后重试'">保存失败</button></div>
+                </template>
+              </div>
+            </div></div>
+          </div>
+          <footer class="rail-nav"><span aria-live="polite">{{plates[slide].name}}</span>
+            <button type="button" aria-label="上一页图册" @click="advance(-1)">←</button><button type="button" aria-label="下一页图册" @click="advance(1)">→</button>
           </footer>
         </article>
       </div>
       <div class="index-row" data-arrive><a href="/reference/design/dashboard-preview.html#typography">查阅完整图册 <span aria-hidden="true">↗</span></a></div>
     </section>
     <section id="orb-study" class="book-section motion-section" aria-label="灵动球动效" data-arrive><div class="small-cap">03 / MOTION</div><OrbMotionLab /></section>
+    <ToastStack :notice="notice" @received="notice = ''"/>
   </div>
 </template>
 <style scoped>
+.plate-head,.plate-kicker{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.plate-head{margin-bottom:12px}.plate-head h3{margin:0}.plate-head>span,.plate-kicker{font:550 11px/1.4 var(--mono,monospace);color:var(--text-2);letter-spacing:.06em;font-variant-numeric:tabular-nums}
+.plate-kicker span,.layer-readout b,.demo-actions button{font:550 12px/1.4 var(--font-body,system-ui);letter-spacing:0}
+.plate-sheet{margin:10px 3px 2px;padding:14px 16px;min-height:145px;box-sizing:border-box;border:1px solid var(--line);border-radius:var(--radius-card,12px);background:var(--bg);display:flex;flex-direction:column;justify-content:space-between}
+.plate-sheet .line-reading{margin:12px 0;font-size:clamp(16px,1.5vw,21px)}.plate-sheet strong{font-weight:600;padding:1px 2px}
+.plate-sheet .layer-readout{align-items:center}.layer-readout i{font:inherit;color:var(--text-2)}.layer-readout b,.demo-actions button{border-radius:6px;padding:3px 8px;background:var(--bg-muted);color:var(--text)}
+.demo-actions{display:flex;flex-wrap:wrap;gap:6px}.demo-actions button{cursor:pointer;border:1px solid var(--line);min-height:29px}.demo-actions button:first-child{background:var(--ink-action);color:var(--on-ink)}
+.specimen-rail:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
 .design-book{max-width:1240px;margin:0 auto;padding:clamp(20px,3.2vw,48px) clamp(16px,4vw,68px) 64px;color:var(--text);font-family:var(--font-body);overflow-wrap:break-word}
 .mastline,.small-cap,.book-links span{font:600 10px/1.45 var(--mono,ui-monospace,monospace);letter-spacing:.09em;color:var(--text-2)}.mastline{display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--line);color:var(--text)}.mastline i{font-style:normal;color:var(--text-3);margin:0 5px}.plate{font-family:var(--font-body);font-weight:500;letter-spacing:.06em}
 .book-hero{display:grid;grid-template-columns:minmax(0,.96fr) minmax(320px,1.04fr);align-items:center;gap:clamp(24px,5vw,78px);padding:clamp(24px,4.5vw,70px) 0}.hero-intro h1{font-size:clamp(31px,3.75vw,58px);font-weight:670;letter-spacing:-.055em;line-height:1.17;margin:0;color:var(--text);text-wrap:balance}.period{color:var(--primary)}.hero-intro>p{margin:20px 0 0;font-size:clamp(14px,1.25vw,18px);color:var(--text-2)}.book-links{display:flex;gap:8px 19px;flex-wrap:wrap;margin-top:clamp(28px,4vw,54px)}.book-links a,.index-row a{color:var(--text);text-decoration:none}.book-links a{display:inline-flex;min-height:38px;align-items:center;gap:6px;font-weight:600;font-size:13px;border-bottom:1px solid var(--line-strong)}.book-links a:hover,.index-row a:hover{color:var(--primary);border-color:currentColor}.book-links span{font-size:9px}

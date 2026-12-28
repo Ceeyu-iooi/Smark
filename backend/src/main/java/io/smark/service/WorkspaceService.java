@@ -460,6 +460,22 @@ public class WorkspaceService {
                 "snapshots", repository.jdbc().queryForList("SELECT v.id,v.revisionId,v.producerKind,v.baseSnapshotId,v.jobId,v.createdAt,a.username,actor.userId AS authorId,face.avatar,au.revision AS avatarRevision FROM annotationSnapshot v"+authors+"WHERE v.documentId=? ORDER BY v.createdAt DESC,v.id", documentId));
     }
 
+    static boolean hasAnnotationItems(JsonNode layers) {
+        return hasNewAnnotationItems(layers, null);
+    }
+
+    /** Re-saving a legacy snapshot or repeating only a retained retry layer is not new work. */
+    static boolean hasNewAnnotationItems(JsonNode layers, JsonNode previous) {
+        if (!layers.isObject()) return false;
+        for (String task : TASKS) {
+            JsonNode layer = layers.path(task), items = layer.path("result").path("items");
+            if (!"success".equals(layer.path("status").asText()) || !items.isArray() || items.isEmpty()) continue;
+            if (previous == null || !"success".equals(previous.path(task).path("status").asText())
+                    || !items.equals(previous.path(task).path("result").path("items"))) return true;
+        }
+        return false;
+    }
+
     public Map<String, Object> saveSnapshot(String documentId, JsonNode body) {
         long rowVersion = expectedVersion(body);
         Map<String, Object> document = document(documentId);
@@ -495,13 +511,18 @@ public class WorkspaceService {
         if (successfulCount == 0) throw new ApiFailure(400, "emptySnapshot", "至少需要一个有效标注层。");
         if (successfulCount < TASKS.size() && !body.path("allowPartial").asBoolean(false)) throw new ApiFailure(409, "partialConfirmationRequired", "并非所有标注层全部成功；请明确选择保存部分结果。");
         String snapshotId = identity(), finalJobId = jobId, finalBaseId = baseSnapshotId, finalKind = producerKind;
+        JsonNode previous = document.get("snapshot") instanceof Map<?,?> prior
+                && revisionId.equals(prior.get("revisionId")) && prior.get("layers") instanceof JsonNode saved ? saved : null;
+        String actor = collaboration != null && hasNewAnnotationItems(layers, previous) ? collaboration.annotationActor() : null;
         transaction.executeWithoutResult(status -> {
+            if (actor != null && !collaboration.lockActiveAnnotator(actor)) CollaborationService.denied();
             // Compare-and-set before insert: a concurrent text edit rolls back publication.
             if (collaboration != null) collaboration.lockWrite(documentId);
             int changed = repository.jdbc().update("UPDATE textDocument SET currentSnapshotId=?,rowVersion=rowVersion+1,updatedAt=? WHERE id=? AND rowVersion=? AND currentRevisionId=? AND archived=FALSE", snapshotId, now(), documentId, rowVersion, revisionId);
             if (changed != 1) conflict();
             repository.jdbc().update("INSERT INTO annotationSnapshot(id,documentId,revisionId,producerKind,baseSnapshotId,jobId,layersJson,createdAt) VALUES (?,?,?,?,?,?,?,?)", snapshotId, documentId, revisionId, finalKind, finalBaseId, finalJobId, repository.json(layers), now());
             recordAuthor(snapshotId);
+            if (actor != null) collaboration.claimLocked(documentId, actor);
             // Same transaction: derived statistics counters never disagree with layersJson.
             metrics.record(snapshotId, documentId, revisionId, layers);
         });

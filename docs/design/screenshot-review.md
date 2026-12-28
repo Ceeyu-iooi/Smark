@@ -37,3 +37,10 @@
 
 - dashboard.png：`e565db8146ad7638f1265eb168b5725be8ccac1676e2e5b92420ba646ca45254`
 - annotation-demo.png：`3f977996e3d59a8833c6370b8d21acba48661af144940104578af814c2906129`
+
+
+## 2026-12-28 · 团队自动认领与标注统计
+
+总览截图来自真实 Vue、Spring Boot 与独立 MySQL 的合成验收数据；仅添加透明圆角和投影，不修改界面。人工逐图检查无真实用户信息、凭据及业务原文。
+
+- dashboard.png：`6a323246bed784b2ed49d312aa60d5cb9fbe7f5104ee9e580ef67b1b2916fbe9`

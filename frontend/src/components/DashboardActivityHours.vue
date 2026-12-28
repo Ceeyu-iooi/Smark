@@ -21,6 +21,6 @@ onMounted(load);onBeforeUnmount(()=>pending?.abort());
 <template><ActivityHours class="dashboard-panel dashboard-distribution dashboard-hours" :hours="hours" :loading="loading" :error="error" :unreadable-count="unreadable" @retry="load"/></template>
 <style scoped>
 .dashboard-hours{min-width:0;margin:0}
-.dashboard-hours :deep(.hour-map){height:clamp(190px,19vw,285px);grid-template-rows:repeat(7,1fr) 18px;margin:20px 0 8px}
+.dashboard-hours :deep(.hour-map){height:var(--overview-plot-height,clamp(190px,19vw,285px));grid-template-rows:repeat(7,1fr) 18px;margin:20px 0 8px}
 .dashboard-hours :deep(.hour-map i){height:100%}
 </style>

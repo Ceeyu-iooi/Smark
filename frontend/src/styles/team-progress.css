@@ -1,0 +1,69 @@
+/* Neutral row surfaces remain distinct from the semantic status colours in cells. */
+.workspace-app {
+  --table-active:color-mix(in srgb,var(--raised) 92%,var(--text));
+  --row-radius:8px;
+}
+#app .workspace-app :is(.dashboard-table-wrap table,.table-responsive .table,.batch-catalog .table,.compact-table,.log-table,.results-table) {
+  border-collapse:separate;border-spacing:0
+}
+#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.batch-catalog,.compact-table,.log-table,.results-table) tbody tr:is(:hover,:focus-within,.is-row-selected,.log-record.inspecting,[aria-selected=true]) {
+  background:transparent
+}
+#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.batch-catalog,.compact-table,.log-table,.results-table) tbody tr:is(:hover,:focus-within,.is-row-selected,.log-record.inspecting,[aria-selected=true])>td {
+  background:var(--table-active);
+}
+#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.batch-catalog,.compact-table,.log-table,.results-table) tbody td:first-child {
+  border-start-start-radius:var(--row-radius);border-end-start-radius:var(--row-radius)
+}
+#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.batch-catalog,.compact-table,.log-table,.results-table) tbody td:last-child {
+  border-start-end-radius:var(--row-radius);border-end-end-radius:var(--row-radius)
+}
+.collaboration-view .team-summary {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;gap:clamp(8px,1.3vw,16px)}
+.team-summary article {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:98px;padding:clamp(12px,1.7vw,22px)}
+.team-metric p {margin:0;color:var(--text-2);font-size:13px;font-weight:550}
+.team-summary .team-metric strong {margin:4px 0 0;font-size:clamp(22px,2.5vw,30px);font-variant-numeric:tabular-nums;line-height:1.15;letter-spacing:-.035em}
+.team-completion {flex:none;display:grid;grid-template-columns:40px;grid-template-rows:40px auto;justify-items:center;align-items:center;gap:2px}
+.team-completion svg,.team-completion b {grid-area:1/1}
+.team-completion b {font-size:10px;color:var(--text);font-weight:650;letter-spacing:-.035em}
+.team-completion small {grid-area:2/1;font-size:11px;line-height:1.2;color:var(--text-2)}
+.team-completion svg {width:40px;fill:none;stroke-width:3.1;transform:rotate(-90deg)}
+.team-completion .ring-track {stroke:color-mix(in srgb,#29a875 17%,var(--raised))}
+.team-completion .ring-value {stroke:#238e65;stroke-linecap:round}
+.summary-failed {grid-column:1/-1;margin:0;font-size:13px;color:var(--text-2)}
+.member-table.member-progress {overflow:hidden}
+.member-progress-scroll {max-height:clamp(248px,39vh,380px);overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text-2) 40%,transparent) transparent;scrollbar-gutter:stable;scroll-padding-block:46px 8px}
+.member-progress-head {position:sticky;top:0;z-index:1}
+.member-progress .member-columns {grid-template-columns:minmax(225px,2.2fr) repeat(3,minmax(45px,.75fr)) minmax(100px,1.4fr)}
+.member-progress summary {border-radius:var(--row-radius)}
+.member-progress details[open]>summary,.member-progress summary:is(:hover,:focus-visible),.member-progress .member-task:is(:hover,:focus-visible) {background:var(--table-active)}
+.member-progress .member-identity {display:flex;align-items:center;min-width:0;gap:6px}
+.member-identity .member-name {min-width:2ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+.member-identity .member-avatar,.member-identity:before {flex:none}
+.member-label {display:inline-flex;align-items:center;flex:none;font-size:11px;font-style:normal;font-weight:600;line-height:18px;white-space:nowrap;padding:0 7px;border-radius:6px}
+.member-admin {color:#196340;background:#dbf3e5}
+.member-self {color:#66418d;background:#f0e6fa}
+:root[data-theme=dark] .member-admin {color:#a1eac2;background:#17442e}
+:root[data-theme=dark] .member-self {color:#e0c8ff;background:#483257}
+.task-scroll .task-document-link {display:inline-flex;align-items:center;gap:8px;max-width:100%;text-align:start;vertical-align:middle}
+.task-document-link .sheet-icon {width:15px;height:19px;border-radius:3px;margin:2px 5px 2px 0;box-shadow:4px -3px #409afa}
+.task-document-link>span {min-width:0;overflow-wrap:anywhere}
+.task-scroll .snapshot-caption {padding-inline-start:28px}
+@media(max-width:1040px) {
+  #app .workspace-app .task-scroll .collaboration-table tbody tr:is(:hover,:focus-within,.is-row-selected) {background:var(--table-active);border-radius:var(--row-radius)}
+  #app .workspace-app .task-scroll .collaboration-table tbody tr:is(:hover,:focus-within,.is-row-selected)>td {background:transparent}
+}
+@container (max-width:700px) {
+  .collaboration-view .team-summary {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .member-progress .member-columns {grid-template-columns:minmax(0,1fr) repeat(3,39px);gap:4px}
+  .member-progress .member-columns>:last-child {grid-column:1/-1}
+  .member-progress .member-identity {gap:3px}
+  .member-label {padding-inline:4px}
+}
+@media(max-width:620px) {
+  .collaboration-view .team-summary {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(forced-colors:active) {
+  .team-completion .ring-value {stroke:Highlight}
+  .team-completion .ring-track {stroke:GrayText}
+  .member-label {border:1px solid currentColor}
+}

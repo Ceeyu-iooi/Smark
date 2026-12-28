@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {avatars,avatarSrc,avatarFileError} from "../src/avatars.js";
+import {avatars,avatarSrc,avatarFileError,revisionAvatar} from "../src/avatars.js";
 const id="ccd14aa1-cdb5-4743-b81f-9fb62541a4be", rev="e4217c50-186b-4903-b90d-ce8f9bea5f9f";
 test("same-origin avatar revisions; presets remain compatible for missing / legacy identities",()=>{
   assert.equal(avatarSrc({id,avatar:4}),avatars[4]);
@@ -30,4 +30,13 @@ test("logout treats an already expired session as signed out, but rejects real f
       else await assert.rejects(endSession(),{status});
     }
   } finally {globalThis.fetch=original;}
+});
+
+test("history displays the bound author's mascot or upload, never resolves identity from a name",()=>{
+  assert.equal(revisionAvatar({authorId:id, username:"member",avatar:5}),avatars[5]);
+  assert.equal(revisionAvatar({authorId:id,username:"admin",avatar:3,avatarRevision:rev}),"/api/v1/auth/avatars/"+id+"/"+rev);
+  assert.equal(revisionAvatar({authorId:id,avatar:3,avatarRevision:rev},false),avatars[3]);
+  assert.equal(revisionAvatar({username:"member",avatar:5,avatarRevision:rev}),avatars[0]);
+  assert.equal(revisionAvatar({authorId:id,avatarRevision:"https://example.org/photo"}),avatars[0]);
+  assert.equal(revisionAvatar({}),avatars[0]);
 });

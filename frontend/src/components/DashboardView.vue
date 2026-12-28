@@ -116,9 +116,45 @@ const entityTotal = computed(() => model.value.entityTotal);
           "
           unit="处"
           title="实体类别"
+          legend-label="实体类别图例"
         />
         <p v-else class="dashboard-empty">暂无已保存实体</p>
       </article>
     </section>
   </div>
 </template>
+
+<style scoped>
+.dashboard-grid { --overview-plot-height: clamp(190px, 19vw, 285px); }
+.dashboard-entities { container-type: inline-size; }
+.dashboard-entities :deep(.lingxi-chart) {
+  display: grid;
+  align-content: center;
+  flex: 1;
+  margin-block: 0;
+}
+.dashboard-entities :deep(.usage-pie-layout) {
+  grid-template-columns: minmax(0, 0.85fr) minmax(9.25rem, 1fr);
+  gap: clamp(8px, 2.8cqi, 18px);
+}
+.dashboard-entities :deep(.usage-legend) {
+  max-block-size: var(--overview-plot-height);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  padding: 2px;
+  align-content: start;
+  gap: 3px;
+}
+.dashboard-entities :deep([data-pie-legend]) {
+  min-block-size: 32px;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  gap: 8px;
+}
+.dashboard-entities :deep(.usage-model-provider:empty) { display: none; }
+@container (max-width: 285px) {
+  .dashboard-entities :deep(.usage-pie-layout) { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-entities :deep(.usage-donut) { max-inline-size: 112px; }
+  .dashboard-entities :deep(.usage-legend) { max-block-size: 152px; }
+}
+</style>

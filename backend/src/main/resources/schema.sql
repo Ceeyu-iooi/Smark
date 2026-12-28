@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS workspaceSession (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 CREATE TABLE IF NOT EXISTS annotationAssignment (
   id CHAR(36) PRIMARY KEY, documentId CHAR(36) NOT NULL UNIQUE,
-  assigneeId CHAR(36) NOT NULL, reviewerId CHAR(36) NOT NULL,
+  assigneeId CHAR(36) NOT NULL, reviewerId CHAR(36) NULL,
   state VARCHAR(16) NOT NULL, snapshotId CHAR(36) NULL, reviewNote VARCHAR(1000) NOT NULL DEFAULT '',
   rowVersion BIGINT NOT NULL DEFAULT 1, updatedAt VARCHAR(32) NOT NULL,
   KEY assigneeState (assigneeId,state), KEY reviewerState (reviewerId,state),

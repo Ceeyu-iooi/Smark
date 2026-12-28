@@ -25,6 +25,11 @@
   opacity: 1;
   transform: none;
 }
+.reveal-pending:focus-within {
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
 @keyframes surface-arrival {
   from {
     opacity: 0;

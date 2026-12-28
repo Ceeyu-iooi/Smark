@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dashboardModel, annotationCoverage, entityWindows } from "../src/dashboardModel.js";
+import { dashboardModel, annotationCoverage, entityWindows, entityRowsWithValues } from "../src/dashboardModel.js";
 
 test("dashboard excludes archived texts and counts only actual task states", () => {
   const model = dashboardModel(
@@ -35,4 +35,21 @@ test("article windows always produce distinct views including a 23-document corp
   assert.deepEqual(entityWindows(0), [0]); assert.deepEqual(entityWindows(1), [0]);
   assert.deepEqual(entityWindows(4), [1,0]); assert.deepEqual(entityWindows(23), [5,10,20,0]);
   assert.deepEqual(entityWindows(100), [5,10,20,50,0]); assert.deepEqual(entityWindows(156), [5,10,20,50,100,0]);
+});
+
+test("article entity chart uses real entity-bearing snapshots before range limits", () => {
+  const recent = Array.from({length:75}, (_, index) => index % 6 ? {PERSON:75-index, LOCATION:1} : {});
+  recent.splice(6,0,{PERSON:0,LOCATION:0});
+  recent.push({OTHER:-1},{NULL:null},{TEXT:"1"});
+  const filtered = entityRowsWithValues(recent);
+  assert.equal(filtered.length,62);
+  assert.deepEqual(entityWindows(filtered.length),[5,10,20,50,0]);
+  const newest50 = filtered.slice(0,50);
+  assert.equal(newest50.length,50);
+  assert.equal(newest50[0].PERSON,74);
+  assert.ok(newest50.every(row => Object.values(row).some(n=>n>0)));
+  const graphOrder = [...newest50].reverse().map(row=>row.PERSON);
+  assert.equal(graphOrder.at(-1),74);
+  assert.ok(graphOrder.every((n,i)=>!i||n>graphOrder[i-1]));
+  assert.deepEqual(entityRowsWithValues([{}, {PERSON:0}, {PERSON:2,LOCATION:0}, null]), [{PERSON:2}]);
 });

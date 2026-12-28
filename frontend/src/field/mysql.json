@@ -863,7 +863,7 @@
           "unique": false,
           "increment": false,
           "unsigned": false,
-          "notNull": true,
+          "notNull": false,
           "primary": false,
           "default": "",
           "size": 36,

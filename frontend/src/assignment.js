@@ -1,5 +1,10 @@
 // Assignment labels describe the handoff. Saving and automated jobs keep their own vocabulary.
 export const handoff = Object.freeze({assigned:"待标注", submitted:"待验收", returned:"待修改", accepted:"已通过"});
+// A claim and a dispatch reach the same handoff state but are different actions.
+const activityActions = Object.freeze({assigned:"派发", submitted:"提交", returned:"退回", accepted:"通过"});
+export function activityAction(event) {
+  return event.toState === "assigned" && event.autoClaim === true ? "自动认领" : activityActions[event.toState] ?? "";
+}
 export const myTurn = task => !task.archived && (task.participation === "assignee" || ["annotate","submit","review"].includes(task.nextAction));
 export function taskScope(task, scope, userId) {
   switch(scope) {
