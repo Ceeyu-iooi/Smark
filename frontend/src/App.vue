@@ -2686,7 +2686,7 @@ async function applySuggestion({task,items,additional=[]},done){
                 <h4 id="account-section-title">账户</h4>
                 <AvatarPicker/>
                 <div class="settings-row account-detail">
-                  <div><strong>登录状态</strong><p>{{sessionUser?.authEnabled?'当前设备已登录':'本机单人模式'}}</p></div>
+                  <strong>{{sessionUser?.authEnabled?'当前会话':'本机单人模式'}}</strong>
                   <button v-if="sessionUser?.authEnabled" :disabled="accountBusy" type="button"
                     class="button secondary" @click="switchAccount">退出登录</button>
                 </div>
@@ -2694,12 +2694,12 @@ async function applySuggestion({task,items,additional=[]},done){
               <section aria-labelledby="workspace-section-title">
                 <h4 id="workspace-section-title">工作区</h4>
                 <div class="settings-row account-detail">
-                  <div><strong>当前模型</strong><p>用于下一次自动标注</p></div>
+                  <strong>当前模型</strong>
                   <ModelPicker v-model="provider" :providers="modelPreferences.providers" @configure="settingsTab = 'model'"/>
                 </div>
                 <div class="settings-row account-detail">
-                  <div><strong>开发者中心</strong><p>设计规范、系统架构与 Git 时间轴</p></div>
-                  <a class="button secondary" href="/developer">打开开发者中心</a>
+                  <strong>开发者中心</strong>
+                  <a class="button secondary" href="/developer" aria-label="打开开发者中心">打开</a>
                 </div>
               </section>
             </div>
