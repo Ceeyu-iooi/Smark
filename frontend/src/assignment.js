@@ -1,11 +1,25 @@
 // Assignment labels describe the handoff. Saving and automated jobs keep their own vocabulary.
 export const handoff = Object.freeze({assigned:"待标注", submitted:"待验收", returned:"待修改", accepted:"已通过"});
-export const myTurn = task => ["annotate","submit","review","restore"].includes(task.nextAction);
+export const myTurn = task => !task.archived && (task.participation === "assignee" || ["annotate","submit","review"].includes(task.nextAction));
 export function taskScope(task, scope, userId) {
   switch(scope) {
-    case "todo": return myTurn(task);
+    case "todo": return !task.archived && (task.assigneeId === userId || task.nextAction === "review");
     case "mine": return [task.assigneeId,task.reviewerId].includes(userId);
     case "team": return true;
     default: return false;
   }
+}
+
+export const canSubmit = task => !task.archived && task.nextAction === "submit" && !!task.currentSnapshotId;
+export const presentationState = task =>
+  task.state === "assigned" && task.currentSnapshotId ? "saved" : task.state;
+
+// A selection is bound to the displayed snapshot and row version, not just the task ID.
+export const submitTicket = task => ({id:task.id, rowVersion:task.rowVersion, expectedSnapshotId:task.currentSnapshotId});
+export function validTickets(tickets, visible) {
+  const candidates = new Map(visible.filter(canSubmit).map(task=>[task.id, task]));
+  return tickets.filter(ticket => {
+    const task = candidates.get(ticket.id);
+    return task && task.rowVersion === ticket.rowVersion && task.currentSnapshotId === ticket.expectedSnapshotId;
+  });
 }

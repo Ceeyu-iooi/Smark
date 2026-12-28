@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {nextQuestions,firstQuestion,usageSummary} from "../src/chatActions.js";
-import {taskScope} from "../src/assignment.js";
+import {myTurn, taskScope, canSubmit, presentationState, submitTicket, validTickets} from "../src/assignment.js";
 
 test("conversation usage counts only reported remote receipts and preserves zero",()=>{
   const messages=[
@@ -25,9 +25,25 @@ test("opening and follow-up questions track the attachment and last exchange",()
 
 test("assigned responsibility is distinct from whose turn it is",()=>{
   const row={assigneeId:"a",reviewerId:"b",nextAction:"wait"};
+  assert.equal(myTurn({...row,participation:"assignee"}),true);
+  assert.equal(myTurn({...row,participation:"reviewer"}),false);
   assert.equal(taskScope(row,"mine","a"),true);
-  assert.equal(taskScope(row,"todo","a"),false);
+  assert.equal(taskScope(row,"todo","a"),true);
+  assert.equal(taskScope(row,"todo","b"),false);
+  assert.equal(taskScope({...row,archived:true},"todo","a"),false);
   assert.equal(taskScope(row,"mine","c"),false);
   assert.equal(taskScope({...row,nextAction:"review"},"todo","b"),true);
   assert.equal(taskScope(row,"team","c"),true);
+});
+
+test("batch submission pins visible revisions and never follows a changed snapshot",()=>{
+  const base={id:"one",rowVersion:2,currentSnapshotId:"s1",state:"assigned",nextAction:"submit"};
+  const chosen=[submitTicket(base)];
+  assert.equal(presentationState(base),"saved");
+  assert.equal(presentationState({...base,state:"returned"}),"returned");
+  assert.equal(canSubmit({...base,nextAction:"wait"}),false);
+  assert.deepEqual(validTickets(chosen,[base]),chosen);
+  for(const changed of [{rowVersion:3},{currentSnapshotId:"s2"},{archived:true},{nextAction:"review"}])
+    assert.deepEqual(validTickets(chosen,[{...base,...changed}]),[]);
+  assert.deepEqual(validTickets(chosen,[]),[]);
 });

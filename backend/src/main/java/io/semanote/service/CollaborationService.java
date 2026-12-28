@@ -253,6 +253,30 @@ public class CollaborationService {
             WorkspaceService.identity(),id,actor.get("id"),WorkspaceService.now());
         return Map.of("id",id);
     }
+    /** Pin the exact saved snapshot for each selected task. A stale row rolls the whole batch back. */
+    public Object submitBatch(JsonNode body) {
+        var rows = body.path("tasks");
+        if (!rows.isArray() || rows.isEmpty() || rows.size() > 100)
+            throw new ApiFailure(400,"invalidBatch","每批请选择 1 至 100 个已保存任务。");
+        var ordered = new java.util.TreeMap<String, JsonNode>();
+        for (var row : rows) {
+            String id = WorkspaceService.requiredText(row, "id");
+            WorkspaceService.requiredText(row, "expectedSnapshotId");
+            WorkspaceService.expectedVersion(row);
+            if (ordered.putIfAbsent(id, row) != null)
+                throw new ApiFailure(400,"invalidSelection","请不要重复选择同一任务。");
+        }
+        return transaction.execute(status -> {
+            for (var entry : ordered.entrySet()) {
+                var request = ((com.fasterxml.jackson.databind.node.ObjectNode) entry.getValue()).deepCopy();
+                request.put("action", "submit");
+                request.put("note", "");
+                transition(entry.getKey(), request);
+            }
+            return Map.of("submitted", ordered.size());
+        });
+    }
+
     public Object transition(String id, JsonNode body) {
         var user=current(); if(user==null) denied();
         String action=body.path("action").asText(""); String note=body.path("note").asText("").strip();
