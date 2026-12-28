@@ -3,7 +3,7 @@ import {onMounted,onBeforeUnmount,ref,watch} from 'vue'
 import * as T from 'three'
 import bodyUrl from '../assets/bean.bin?url'
 
-const props=defineProps({state:String})
+const props=defineProps({state:String,paused:Boolean,rate:{type:Number,default:1}})
 const canvas=ref(), ready=ref(false)
 const root=document.documentElement
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
@@ -13,7 +13,7 @@ camera.position.z=5.1
 const bean=new T.Group()
 scene.add(bean)
 let renderer, context, frame, observer, sensor, inView=true, gaze=0, tilt=0, hover=false
-let lookX=0, lookY=0
+let lookX=0, lookY=0, time=0, previous=0
 const eyes=[], comets=[]
 const yellow=new T.MeshStandardMaterial({color:0xffd64a,roughness:.52})
 const ink=new T.MeshStandardMaterial({color:0x101909,roughness:.44})
@@ -74,7 +74,9 @@ function sculpt(buffer){
 function draw(ms){
   if(!renderer||!inView||document.hidden)return
   const still=reduced.matches||root.dataset.motion==='reduced'
-  const t=still?0:ms/1000
+  if(previous && !still && !props.paused)time+=Math.min((ms-previous)/1000,.08)*props.rate
+  previous=ms
+  const t=still?0:time
   gaze=still?0:gaze+(lookX-gaze)*.12
   tilt=still?0:tilt+(lookY-tilt)*.12
   const busy=props.state==='busy'
@@ -97,9 +99,9 @@ function draw(ms){
   })
   renderer.render(scene,camera)
   ready.value=true
-  if(!still)frame=requestAnimationFrame(draw)
+  if(!still && !props.paused)frame=requestAnimationFrame(draw)
 }
-function restart(){cancelAnimationFrame(frame);draw(performance.now())}
+function restart(){cancelAnimationFrame(frame);previous=0;draw(performance.now())}
 function look(e){
   if(!inView||reduced.matches||root.dataset.motion==='reduced')return
   const rect=canvas.value.getBoundingClientRect()
@@ -107,7 +109,7 @@ function look(e){
   lookY=Math.tanh((e.clientY-rect.top-rect.height/2)/220)
   hover=Math.abs(lookX)<.24&&Math.abs(lookY)<.24
 }
-watch(()=>props.state,restart)
+watch(()=>[props.state,props.paused,props.rate],restart)
 onMounted(async()=>{
   const signal=stop.signal
   try{
@@ -119,7 +121,7 @@ onMounted(async()=>{
     if(!context)return
     canvas.value.addEventListener('webglcontextlost',event=>{event.preventDefault();cancelAnimationFrame(frame);ready.value=false},{signal})
     renderer=new T.WebGLRenderer({canvas:canvas.value,context,alpha:true,antialias:true})
-    const resolution=canvas.value.closest('.entry-face')?540:136
+    const resolution=canvas.value.closest('.entry-face,.orb-live-face')?540:136
     renderer.setSize(resolution,resolution,false)
     sculpt(data)
     observer=new MutationObserver(restart)
