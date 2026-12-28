@@ -3,19 +3,21 @@ import HoverCard from "./HoverCard.vue";
 const hidden=defineModel("hidden",{default:()=>[]});
 import AppIcon from "./AppIcon.vue";
 import { computed, ref, watch } from "vue";
+import { speechLabels } from "../partialSpeech.js";
 import { extractionLayerState } from "../annotationPresentation.js";
 import { taskNames, entityNames, labelNames } from "../api.js";
 const props = defineProps({
   showReport: Boolean,
   tasks: Array,
   layers: Object,
+  speechCards: Object,
   side: String,
   activeTask: String,
   jobState: String,
   source: String,
   selectedTasks: Array,
 });
-const emit = defineEmits(["focus", "activate", "report"]);
+const emit = defineEmits(["focus", "activate", "report", "locateSpeech", "importSpeech", "labelGap"]);
 const opened = ref(
   props.tasks?.includes(props.activeTask) ? props.activeTask : null,
 );
@@ -42,13 +44,15 @@ watch([opened, () => props.layers?.[opened.value]?.result?.resultId], () => { li
 const cards = computed(() =>
   tasks.value.map((task, index) => {
     const layer = props.layers?.[task];
+    const speech = props.speechCards?.[task];
     const { status, description } = extractionLayerState(layer, props.selectedTasks?.includes(task), props.jobState, task);
     return {
       task,
       index,
       items: status === "success" ? layer.result?.items || [] : [],
       status,
-      description,
+      speech,
+      description: speech ? `${speech.inDraft ? "人工草稿" : "部分候选·待核对"}，${speech.covered}/${speech.total} 句有标签，${speech.missing} 句待补标` : description,
       warning: ["failed","unavailable","noEvidence"].includes(status),
       key: layer?.result?.resultId || status,
     };
@@ -132,7 +136,7 @@ function caption(task,item,index) {
           <span class="extraction-kind-mark" :class="card.task"><AppIcon :name="card.task" /></span
           ><strong>{{ taskNames[card.task] }}</strong
           ><span class="extraction-count">{{
-            card.status === "success"
+            card.speech ? card.speech.covered + "/" + card.speech.total : card.status === "success"
               ? card.items.length
               : card.warning
                 ? "!"
@@ -151,7 +155,25 @@ function caption(task,item,index) {
       >
         <Transition name="extract" mode="out-in"
           ><div :key="card.key" class="extraction-card-content">
-            <template v-if="card.status === 'success' && opened === card.task">
+            <section v-if="card.speech && opened === card.task" class="speech-review">
+              <strong>{{ card.speech.inDraft ? '人工草稿·待核对' : '部分候选·待核对' }}</strong>
+              <p class="caption">{{ card.speech.covered }}/{{ card.speech.total }} 句有{{ card.speech.inDraft ? '标签' : '候选' }}，{{ card.speech.missing }} 句待补标。{{ card.speech.inDraft ? '请核对后手动保存。' : '未自动保存；仍可补跑本层。' }}</p>
+              <button v-if="card.speech.importable" type="button" class="text-action" @click="emit('importSpeech',card.task)">带入人工草稿</button>
+              <p v-else-if="!card.speech.inDraft" class="caption">仅供比较，不覆盖已有结果。</p>
+              <div class="evidence-list">
+                <div v-for="(row,i) in card.speech.rows.slice(0,limit)" :key="row.start" class="evidence-row">
+                  <button type="button" class="evidence-entry" @click="emit('locateSpeech',{task:card.task,start:row.start})">
+                    <small>第 {{ i+1 }} 句 · {{ row.label ? labelNames[row.label] : '待补标' }}</small><span>{{ row.itemText }}</span>
+                  </button>
+                  <select v-if="card.speech.inDraft && !row.label" class="form-select form-select-sm speech-label" :aria-label="'第 '+(i+1)+' 句补标'"
+                    @change="emit('labelGap',{task:card.task,start:row.start,label:$event.target.value})">
+                    <option value="">选标签</option><option v-for="code in speechLabels[card.task]" :key="code" :value="code">{{ labelNames[code] }}</option>
+                  </select>
+                </div>
+              </div>
+              <button v-if="card.speech.total>limit" class="extraction-more" type="button" @click="limit+=12">显示更多句子</button>
+            </section>
+            <template v-else-if="card.status === 'success' && opened === card.task">
 
               <p v-if="!card.items.length" class="extraction-empty">
                 {{ card.task === "errors" && layers.errors.result?.producerKind === "automatic"
@@ -200,6 +222,8 @@ function caption(task,item,index) {
   </aside>
 </template>
 <style scoped>
+.speech-label { width:auto; max-width:45%; }
+.speech-review > .caption { margin:5px 0; }
 .token-toggle,.evidence-row { display:flex; align-items:center; gap:8px; }
 .token-toggle { color:var(--muted); font-size:13px; margin-bottom:10px; }
 .evidence-list { max-height:min(42vh,360px); overflow:auto; scrollbar-width:thin; }

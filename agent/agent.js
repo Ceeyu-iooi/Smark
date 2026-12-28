@@ -49,7 +49,8 @@ import { objectiveCaseNarrative } from "./localSentiment.js";
 import { judgmentReconciler, transactionActors } from "./judgmentEvidence.js";
 import { localItems, localTasks } from "./localAnnotation.js";
 import { alignCorrections, recordEntities, recordKeywords, recordSemantics, structuredRecord } from "./recordAlignment.js";
-import { hasLocalSixLayer, localSixItems } from "./localSixLayers.js";
+import { hasLocalSixLayer, localSixItems, localSpeechPartial } from "./localSixLayers.js";
+import {partialSpeechTasks, modelPartialSpeech, assemblePartialSpeech} from "./partialSpeechReview.js";
 import { nonFactualContext } from "./localStructure.js";
 import { mentionGroups, expandRole, usesMentions, repairHybridEntityOrdinals } from "./hybrid.js";
 import { lockCache } from './cacheLock.js';
@@ -857,6 +858,7 @@ export async function annotate(
     concurrency = Number(smarkEnv("CHUNK_CONCURRENCY") || 2),
   } = {},
 ) {
+  const start=performance.now(), startedAt=new Date().toISOString();
   requireValue(["local", "hybrid", "model"].includes(mode), "invalidAnnotationMode");
   const { requestedTasks, effectiveTasks } = validateRequest(request);
   // The bridge supplies the route from the stored request that produced this
@@ -891,11 +893,50 @@ export async function annotate(
   // One additional request per opted-in job, shared by all concurrent chunks.
   const freshRetryBudget = (mode === "hybrid" || mode === "model") && retryAutoRepair === true && request.autoRepair === true;
   let repairBudget = freshRetryBudget || (autoRepair === true && !previousResponse) ? 1 : 0;
+  // In a structured record, hybrid already uses the local words and POS
+  // whenever no unknown tag needs model evidence. Do not pay to regenerate
+  // a pair that will be discarded. Ordinary prose still gets the model's
+  // first opinion: plausible, fully grounded HanLP tags can be wrong.
+  const initialRetained = layers.segmentation.result?.items;
+  const localFirstLayers = [];
+  const eligibleLexicalPair = mode==="hybrid" && request.mode==="hybrid" && !previousResponse &&
+    effectiveTasks.includes("pos") &&
+    effectiveTasks.some(task=>!["segmentation","pos","keywords","paragraphs"].includes(task)) &&
+    localNlp?.stages?.tokens==="ready" && hanlpStageUsable(localNlp,"tokens");
+  let lexicalReceipt;
+  async function checkedLexicalPair() {
+    if(!eligibleLexicalPair) return null;
+    if(lexicalReceipt!==undefined) return lexicalReceipt;
+    lexicalReceipt=null;
+    const localRequest={...request,mode:"local",
+      tasks:requestedTasks.filter(task=>task==="segmentation" || task==="pos")};
+    try {
+      const receipt=await annotate(localRequest,null,{mode:"local",localNlp,useCache:false});
+      validateResponse(localRequest,receipt);
+      const words=receipt.layers.segmentation.result?.items,tags=receipt.layers.pos.result?.items;
+      if(receipt.status!=="success" || receipt.execution.networkCalls!==0 || !words?.length ||
+         tags?.length!==words.length || tags.some(item=>item.label==="X")) return null;
+      const edges=new Set([0]);
+      let offset=0;
+      for(const {segment} of graphemeSegmenter.segment(request.text)) {
+        offset+=Array.from(segment).length;edges.add(offset);
+      }
+      if(words.every(item=>item.spans.length===1 && edges.has(item.spans[0].start) && edges.has(item.spans[0].end)))
+        lexicalReceipt=receipt;
+    } catch { /* Leave both remote unless an entire source-bound pair is valid. */ }
+    return lexicalReceipt;
+  }
+  if(eligibleLexicalPair && structuredRecord(request.text) && await checkedLexicalPair()) {
+    for(const task of ["segmentation","pos"]) {
+      layers[task]=lexicalReceipt.layers[task];
+      localFirstLayers.push(task);
+    }
+  }
   const pending = effectiveTasks.filter(
       (task) => layers[task].status !== "success",
     ),
     remoteTasks = mode === "local" ? [] : pending.filter((task) => task !== "paragraphs");
-  const isolatedProofread = remoteTasks.length === 1 && remoteTasks[0] === "errors" &&
+  const isolatedProofread = !localFirstLayers.length && remoteTasks.length === 1 && remoteTasks[0] === "errors" &&
     config?.id === "aliyun" && config.model === "deepseek-v4.1-flash" &&
     config.jsonMode !== false && config.baseUrl?.replace(/\/$/, "") === "https://dashscope.aliyuncs.com/compatible-mode/v1";
   if (remoteTasks.length) validateProvider(config);
@@ -957,6 +998,7 @@ export async function annotate(
     failures = {};
   const counters = {
     networkCalls: 0,
+    ...(localFirstLayers.length ? { localFirstLayers } : {}),
     repairCalls: 0,
     repairedChunkLayers: 0,
     discardedNegatedAssertions: 0,
@@ -1043,15 +1085,14 @@ export async function annotate(
   // a valid POS dependency just because the model echoes a matching tag count.
   const badFixedModelPos = mode==="model" && pending.includes("pos") &&
     layers.segmentation.result && !modelTokenEdgesValid(layers.segmentation.result.items);
-  const startedAt = new Date().toISOString(),
-    start = performance.now(),
+  const
     // Bound dense joint output before a request is made. Truncated calls
     // remain explicit failures when no safe, affordable repair is available.
     tokenBudget = config?.maxOutputTokens || 8192,
     // The same source/config must have the same boundaries across task selections.
     // Dense eleven-layer output reserves 24 tokens per code point, independently of task selection.
     chunkLimit = chunkLimitFor(tokenBudget),
-    retained = layers.segmentation.result?.items,
+    retained = initialRetained,
     groups = remoteTasks.length ? planChunks(chunks(request.text, chunkLimit, retained), retained, useCache) : [],
     totalChunks = groups.reduce((sum, group) => sum + group.starts.length, 0);
   // planChunks already groups by text AND retained tokens. If the same
@@ -1079,6 +1120,8 @@ export async function annotate(
     completedChunks: 0,
     totalChunks,
   });
+  for(const task of localFirstLayers)
+    onProgress({event:"progress",taskType:task,status:"success",layer:layers[task],phase:"validating"});
   // For the initial hybrid job, with or without automatic repair, prepare
   // the exact independent local-only result BEFORE any remote/cache work.
   // It remains in this invocation, not in business layers or provider cache,
@@ -1178,6 +1221,7 @@ export async function annotate(
     const semanticView = remoteTasks.includes("semantic") ? semanticSource(chunk.text) : null;
     let promote = false, review = null;
     const assertionChecks = {};
+    const partialSpeechRows = {};
     const candidates = new Map();
     let cacheReadFailure=false;
     async function readEntry(path) {
@@ -1636,6 +1680,13 @@ export async function annotate(
               }
             } catch (error) {
               failures[task] = error.code || "invalidAnnotation";
+              if(mode==="hybrid" && request.mode==="hybrid" && partialSpeechTasks.has(task)){
+                // Preserve independently anchored rows from partial or malformed
+                // sentence labels, but never relax the automatic coverage gate.
+                try{const rows=modelPartialSpeech(task,reply.payload,chunk.text);
+                  if(rows.length)(partialSpeechRows[task]??=[]).push(...rows);
+                }catch{/* Draft-only recovery cannot change a failed receipt. */}
+              }
               if(assertionTasks.has(task)) {
                 const notes=assertionDiagnostics(task,reply.payload,chunk.text,sentences,hints,mode === "hybrid" && judgment,clauses,mode === "model");
                 if(notes) assertionChecks[task]=notes;
@@ -1690,9 +1741,20 @@ export async function annotate(
       if (!failed.length) break;
       // Do not replay a transport error, rate limit, refusal or timeout. Entirely
       // malformed payloads are worth one more try only for a small task pack.
-      const small = modelTasks.length <= 3;
+      const small = modelTasks.length + localFirstLayers.length <= 3;
       const malformed = failed.every(task => ["invalidJson", "emptyCompletion"].includes(failures[task]));
-      if (reply ? !small && failed.length === attempted.length : !small || !malformed) break;
+      if (reply ? !small && failed.length === attempted.length && !localFirstLayers.length : !small || !malformed) break;
+      // Without useful lexical output, a second model request is unnecessary
+      // for an independently usable pair. Only this one whole-document group,
+      // only when NO half of the remote pair succeeded, and never suppress a
+      // sibling's authorized repair or infer lexical data from a broken block.
+      if(eligibleLexicalPair && groups.length===1 && chunk.starts.length===1 &&
+         chunk.starts[0]===0 && chunk.text===request.text && reply &&
+         failed.length===2 && failed.includes("segmentation") && failed.includes("pos") &&
+         !valid.segmentation && !valid.pos && await checkedLexicalPair()) {
+        counters.skippedLexicalRepair=true;
+        break;
+      }
       repairBudget--;
       repairNerReferences = mode==="hybrid" && request.mode==="hybrid" && failed.includes("ner") &&
         failures.ner==="conflictingEntityReference";
@@ -1747,7 +1809,7 @@ export async function annotate(
       completedChunks: counters.chunks,
       totalChunks,
     });
-    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks, ...((trackNerEvidence || trackNerReference) && {nerAttemptHistory}) };
+    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks, partialSpeechRows, ...((trackNerEvidence || trackNerReference) && {nerAttemptHistory}) };
   }
   const conflicts = new Set();
   const scanFailures = new Set(), missingEntityRanges = [];
@@ -2033,8 +2095,8 @@ export async function annotate(
     } catch { /* The invalid pair can be recovered below. */ }
     if (!compatible) {
       // Two new layers may switch together, but a saved segmentation is immutable.
-      const tokens = localResult("segmentation");
-      const pos = tokens && localResult("pos",tokens);
+      const tokens = lexicalReceipt?.layers.segmentation.result.items ?? localResult("segmentation");
+      const pos = lexicalReceipt?.layers.pos.result.items ?? (tokens && localResult("pos",tokens));
       if (pos) localPair = {segmentation:tokens,pos};
     }
   }
@@ -2390,6 +2452,27 @@ export async function annotate(
       .sort(compareRoleOccurrenceReview).filter((row,i,all)=>!i||compareRoleOccurrenceReview(all[i-1],row)!==0);
     return grounded.length?[[task,grounded]]:[];
   }));
+  // Draft-only receipt for failed speech layers, partitioned by exact original
+  // sentence. No extra model calls or mutation of failed/successful layers.
+  const partialSpeech = {};
+  if (["local","hybrid"].includes(mode) && request.mode===mode) {
+    for(const task of ["intent","sentiment"]){
+      if(layers[task].status!=="failed" || !effectiveTasks.includes(task))continue;
+      const remote=[];
+      if(mode==="hybrid"){
+        for(const block of completed)for(const start of block.starts){
+          for(const row of [...(block.valid?.[task]??[]),...(block.partialSpeechRows?.[task]??[])]){
+            remote.push({...row,spans:row.spans.map(span=>({...span,start:span.start+start,end:span.end+start}))});
+          }
+        }
+      }
+      let local=[];
+      try{local=localSpeechPartial(task,request.text,{...localNlp,localOnly:true},judgment)?.items??[];}catch{/* Unknown sentences remain unknown. */}
+      try{const review=assemblePartialSpeech(task,request.text,remote,local);
+        if(review)partialSpeech[task]=review;
+      }catch{/* Review must never turn an otherwise valid job into a failure. */}
+    }
+  }
   const successful = effectiveTasks.filter(
     (task) => layers[task].status === "success",
   ).length;
@@ -2409,6 +2492,7 @@ export async function annotate(
           ? "partialFailure"
           : "failed",
     layers,
+    ...(Object.keys(partialSpeech).length && {partialSpeechReview:{revisionId:request.revisionId,textHash:hash(request.text),tasks:partialSpeech}}),
     ...(entityReview && { entityReview }),
     ...(independentLocalNer && {independentLocalNer}),
     ...(blockReview && { failedBlockEntityReview: blockReview }),

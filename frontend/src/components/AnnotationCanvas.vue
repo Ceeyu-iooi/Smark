@@ -33,6 +33,23 @@ const canvas = ref(null),
 const segments = computed(() => buildSegments(props.text, props.items, props.breaks,
   [props.focusRange, props.picked].filter(Boolean).flatMap(r => [r.start, r.end])));
 const windowSelection=()=>!window.getSelection()?.isCollapsed;
+let reviewPinFrame = 0;
+function pinAnnotation(segment,event) {
+  if (windowSelection()) return;
+  if (!segment.matches.some(item => item.reviewOnly)) {
+    tip.value?.show(segment,event,true);
+    return;
+  }
+  // Focusing a wrapped inline mark can make the narrow viewport scroll on
+  // the following frame. The tip dismisses on scroll by design; pin after
+  // this activation-induced scroll instead of cancelling that behavior.
+  const {currentTarget,clientY} = event;
+  cancelAnimationFrame(reviewPinFrame);
+  reviewPinFrame = requestAnimationFrame(() => {
+    if (!currentTarget.isConnected || !segment.matches.every(item => props.items.some(i => i.itemId === item.itemId && i.reviewOnly))) return;
+    tip.value?.show(segment,{currentTarget,clientY},true);
+  });
+}
 function selectText() {
   if (!props.selectable) return;
   const selection = window.getSelection();
@@ -109,6 +126,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   cancelAnimationFrame(frame);
+  cancelAnimationFrame(reviewPinFrame);
   document.removeEventListener("pointerup", finishGesture);
   document.removeEventListener("pointercancel", cancelGesture);
   document.removeEventListener("selectionchange", selectionChanged);
@@ -138,6 +156,7 @@ onUnmounted(() => {
       :class="[
         segment.classes, entityClass(segment),
         {
+          'speech-review-mark': segment.matches.some(item => item.reviewOnly),
           'semantic-break': segment.breakBefore,
           'studio-picked': picked && segment.start >= picked.start && segment.end <= picked.end,
           'has-annotation': segment.matches.some(item => item.task !== 'paragraphs'),
@@ -162,12 +181,12 @@ onUnmounted(() => {
           ? segment.matches
               .map(
                 (item) =>
-                  `${taskNames[item.task]} ${entityNames[item.label] || labelNames[item.label] || item.label || ''}`,
+                  `${item.reviewOnly ? '待核对候选 ' : ''}${taskNames[item.task]} ${entityNames[item.label] || labelNames[item.label] || item.label || ''}`,
               )
               .join('；')
           : undefined
       "
-      @pointerenter="tip?.show(segment, $event)" @pointerleave="tip?.leave()" @pointerup="!windowSelection() && tip?.show(segment,$event,true)"
+      @pointerenter="tip?.show(segment, $event)" @pointerleave="tip?.leave()" @pointerup="pinAnnotation(segment,$event)"
       @focus="tip?.show(segment, $event)"
       @blur="tip?.leave()"
       @click="
@@ -192,6 +211,7 @@ onUnmounted(() => {
 
 <style scoped>
 .annotation-canvas{position:relative}
+.annotation-canvas .speech-review-mark { text-decoration:underline dashed currentColor; text-underline-offset:.22em; }
 .glyph-highlight{position:absolute;pointer-events:none;user-select:none;background:#21adae33;border-radius:2px}
 @media(forced-colors:none){.annotation-canvas::selection,.annotation-canvas span[data-start]::selection{background:transparent!important;color:inherit}}
 </style>
