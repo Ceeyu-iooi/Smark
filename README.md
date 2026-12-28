@@ -12,7 +12,7 @@
   </p>
 </div>
 
-![工作台首页，查看文本总数、待保存数量和实体分布](assets/readme/dashboard.png?v=e565db8146)
+![工作台首页，查看文本总数、待保存数量和实体分布](assets/readme/dashboard.png?v=6a323246be)
 
 ## 简介
 
