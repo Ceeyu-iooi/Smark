@@ -260,7 +260,7 @@ public class WorkspaceService {
         return Map.of("count",versions.size());
     }
 
-    /** Lock in the same order as submission. Every selected version changes, or none do. */
+    /** Lock document IDs in order, then assignment rows, then jobs. The entire selection changes or none does. */
     private void changeTrash(Map<String,Long> versions, boolean purge) {
         var entries=new ArrayList<>(versions.entrySet());
         entries.sort(Map.Entry.comparingByKey());
@@ -274,27 +274,16 @@ public class WorkspaceService {
                         var chunk=entries.subList(offset,Math.min(entries.size(),offset+300));
                         Object[] ids=chunk.stream().map(Map.Entry::getKey).toArray();
                         String in=" IN (" + String.join(",",java.util.Collections.nCopies(ids.length,"?")) + ")";
-                        var locked=db.queryForList("SELECT documentId,assigneeId FROM annotationAssignment WHERE documentId"+in+" ORDER BY documentId FOR UPDATE",ids);
-                        // Shared files can be archived; only their assignee or an administrator can cancel someone’s dispatch.
-                        if(!purge && !"admin".equals(actor.get("role")) && locked.stream().anyMatch(row->!actorId.equals(row.get("assigneeId"))))
-                            throw new ApiFailure(403,"accessDenied","已分配的文本仅可由标注员本人或管理员移入回收站。");
                         var params=new ArrayList<Object>(); params.add(purge);
                         chunk.forEach(entry->{params.add(entry.getKey());params.add(entry.getValue());});
                         String pairs=String.join(",",java.util.Collections.nCopies(ids.length,"(?,?)"));
                         if(db.queryForList("SELECT id FROM textDocument WHERE archived=? AND (id,rowVersion) IN ("+pairs+") ORDER BY id FOR UPDATE",params.toArray()).size()!=chunk.size()) conflict();
-                        // Review history survives archival without keeping a live task. Old recycled rows may still have assignments.
-                        if(!purge && !locked.isEmpty()) {
-                            var historyArgs=new ArrayList<Object>();historyArgs.add(actorId);historyArgs.add(now());historyArgs.addAll(java.util.Arrays.asList(ids));
-                            db.update("INSERT INTO recycledAssignment(id,documentId,closedBy,closedAt,assignmentJson,eventsJson) SELECT a.id,a.documentId,?,?,"
-                                    +"JSON_OBJECT('assigneeId',a.assigneeId,'reviewerId',a.reviewerId,'state',a.state,'snapshotId',a.snapshotId,'reviewNote',a.reviewNote,'rowVersion',a.rowVersion,'updatedAt',a.updatedAt),"
-                                    +"COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('id',e.id,'actorId',e.actorId,'fromState',e.fromState,'toState',e.toState,'snapshotId',e.snapshotId,'note',e.note,'createdAt',e.createdAt)) FROM assignmentEvent e WHERE e.assignmentId=a.id),JSON_ARRAY()) "
-                                    +"FROM annotationAssignment a WHERE a.documentId"+in,historyArgs.toArray());
-                        }
-                        db.update("DELETE e FROM assignmentEvent e JOIN annotationAssignment a ON a.id=e.assignmentId WHERE a.documentId"+in,ids);
-                        db.update("DELETE FROM annotationAssignment WHERE documentId"+in,ids);
+                        // On a shared document, only its assignee or an administrator can cancel the dispatch.
+                        if(!purge && !"admin".equals(actor.get("role")) && db.queryForList("SELECT assigneeId FROM annotationAssignment WHERE documentId"+in+" ORDER BY documentId FOR UPDATE",String.class,ids).stream().anyMatch(id->!actorId.equals(id)))
+                            throw new ApiFailure(403,"accessDenied","已分配的文本仅可由标注员本人或管理员移入回收站。");
+                        retireWork(ids,in,actorId,!purge);
                         if(!purge) {
                             var args=new ArrayList<Object>();args.add(now());args.addAll(java.util.Arrays.asList(ids));
-                            db.update("UPDATE annotationJob SET state='interrupted',errorMessage='文本已移入回收站',updatedAt=? WHERE state IN ('queued','running') AND documentId"+in,args.toArray());
                             if(db.update("UPDATE textDocument SET archived=TRUE,rowVersion=rowVersion+1,updatedAt=? WHERE id"+in,args.toArray())!=ids.length) conflict();
                             continue;
                         }
@@ -317,12 +306,61 @@ public class WorkspaceService {
         invalidateCaches();
     }
 
+    /** The caller holds the parent document locks before locking any child dispatch rows. */
+    private void retireWork(Object[] ids,String in,String actorId,boolean keepReceipt) {
+        var db=repository.jdbc();
+        db.queryForList("SELECT id FROM annotationAssignment WHERE documentId"+in+" ORDER BY documentId FOR UPDATE",ids);
+        if(keepReceipt) {
+            var args=new ArrayList<Object>();args.add(actorId);args.add(now());args.addAll(java.util.Arrays.asList(ids));
+            db.update("INSERT INTO recycledAssignment(id,documentId,closedBy,closedAt,assignmentJson,eventsJson) SELECT a.id,a.documentId,?,?,"
+                    +"JSON_OBJECT('assigneeId',a.assigneeId,'reviewerId',a.reviewerId,'state',a.state,'snapshotId',a.snapshotId,'reviewNote',a.reviewNote,'rowVersion',a.rowVersion,'updatedAt',a.updatedAt),"
+                    +"COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('id',e.id,'actorId',e.actorId,'fromState',e.fromState,'toState',e.toState,'snapshotId',e.snapshotId,'note',e.note,'createdAt',e.createdAt)) FROM assignmentEvent e WHERE e.assignmentId=a.id),JSON_ARRAY()) "
+                    +"FROM annotationAssignment a WHERE a.documentId"+in,args.toArray());
+        }
+        db.update("DELETE e FROM assignmentEvent e JOIN annotationAssignment a ON a.id=e.assignmentId WHERE a.documentId"+in,ids);
+        db.update("DELETE FROM annotationAssignment WHERE documentId"+in,ids);
+        if(keepReceipt) {
+            var args=new ArrayList<Object>();args.add(now());args.addAll(java.util.Arrays.asList(ids));
+            db.update("UPDATE annotationJob SET state='interrupted',errorMessage='文本已移入回收站',updatedAt=? WHERE state IN ('queued','running') AND documentId"+in,args.toArray());
+        }
+    }
+
+    /** Catch pre-upgrade recycle rows in bounded transactions before signalling readiness. Never resurrect assignments on restore. */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationStartedEvent.class)
+    public void retireLegacyRecycledWork() {
+        var db=repository.jdbc();
+        String cursor="";
+        for(;;) {
+            var found=db.queryForList("SELECT d.id FROM textDocument d WHERE d.id>? AND d.archived=TRUE AND ("
+                    +"EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id) OR "
+                    +"EXISTS (SELECT 1 FROM annotationJob j WHERE j.documentId=d.id AND j.state IN ('queued','running'))) ORDER BY d.id LIMIT 300",String.class,cursor);
+            if(found.isEmpty()) return;
+            for(int attempt=1;;attempt++) try {
+                transaction.executeWithoutResult(status->{
+                    String in=" IN ("+String.join(",",java.util.Collections.nCopies(found.size(),"?"))+")";
+                    var stillArchived=db.queryForList("SELECT id FROM textDocument WHERE archived=TRUE AND id"+in+" ORDER BY id FOR UPDATE",String.class,found.toArray());
+                    if(!stillArchived.isEmpty()) {
+                        String active=" IN ("+String.join(",",java.util.Collections.nCopies(stillArchived.size(),"?"))+")";
+                        retireWork(stillArchived.toArray(),active,"system:recycle-upgrade",true);
+                    }
+                });
+                break;
+            } catch(org.springframework.dao.PessimisticLockingFailureException race) { if(attempt==3)throw race; }
+            cursor=found.getLast();
+        }
+    }
+
     public Map<String, Object> archive(String documentId, JsonNode body) {
         if (!body.path("archived").isBoolean()) throw new ApiFailure(400, "invalidArchive", "请明确归档或恢复。");
         if(body.path("archived").asBoolean()) changeTrash(Map.of(documentId,expectedVersion(body)),false);
         else {
-            int changed=repository.jdbc().update("UPDATE textDocument SET archived=FALSE,rowVersion=rowVersion+1,updatedAt=? WHERE id=? AND rowVersion=? AND archived=TRUE",now(),documentId,expectedVersion(body));
-            if(changed!=1){document(documentId);conflict();}
+            long expected=expectedVersion(body);
+            transaction.executeWithoutResult(status->{
+                var db=repository.jdbc();
+                if(db.queryForList("SELECT id FROM textDocument WHERE id=? AND archived=TRUE AND rowVersion=? FOR UPDATE",documentId,expected).isEmpty()) { document(documentId); conflict(); }
+                retireWork(new Object[]{documentId}," IN (?)","system:recycle-upgrade",true);
+                if(db.update("UPDATE textDocument SET archived=FALSE,rowVersion=rowVersion+1,updatedAt=? WHERE id=? AND rowVersion=?",now(),documentId,expected)!=1) conflict();
+            });
             invalidateCaches();
         }
         return document(documentId);
