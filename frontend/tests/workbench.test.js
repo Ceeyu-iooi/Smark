@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {nextQuestions,firstQuestion,usageSummary} from "../src/chatActions.js";
-import {myTurn, taskScope, canSubmit, presentationState, submitTicket, validTickets} from "../src/assignment.js";
+import {myTurn, taskScope, canSubmit, presentationState, submitTicket, validTickets, activityAction} from "../src/assignment.js";
 
 test("conversation usage counts only reported remote receipts and preserves zero",()=>{
   const messages=[
@@ -46,4 +46,12 @@ test("batch submission pins visible revisions and never follows a changed snapsh
   for(const changed of [{rowVersion:3},{currentSnapshotId:"s2"},{archived:true},{nextAction:"review"}])
     assert.deepEqual(validTickets(chosen,[{...base,...changed}]),[]);
   assert.deepEqual(validTickets(chosen,[]),[]);
+});
+
+test("自动认领与管理员派发到达同一状态但使用不同动作名称",()=>{
+  assert.equal(activityAction({toState:"assigned",autoClaim:true}),"自动认领");
+  assert.equal(activityAction({toState:"assigned",autoClaim:false}),"派发");
+  assert.equal(activityAction({toState:"assigned"}),"派发");
+  assert.equal(activityAction({toState:"submitted",autoClaim:true}),"提交");
+  assert.equal(activityAction({toState:"accepted",autoClaim:false}),"通过");
 });
