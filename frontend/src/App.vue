@@ -2681,33 +2681,27 @@ async function applySuggestion({task,items,additional=[]},done){
           </nav>
           <div v-if="settingsOpen" class="settings-content" :key="settingsTab">
 
-            <div v-if="settingsTab === 'general'" class="settings-fields">
-              <div class="settings-row">
-                <div><strong>当前模型</strong><p>用于下一次自动标注。默认模型可在模型 API 中更改。</p></div>
-                <ModelPicker v-model="provider" :providers="modelPreferences.providers" @configure="settingsTab = 'model'"/>
-              </div>
-              <div class="settings-row">
-                <div>
-                  <strong>当前账户</strong>
-                  <p>
-                    {{
-                      sessionUser?.displayName ||
-                      sessionUser?.username ||
-                      "本机用户"
-                    }}
-                  </p>
+            <div v-if="settingsTab === 'general'" class="settings-fields account-general">
+              <section aria-labelledby="account-section-title">
+                <h4 id="account-section-title">账户</h4>
+                <AvatarPicker/>
+                <div class="settings-row account-detail">
+                  <div><strong>登录状态</strong><p>{{sessionUser?.authEnabled?'当前设备已登录':'本机单人模式'}}</p></div>
+                  <button v-if="sessionUser?.authEnabled" :disabled="accountBusy" type="button"
+                    class="button secondary" @click="switchAccount">退出登录</button>
                 </div>
-
-              </div>
-              <AvatarPicker/>
-              <div class="settings-row">
-                <div>
-                  <strong>开发者中心</strong>
-                  <p>设计规范、系统架构与真实 Git 时间轴</p>
+              </section>
+              <section aria-labelledby="workspace-section-title">
+                <h4 id="workspace-section-title">工作区</h4>
+                <div class="settings-row account-detail">
+                  <div><strong>当前模型</strong><p>用于下一次自动标注</p></div>
+                  <ModelPicker v-model="provider" :providers="modelPreferences.providers" @configure="settingsTab = 'model'"/>
                 </div>
-                <a class="button secondary" href="/developer">打开开发者中心</a>
-              </div>
-
+                <div class="settings-row account-detail">
+                  <div><strong>开发者中心</strong><p>设计规范、系统架构与 Git 时间轴</p></div>
+                  <a class="button secondary" href="/developer">打开开发者中心</a>
+                </div>
+              </section>
             </div>
             <div
               v-else-if="settingsTab === 'shortcuts'"

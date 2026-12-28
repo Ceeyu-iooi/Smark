@@ -142,6 +142,12 @@ CREATE TABLE IF NOT EXISTS workspaceAvatar (
   userId VARCHAR(36) PRIMARY KEY,
   avatar TINYINT UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+-- Normalized 192px PNG, at most one per account; choosing a preset removes it.
+CREATE TABLE IF NOT EXISTS workspaceAvatarUpload (
+  userId VARCHAR(36) PRIMARY KEY,
+  revision CHAR(36) NOT NULL,
+  imagePng MEDIUMBLOB NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 CREATE TABLE IF NOT EXISTS versionAuthor (
   versionId CHAR(36) PRIMARY KEY,
   username VARCHAR(64) NOT NULL

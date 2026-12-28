@@ -10,7 +10,7 @@ import ActionMenu from "./ActionMenu.vue";
 import AppIcon from "./AppIcon.vue";
 import { sessionUser } from "../session.js";
 import { indexDocumentStatus } from "../annotationPresentation.js";
-import { avatars } from "../avatars.js";
+import { avatarSrc } from "../avatars.js";
 import logo from "../assets/smark-logo.png";
 const props = defineProps({
   canAssist:Boolean, providers: Array, submission:Object, recentImports:Array,
@@ -287,7 +287,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
     </div>
     <footer class="sidebar-footer">
       <button class="brand" popovertarget="member-actions">
-        <img class="member-avatar" :src="avatars[sessionUser?.avatar ?? 0]" alt=""/><span><small>{{
+        <img class="member-avatar" :src="avatarSrc(sessionUser)" alt=""/><span><small>{{
             sessionUser?.displayName || sessionUser?.username || "本机用户"
           }}</small></span
         ></button

@@ -60,6 +60,8 @@ public class CollaborationService {
         // Bootstrap and account creation already provision avatars. Reading a session should not write.
         var avatars = repository.jdbc().queryForList("SELECT avatar FROM workspaceAvatar WHERE userId=?", Integer.class, id);
         user.put("avatar", avatars.isEmpty() ? avatar(id) : avatars.getFirst());
+        var revisions = repository.jdbc().queryForList("SELECT revision FROM workspaceAvatarUpload WHERE userId=?", String.class, id);
+        if (!revisions.isEmpty()) user.put("avatarRevision", revisions.getFirst());
         user.put("seenEditions", repository.jdbc().queryForList(
                 "SELECT edition FROM workspaceNotice WHERE userId=?", String.class, id));
         return user;
@@ -82,8 +84,34 @@ public class CollaborationService {
         var value = body.path("avatar");
         if (!value.isIntegralNumber() || !value.canConvertToInt() || value.asInt()<0 || value.asInt()>7)
             throw new ApiFailure(400,"invalidAvatar","请选择素材库中的头像。");
-        repository.jdbc().update("REPLACE INTO workspaceAvatar(userId,avatar) VALUES (?,?)",current().get("id"),value.asInt());
+        String id = current().get("id").toString();
+        if (body.has("userId")) checkAccount(body.path("userId").asText());
+        transaction.executeWithoutResult(status -> {
+            lockAvatar(id);
+            repository.jdbc().update("UPDATE workspaceAvatar SET avatar=? WHERE userId=?",value.asInt(),id);
+            repository.jdbc().update("DELETE FROM workspaceAvatarUpload WHERE userId=?",id);
+        });
         return profile();
+    }
+    private void lockAvatar(String id) {
+        // Existing accounts may predate the picker. Both mutations lock this row first.
+        repository.jdbc().update("INSERT IGNORE INTO workspaceAvatar(userId,avatar) VALUES (?,0)",id);
+        repository.jdbc().queryForObject("SELECT avatar FROM workspaceAvatar WHERE userId=? FOR UPDATE",Integer.class,id);
+    }
+    public Object uploadAvatar(String expectedId, byte[] png) {
+        String id = checkAccount(expectedId);
+        transaction.executeWithoutResult(status -> {
+            lockAvatar(id);
+            repository.jdbc().update("REPLACE INTO workspaceAvatarUpload(userId,revision,imagePng) VALUES (?,?,?)",
+                    id,UUID.randomUUID().toString(),png);
+        });
+        return profile();
+    }
+    public byte[] avatarImage(String userId,String revision) {
+        current();
+        var images = repository.jdbc().queryForList("SELECT imagePng FROM workspaceAvatarUpload WHERE userId=? AND revision=?",byte[].class,userId,revision);
+        if (images.isEmpty()) throw new ApiFailure(404,"avatarNotFound","头像已更新，请刷新。");
+        return images.getFirst();
     }
     public Map<String,Object> current() {
         if (!enabled) return Map.of("id","local","username","本机工作区","role","admin","authEnabled",false);
@@ -121,7 +149,7 @@ public class CollaborationService {
     public void logout(HttpServletRequest request) {
         if(request.getCookies()!=null) for(var cookie:request.getCookies()) if("semanote_session".equals(cookie.getName())) repository.jdbc().update("DELETE FROM workspaceSession WHERE tokenHash=?",digest(cookie.getValue()));
     }
-    public List<Map<String,Object>> users() { requireAdmin(); return repository.jdbc().queryForList("SELECT id,username,role,active,createdAt,avatar FROM workspaceUser LEFT JOIN workspaceAvatar ON userId=id WHERE active=TRUE ORDER BY username"); }
+    public List<Map<String,Object>> users() { requireAdmin(); return repository.jdbc().queryForList("SELECT u.id,u.username,u.role,u.active,u.createdAt,v.avatar,p.revision AS avatarRevision FROM workspaceUser u LEFT JOIN workspaceAvatar v ON v.userId=u.id LEFT JOIN workspaceAvatarUpload p ON p.userId=u.id WHERE active=TRUE ORDER BY username"); }
     public Object createUser(JsonNode body) {
         requireAdmin(); String username=body.path("username").asText(""); String password=body.path("password").asText(""); String role=body.path("role").asText("");
         if(!username.matches("[A-Za-z0-9_.-]{3,64}") || !Set.of("admin","member").contains(role)) throw new ApiFailure(400,"invalidUser","账号需为 3–64 位英文、数字或 ._-，请选择有效角色。");
@@ -151,16 +179,17 @@ public class CollaborationService {
     public Object activity() {
         current();
         return repository.jdbc().queryForList("""
-            SELECT e.id,e.createdAt,e.toState,u.username,v.avatar,d.title,d.id AS documentId
+            SELECT e.id,e.createdAt,e.toState,u.username,u.id AS avatarUserId,v.avatar,p.revision AS avatarRevision,d.title,d.id AS documentId
             FROM assignmentEvent e JOIN annotationAssignment a ON a.id=e.assignmentId
             JOIN textDocument d ON d.id=a.documentId JOIN workspaceUser u ON u.id=e.actorId
             LEFT JOIN workspaceAvatar v ON v.userId=u.id
+            LEFT JOIN workspaceAvatarUpload p ON p.userId=u.id
             ORDER BY e.createdAt DESC,e.id DESC LIMIT 30
             """);
     }
     public Object team() {
         current();
-        return repository.jdbc().queryForList("SELECT id,username,avatar FROM workspaceUser LEFT JOIN workspaceAvatar ON userId=id WHERE active=TRUE ORDER BY username");
+        return repository.jdbc().queryForList("SELECT u.id,u.username,v.avatar,p.revision AS avatarRevision FROM workspaceUser u LEFT JOIN workspaceAvatar v ON v.userId=u.id LEFT JOIN workspaceAvatarUpload p ON p.userId=u.id WHERE active=TRUE ORDER BY username");
     }
     // Serialize account changes. Deactivation preserves task and audit references.
     public Object updateUser(String id,JsonNode body) {
