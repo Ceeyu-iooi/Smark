@@ -1,4 +1,6 @@
-export const promptVersion = "2.25.0";
+export const promptVersion = "2.25.1";
+// Isolated errors-only provider profile. The shared system prefix remains unchanged.
+const proofreadCheck = "只为纠错层做一次逐句校读。先定位确有文字或语法证据的异常，再在原句中试换：改后必须通顺且保留原意。分别检查音近或形近误字、搭配、非修辞的重复、必要成分遗漏和成对标点；不预设一定有错。引述的错例、原样招牌、编号、名称、自然口语与可接受写法保留。每个独立错误各一项；用包含原错的最短可定位非空片段，插入时用相邻原字作锚点，删除时可用空替换或保留相邻锚字；计算原文 occurrence。仅输出含 errors 键的 JSON 对象；没有确定的改动就返回 {\"errors\":[]}。";
 // 2.8.0：system 文本与任务选择解耦。此前 promptForTasks 会按 tasks 过滤/替换行，
 // 导致同一账号连续任务的前缀不同，供应商前缀缓存无法命中。现在 system 是固定全文，
 // 任务选择只出现在 user 消息末尾；本文件不再生成任何随任务变化的文本。
@@ -84,6 +86,7 @@ export function buildUserMessage(text, tasks, context = {}) {
   if (context.caseClauses) payload.caseClauses = context.caseClauses;
   if (context.graphemeFeedback) payload.graphemeFeedback=context.graphemeFeedback;
   else if (context.sourceGraphemes) payload.sourceGraphemes=context.sourceGraphemes;
+  if (context.isolatedProofread && tasks.length === 1 && tasks[0] === "errors") payload.proofreadCheck = proofreadCheck;
   // A selection made in a different order must share the same provider prefix.
   payload.tasks = [...tasks].sort();
   return JSON.stringify(payload);
