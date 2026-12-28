@@ -6,10 +6,10 @@
 #app .workspace-app :is(.dashboard-table-wrap table,.table-responsive .table,.compact-table,.log-table,.results-table) {
   border-collapse:separate;border-spacing:0
 }
-#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.compact-table,.log-table,.results-table) tbody tr:is(:hover,:focus-within,.is-row-selected,[aria-selected=true]) {
+#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.compact-table,.log-table,.results-table) tbody tr:is(:hover,:focus-within,.is-row-selected,.log-record.inspecting,[aria-selected=true]) {
   background:transparent
 }
-#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.compact-table,.log-table,.results-table) tbody tr:is(:hover,:focus-within,.is-row-selected,[aria-selected=true])>td {
+#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.compact-table,.log-table,.results-table) tbody tr:is(:hover,:focus-within,.is-row-selected,.log-record.inspecting,[aria-selected=true])>td {
   background:var(--table-active);
 }
 #app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.compact-table,.log-table,.results-table) tbody td:first-child {
