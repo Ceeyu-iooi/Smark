@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {exactLocalSentimentReview} from "./localSentimentReview.js";
+import {exactPartialSpeechReview} from "./partialSpeechReview.js";
 import { exactRoleOccurrenceReview, compareRoleOccurrenceReview, roleReviewSource, roleReviewLimit } from "./roleOccurrenceReview.js";
 import { exactAssertionReview, compareAssertionReview, assertionReviewLimit,
   assertionReviewSource } from "./modelAssertionReview.js";
@@ -581,6 +582,7 @@ export function validateResponse(request, response) {
       "invalidLocalNerReferenceRecovery");
   }
   // Draft-only rows are outside layers so automatic snapshots cannot publish them.
+  if(response.partialSpeechReview!==undefined)requireValue(exactPartialSpeechReview(request,response),"invalidReview");
   if(response.localSentimentReview!==undefined)requireValue(exactLocalSentimentReview(request,response),"invalidReview");
   if (response.entityReview !== undefined) {
     const { rows, rejected, retainedFromPreviousAttempt } = response.entityReview ?? {};

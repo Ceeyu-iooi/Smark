@@ -93,21 +93,28 @@ function localAct(text) {
       ["POSITIVE","NEGATIVE"].includes(sentenceLabel(text))) return "INFORM";
   return null;
 }
-export function localIntentItems(text,options) {
+export function intentSentenceDecision(text,options,sentences) {
   const record = isCaseRecord(text);
-  const sentences = sourceSentences(text);
   const documents = documentarySentences(text, sentences);
   let continuing = false;
-  const raw = sentences.map(sentence => {
+  return (sentence,blocked=false) => {
+    if(blocked){continuing=false;return null;}
     continuing = record && requestedRelief(sentence.itemText, continuing);
     const label = continuing ? "REQUEST" : classify(sentence.itemText) ??
       (options?.localOnly && !record ? localAct(sentence.itemText) : null) ??
       (options?.localOnly && record && contactReport(sentence.itemText) ? "INFORM" : null) ??
       (record ? recordAct(sentence.itemText) : null) ?? (documents.has(sentence) ? "INFORM" : null) ??
-      (options?.localOnly && options.verifiedSpeechFacts instanceof Set &&
+      (options?.localOnly && Number.isSafeInteger(sentence.occurrence) && options.verifiedSpeechFacts instanceof Set &&
        options.verifiedSpeechFacts.has(JSON.stringify([sentence.itemText,sentence.occurrence])) ? "INFORM" : null);
-    requireValue(label, "localIntentUncertain");
-    return { ...sentence, label };
+    return label;
+  };
+}
+export function localIntentItems(text,options) {
+  const sentences=sourceSentences(text), decide=intentSentenceDecision(text,options,sentences);
+  const raw=sentences.map(sentence=>{
+    const label=decide(sentence);
+    requireValue(label,"localIntentUncertain");
+    return {...sentence,label};
   });
   requireValue(raw.length, "localIntentUncertain");
   const items = convertItems("intent", raw, text);

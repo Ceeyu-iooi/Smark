@@ -18,6 +18,7 @@ function create(range,rect){
 }
 const suggestion=ref(''),explanation=ref('')
 function choose(item,label){
+  if(item.reviewOnly)return
   if(item.task==='errors'&&label)item={...item,suggestion:suggestion.value,explanation:explanation.value}
   if(tip.value.adding)emit('add',item,label)
   else if(item.task==="errors"||label!==item.label)emit('relabel',item,label)
@@ -94,8 +95,8 @@ defineExpose({create,show,hide,leave})
     <article>
       <header><strong>{{tip.matches[0].itemText||tip.text}}</strong><small>[{{tip.matches[0].spans.find(s=>s.start<=tip.start&&s.end>=tip.end)?.start}}, {{tip.matches[0].spans.find(s=>s.start<=tip.start&&s.end>=tip.end)?.end}})</small></header>
       <section v-for="item in tip.matches" :key="item.itemId">
-        <div>{{taskNames[item.task]}}
-          <button v-if="editable && labels[item.task]" :aria-expanded="menu===item" :aria-label="'选择'+taskNames[item.task]" :class="'tag-'+item.label" @click="toggle(item)">
+        <div>{{taskNames[item.task]}}<small v-if="item.reviewOnly">候选·待核对</small>
+          <button v-if="editable && !item.reviewOnly && labels[item.task]" :aria-expanded="menu===item" :aria-label="'选择'+taskNames[item.task]" :class="'tag-'+item.label" @click="toggle(item)">
             {{name(item.label)||'选择类别'}} <i/>
           </button>
           <b v-else>{{name(item.label)}}</b>

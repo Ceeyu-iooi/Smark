@@ -2,8 +2,7 @@
 // sentiment. Not an opinion classifier: a noun tag, count or timestamp alone
 // cannot prove neutrality. Every token must align to the original document.
 import {hanlpStageUsable} from "./localEvidence.js";
-import {sourceSentences} from "./grounding.js";
-import {positions} from "./contract.js";
+import {sourceSentenceRanges} from "./grounding.js";
 
 const measureUnits=new Set("米 厘米 毫米 千米 公里 平方米 平方厘米 立方米 克 千克 公斤 吨 伏 伏特 安 安培 瓦 千瓦 赫兹 千赫 兆赫 GHz MHz Hz V A W kg cm mm m 秒 分钟 小时 天 年 月 日 度 ℃ % ％ 元 美元 人民币 页 章 层".split(" "));
 const classifiers=new Set("个 台 部 本 册 张 只 颗 把 件 枚 套 组 项 位 所 座 条 扇 堂 间 种 门 块 支".split(" "));
@@ -202,21 +201,29 @@ export function localQuantityFacts(text,nlp){
   const out=new Map();
   if(typeof text!=="string"||!text.isWellFormed()||text.length>2400||
       !hanlpStageUsable(nlp,"tokens")||!Array.isArray(nlp.tokens)||!nlp.tokens.length)return out;
-  const spans=[];let cursor=0;
+  const spans=[];let cursor=0,cp=0;
   for(const row of nlp.tokens){
-    if(!Array.isArray(row)||typeof row[0]!=="string"||!row[0]||typeof row[1]!=="string")return new Map();
+    if(!Array.isArray(row)||typeof row[0]!=="string"||!row[0]||!row[0].isWellFormed()||typeof row[1]!=="string")return new Map();
     const [word,tag]=row;
     const start=text.indexOf(word,cursor);
     if(start<0||text.slice(cursor,start).trim())return new Map();
-    const end=start+word.length;spans.push({word,tag,start,end});cursor=end;
+    const startCp=cp+Array.from(text.slice(cursor,start)).length, endCp=startCp+Array.from(word).length;
+    spans.push({word,tag,start:startCp,end:endCp});cursor=start+word.length;cp=endCp;
   }
   if(text.slice(cursor).trim())return new Map();
-  for(const s of sourceSentences(text)){
-    const cp=positions(text,s.itemText)[s.occurrence];
-    if(cp===undefined)continue;
-    const start=Array.from(text).slice(0,cp).join("").length,end=start+s.itemText.length;
-    const inside=spans.filter(t=>t.start>=start&&t.end<=end&&!/^\s+$/u.test(t.word));
-    if(!inside.length||inside[0].start!==start||inside.at(-1).end!==end||spans.some(t=>t.start<start&&t.end>start||t.start<end&&t.end>end))continue;
+  let i=0;
+  for(const s of sourceSentenceRanges(text)){
+    const {start,end}=s,inside=[];
+    while(i<spans.length&&spans[i].end<=start)i++;
+    // A token straddling either boundary cannot prove an exact sentence.
+    let j=i,cut=false;
+    for(;j<spans.length&&spans[j].start<end;j++){
+      const t=spans[j];
+      if(t.start<start||t.end>end){cut=true;break;}
+      if(!/^\s+$/u.test(t.word))inside.push(t);
+    }
+    i=j;
+    if(cut||!inside.length||inside[0].start!==start||inside.at(-1).end!==end)continue;
     const proof=factTokens(s.itemText,inside);
     if(proof==="POSITIVE"||proof==="NEGATIVE")out.set(s.itemText,proof);
     else if(!risk.test(s.itemText)&&(proof||inventoryProof(s.itemText,inside)))out.set(s.itemText,"NEUTRAL");

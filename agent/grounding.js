@@ -481,19 +481,17 @@ export function sentenceEvidence(raw, text) {
   });
 }
 
-/** Stable source sentences used as input identifiers. The original slice is never rewritten. */
-export function sourceSentences(text, boundaries = /[。！？!?\r\n]+[”’」』]*/gu, keepBoundary = () => true) {
-  const result = [], starts = new Map();
-  let from = 0;
-  const append = (end) => {
-    const piece = text.slice(from, end);
-    const itemText = piece.trim();
+/** One forward pass retaining both exact source text and Unicode code-point coordinates. */
+export function sourceSentenceRanges(text, boundaries = /[。！？!?\r\n]+[”’」』]*/gu, keepBoundary = () => true) {
+  const result = [];
+  let from = 0, cp = 0;
+  const append = end => {
+    const piece = text.slice(from,end), tail = piece.trimStart(), itemText = tail.trimEnd();
     if (itemText) {
-      if (!starts.has(itemText)) starts.set(itemText, positions(text, itemText));
-      const utf16Start = from + piece.length - piece.trimStart().length;
-      const occurrence = starts.get(itemText).indexOf(Array.from(text.slice(0, utf16Start)).length);
-      result.push({ itemText, occurrence });
+      const start = cp + Array.from(piece.slice(0,piece.length - tail.length)).length;
+      result.push({itemText,start,end:start+Array.from(itemText).length});
     }
+    cp += Array.from(piece).length;
     from = end;
   };
   for (const match of text.matchAll(boundaries)) {
@@ -501,6 +499,15 @@ export function sourceSentences(text, boundaries = /[。！？!?\r\n]+[”’」
   }
   append(text.length);
   return result;
+}
+
+/** Occurrences include matches inside longer sentences, not just equal sentence rows. */
+export function sourceSentences(text, boundaries, keepBoundary) {
+  const starts = new Map();
+  return sourceSentenceRanges(text,boundaries,keepBoundary).map(({itemText,start}) => {
+    if (!starts.has(itemText)) starts.set(itemText,positions(text,itemText));
+    return {itemText,occurrence:starts.get(itemText).indexOf(start)};
+  });
 }
 
 /** Decimal-grouped quantities and HH:mm values are atomic within the

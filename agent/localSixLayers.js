@@ -1,11 +1,12 @@
+import {randomUUID} from "node:crypto";
 import {assertions as taxonomyAssertions} from "./taxonomy.js";
-import {positions, requireValue, validateCoverage} from "./contract.js";
-import {sourceSentences} from "./grounding.js";
+import {labels, positions, requireValue, validateCoverage} from "./contract.js";
+import {sourceSentenceRanges,sourceSentences} from "./grounding.js";
 import {localAssertionItems} from "./localAssertionItems.js";
 import {localErrorsItems} from "./localErrors.js";
-import {localIntentItems} from "./localIntent.js";
+import {intentSentenceDecision,localIntentItems} from "./localIntent.js";
 import {localSemanticItems} from "./localSemantic.js";
-import {localSentimentItems} from "./localSentiment.js";
+import {localSentimentItems,sentimentSentenceDecision} from "./localSentiment.js";
 import {nonFactualContext,reconcileRoles,structuralItems} from "./localStructure.js";
 
 function assertions(task,text,nlp) {
@@ -17,27 +18,28 @@ function assertions(task,text,nlp) {
   }
 }
 
+const factualSpeechEligible=(text,nlp)=>nlp?.localOnly&&text.length<=1024&&!/[？！?!；;，,：:“”‘’]|表达|声称|表示|要求|委托|感觉|请|怀疑|认为|恐怕|遗憾|满意|喜欢|失望|反对|赞同|感到|糟糕|友好|优秀|开心|感谢|讨厌|希望|批评|表扬|谴责|恶意|愤怒/u.test(text);
+function verifiedFactualRanges(text,nlp) {
+  const factual=new Set();
+  for (const e of assertions("events",text,nlp)) {
+    if (!/^(?:交给|转交给|送给|送交|移交|交付|递交|提交|转交|归还|返还|支付|收购|签署|签订|收到|修复|制作|研发|购买|发布|参加|举办|出席|召开)$/u.test(e.label)) continue;
+    for (const span of e.spans??[]) {
+      if (span.surfaceText!==e.itemText) continue;
+      factual.add(JSON.stringify([span.start,span.end,e.itemText]));
+    }
+  }
+  return factual;
+}
+
 // Resolve only entire neutral statements. One unsupported sentence, an
 // embedded opinion, attribution or incomplete predicate defeats this proof.
 function speechLayer(task,text,nlp,analyzer) {
   try {
     return analyzer(text,nlp);
   } catch (error) {
-    if (!nlp?.localOnly || !["localSentimentUncertain","localIntentUncertain"].includes(error.code) ||
-        text.length>1024 || /[？！?!；;，,：:“”‘’]|表达|声称|表示|要求|委托|感觉|请|怀疑|认为|恐怕|遗憾|满意|喜欢|失望|反对|赞同|感到|糟糕|友好|优秀|开心|感谢|讨厌|希望|批评|表扬|谴责|恶意|愤怒/u.test(text)) throw error;
-    const sentences=sourceSentences(text);
-    const events=assertions("events",text,nlp);
-    // A verified event need not cover unrelated, independently classifiable
-    // sentences. Keep the document-level analyzer (and its contextual vetoes);
-    // only an *unlabeled* sentence with a matching, full-source event gets a fallback.
-    const factual=new Set();
-    for (const e of events) {
-      if (!/^(?:交给|转交给|送给|送交|移交|交付|递交|提交|转交|归还|返还|支付|收购|签署|签订|收到|修复|制作|研发|购买|发布|参加|举办|出席|召开)$/u.test(e.label)) continue;
-      for (const span of e.spans??[]) {
-        if (span.surfaceText!==e.itemText) continue;
-        factual.add(JSON.stringify([span.start,span.end,e.itemText]));
-      }
-    }
+    if (!["localSentimentUncertain","localIntentUncertain"].includes(error.code) ||
+        !factualSpeechEligible(text,nlp)) throw error;
+    const sentences=sourceSentences(text), factual=verifiedFactualRanges(text,nlp);
     if (!factual.size) throw error;
     const verifiedSpeechFacts=new Set();
     for (const {itemText,occurrence} of sentences){
@@ -48,6 +50,62 @@ function speechLayer(task,text,nlp,analyzer) {
     if (!verifiedSpeechFacts.size) throw error;
     return analyzer(text,{...nlp,verifiedSpeechFacts});
   }
+}
+
+// An interior row of a multi-sentence quotation may look like a direct
+// utterance when viewed alone. Do not detach it from its speaker. The normal
+// full-document path retains its own stricter completion and coverage checks.
+const quotePairs=new Map([["“","”"],["‘","’"],["「","」"],["『","』"],["《","》"],['"','"']]);
+function crossesQuotation(sentence, stack) {
+  const openedBefore=stack.length>0;
+  for(const c of sentence){
+    if(stack.length && c===stack.at(-1))stack.pop();
+    else if(quotePairs.has(c))stack.push(quotePairs.get(c));
+  }
+  return openedBefore || stack.length>0;
+}
+
+/** Source-bound suggestions only, not permission to mark a whole layer successful.
+ * Classify each full sentence once in document order with the same local
+ * decision, documentary context, POS/opinion evidence and vetoes. An
+ * abstention or scope veto leaves an exact gap; no fallback class is imputed.
+ * A judgment callback is not used for speech in the complete path either. */
+export function localSpeechPartial(task,text,nlp) {
+  requireValue(task==="sentiment" || task==="intent","localTaskUnsupported");
+  requireValue(typeof text==="string"&&text.isWellFormed(),"invalidText");
+  const sentences=sourceSentenceRanges(text),items=[],missing=[],quotes=[];
+  const decide=task==="intent"?intentSentenceDecision(text,nlp,sentences):
+    sentimentSentenceDecision(text,nlp,sentences);
+  let factual;
+  const canProveFact=factualSpeechEligible(text,nlp);
+  for(const sentence of sentences){
+    const {itemText,start,end}=sentence;
+    const quoted=crossesQuotation(itemText,quotes);
+    let label=null;
+    try{
+      if(!quoted || task==="intent")label=decide(sentence,quoted);
+      // Whole-source event coordinates only. Compute at most once and do
+      // not use this fallback on a veto, even if another row has strong facts.
+      if(!quoted && !label && canProveFact){
+        if(!factual){
+          try { factual=verifiedFactualRanges(text,nlp); }
+          catch(error){
+            if(error?.code!=="localEvidenceInsufficient")throw error;
+            factual=new Set();
+          }
+        }
+        if(factual.has(JSON.stringify([start,end,itemText])))
+          label=task==="intent"?"INFORM":"NEUTRAL";
+      }
+    }catch(error){
+      if(!["localIntentUncertain","localSentimentUncertain","localSentimentScopeUncertain"].includes(error?.code))throw error;
+    }
+    if(label && !quoted){
+      requireValue(labels[task].includes(label),"invalidLabel");
+      items.push({itemId:randomUUID(),itemText,label,spans:[{start,end,surfaceText:itemText}]});
+    }else missing.push({start,end});
+  }
+  return {items,missing};
 }
 
 const analyzers = new Map([
