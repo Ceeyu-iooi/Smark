@@ -190,12 +190,31 @@ export function eventTime(item) {
   };
 }
 
-/** Keep all same-day records; fall back to code-point position and input order, not a model-supplied index. */
+/** A date is evidence; an insertion point is not. Keep each undated passage next to its
+ * preceding dated passage in reading order; introductory passages stay before their first anchor.
+ * Sorting the anchor groups handles flashbacks without assigning a timestamp to their neighbours. */
 export function orderedEvents(items) {
-  return items.map((item, index) => ({ item, index, ...eventTime(item) }))
-    .sort((a, b) => (a.timestamp ?? Infinity) - (b.timestamp ?? Infinity)
-      || (a.item.spans?.[0]?.start ?? Infinity) - (b.item.spans?.[0]?.start ?? Infinity)
-      || a.index - b.index);
+  const source=items.map((item,index)=>({item,index,...eventTime(item)})).sort((a,b)=>
+    (a.item.spans?.[0]?.start ?? Infinity)-(b.item.spans?.[0]?.start ?? Infinity) || a.index-b.index);
+  const anchors=[], intro=[];
+  for(const entry of source) {
+    if(entry.timestamp!==null) anchors.push({head:entry,before:[],after:[]});
+    else if(anchors.length) anchors.at(-1).after.push(entry);
+    else intro.push(entry);
+  }
+  if(!anchors.length) return intro;
+  anchors[0].before=intro;
+  anchors.sort((a,b)=>a.head.timestamp-b.head.timestamp);
+  return anchors.flatMap(({before,head,after})=>[...before,head,...after]);
+}
+
+export function eventSequenceLinks(entries) {
+  return entries.slice(1).map(({timestamp},i)=>{
+    const previous=entries[i].timestamp, readingOrder=timestamp===null || previous===null;
+    const sameDay=!readingOrder && previous===timestamp;
+    return {id:"sequence-"+i,from:"event-"+i,to:"event-"+(i+1),sameDay,readingOrder,
+      label:readingOrder?"原文叙事顺序":sameDay?"同日 · 按原文排列":"日期先后"};
+  });
 }
 
 const contextStop = /^[。！？!?\r\n]$/u;

@@ -33,7 +33,7 @@ services:
       SEMANOTE_DB_PASSWORD: ${SEMANOTE_DB_PASSWORD:?required}
       SEMANOTE_BOOTSTRAP_PASSWORD: ${SEMANOTE_BOOTSTRAP_PASSWORD:?required}
       # Preserve the previous image's exact origin during cutover or rollback.
-      SEMANOTE_PUBLIC_ORIGIN: ${SEMANOTE_PUBLIC_ORIGIN:-https://semanote.ceeyuiooi.com}
+      SEMANOTE_PUBLIC_ORIGIN: ${SEMANOTE_PUBLIC_ORIGIN:-https://smark.ceeyuiooi.com}
       SEMANOTE_CANONICAL_ORIGIN: ${SEMANOTE_CANONICAL_ORIGIN:-${SEMANOTE_PUBLIC_ORIGIN:-https://smark.ceeyuiooi.com}}
       SEMANOTE_JOB_WORKERS: 2
       SEMANOTE_DB_POOL_SIZE: 8

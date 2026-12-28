@@ -1,3 +1,4 @@
+import { smarkEnv } from "./env.js";
 import { hanlpStageUsable } from "./localEvidence.js";
 import {request as httpRequest} from "node:http";
 import {localItems} from "./localAnnotation.js";
@@ -28,7 +29,7 @@ function rank(body,signal) {
 }
 
 export async function enrichKeywordHints(request, localNlp, previousResponse, {fallback = false} = {}) {
-  if (process.env.SEMANOTE_LOCAL_KEYWORD_RANKER!=="1" || (request?.mode!=="local" && !(request?.mode==="hybrid" && fallback)) ||
+  if (smarkEnv("LOCAL_KEYWORD_RANKER")!=="1" || (request?.mode!=="local" && !(request?.mode==="hybrid" && fallback)) ||
       !Array.isArray(request.tasks) || !request.tasks.includes("keywords") ||
       previousResponse?.layers?.keywords?.status==="success" ||
       !hanlpStageUsable(localNlp,"keywords") || !Array.isArray(localNlp.keywords) || !Array.isArray(localNlp.keywordPhrases) ||

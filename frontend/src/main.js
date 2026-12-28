@@ -25,19 +25,22 @@ import "./styles/paper.css";
 import "./styles/studio.css";
 import "./styles/team.css";
 
+import { adoptSmarkPreferences } from "./brandPreferences.js";
+try { adoptSmarkPreferences(localStorage); } catch { /* A blocked browser store must not prevent startup. */ }
+
 try {
   // Settings are mounted on demand, so system changes belong to the application shell.
   const studio = location.pathname.startsWith("/developer");
   const colorScheme = matchMedia("(prefers-color-scheme: dark)");
   colorScheme.addEventListener("change", event => {
-    if (studio || localStorage.getItem("semanote.themeMode") !== "system") return;
+    if (studio || localStorage.getItem("smark.themeMode") !== "system") return;
     document.documentElement.dataset.theme = event.matches ? "dark" : "light";
-    localStorage.setItem("semanote.theme", document.documentElement.dataset.theme);
+    localStorage.setItem("smark.theme", document.documentElement.dataset.theme);
   });
-  const followsSystem = localStorage.getItem('semanote.themeMode') === 'system';
-  document.documentElement.dataset.theme = !studio && (followsSystem ? colorScheme.matches : localStorage.getItem("semanote.theme") === "dark") ? "dark" : "light";
+  const followsSystem = localStorage.getItem('smark.themeMode') === 'system';
+  document.documentElement.dataset.theme = !studio && (followsSystem ? colorScheme.matches : localStorage.getItem("smark.theme") === "dark") ? "dark" : "light";
   const preferences = JSON.parse(
-    localStorage.getItem("semanote.preferences") || "{}",
+    localStorage.getItem("smark.preferences") || "{}",
   );
   document.documentElement.dataset.motion = preferences.reduceMotion
     ? "reduced"

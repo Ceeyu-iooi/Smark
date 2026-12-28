@@ -1,6 +1,6 @@
 # GitFlow 与版本迭代
 
-目标远程：[Ceeyu-iooi/Semanote-Agent](https://github.com/Ceeyu-iooi/Semanote-Agent)，公开。初始化以 main 引导提交作为唯一例外，之后通过 PR 保留合并提交（merge commit），不用 squash/rebase 隐去分支合并关系。
+目标远程：[Ceeyu-iooi/Smark](https://github.com/Ceeyu-iooi/Smark)，公开。初始化以 main 引导提交作为唯一例外，之后通过 PR 保留合并提交（merge commit），不用 squash/rebase 隐去分支合并关系。
 
 | 分支 | 来源 | 合回 | 用途 |
 |---|---|---|---|

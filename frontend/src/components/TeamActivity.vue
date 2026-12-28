@@ -4,7 +4,7 @@ import SortHeader from "./SortHeader.vue";
 import {handoff as states} from "../assignment.js";
 import { onMounted, ref } from "vue";
 import { request } from "../api.js";
-import { avatars } from "../avatars.js";
+import { avatarSrc } from "../avatars.js";
 import AppIcon from "./AppIcon.vue";
 defineEmits(["open","team"]);
 const actions = {assigned:"派发", submitted:"提交", returned:"退回", accepted:"通过"};
@@ -36,7 +36,7 @@ onMounted(load);
       <table>
         <thead><tr><SortHeader :columns="columns" :order="order"/></tr></thead>
         <tbody><tr v-if="!rows.length"><td colspan="4">没有匹配的动态 <button class="text-action" @click="query=''">清除筛选</button></td></tr><tr v-for="event in rows" :key="event.id">
-          <td><span class="actor" :title="event.username"><img :src="avatars[event.avatar??0]" alt=""><span>{{event.username}}</span></span></td>
+          <td><span class="actor" :title="event.username"><img :src="avatarSrc(event)" alt=""><span>{{event.username}}</span></span></td>
           <td><time :datetime="event.createdAt">{{time.format(new Date(event.createdAt))}}</time></td>
           <td><button class="document-link" :title="event.title" @click="$emit('open',event.documentId)">{{actions[event.toState]}} · {{event.title}}</button><time class="compact-time" :datetime="event.createdAt">{{time.format(new Date(event.createdAt))}}</time></td>
           <td><span :data-state="event.toState">{{states[event.toState]}}</span></td>

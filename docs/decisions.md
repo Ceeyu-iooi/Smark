@@ -179,7 +179,7 @@ D01/D02/D03/D05/D06/D08/D11/D12 保留各自截止点。P03 的空输入拒绝�
 
 ## 2026-12-10 智能体远程前缀缓存优化（用户需求5）
 
-**背景与实测口径。** 用户要求智能体远程缓存命中率从实测 48.2% 提升到 ≥90%。口径固定为 `cachedTokens / promptTokens`，按 `backend/src/main/java/io/semanote/service/ModelLogService.java` 的 summary 计算，`cache` 为 `local` 的本地命中记录不计入分母。样本为 `profile/runtime/model-logs` 中 140 条记录里的 75 条远程成功调用：promptTokens 合计 61638、cachedTokens 合计 29696，即 48.2%。缓存块粒度由数据推得为 64 token（所有 cachedTokens 均为 64 的倍数，且集中在 0/256/512），与 DeepSeek 前缀缓存行为一致。
+**背景与实测口径。** 用户要求智能体远程缓存命中率从实测 48.2% 提升到 ≥90%。口径固定为 `cachedTokens / promptTokens`，按 `backend/src/main/java/io/smark/service/ModelLogService.java` 的 summary 计算，`cache` 为 `local` 的本地命中记录不计入分母。样本为 `profile/runtime/model-logs` 中 140 条记录里的 75 条远程成功调用：promptTokens 合计 61638、cachedTokens 合计 29696，即 48.2%。缓存块粒度由数据推得为 64 token（所有 cachedTokens 均为 64 的倍数，且集中在 0/256/512），与 DeepSeek 前缀缓存行为一致。
 
 **根因（已勘察确认）。** 旧实现有三处让前缀随任务选择变化，导致同一账号连续任务无法复用供应商前缀缓存：
 

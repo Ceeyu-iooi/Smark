@@ -147,12 +147,12 @@ export function workspaceDiagram(template, diagram, theme, reduced) {
   const marker = make("marker", { id: "evidence-direction", markerWidth: 7, markerHeight: 7, refX: 6, refY: 3.5, orient: "auto" });
   marker.append(make("path", { d: "M0 0 L7 3.5 0 7 1.5 3.5Z", fill: "var(--ws-wire)" }));
   svg.querySelector("defs").append(marker);
-  groups.forEach(({ x, y, label, count, sameDay }) => {
+  groups.forEach(({ x, y, label, count, sameDay, readingOrder }) => {
     svg.append(make("text", { x, y, "font-size": 13, class: "ws-group" }, label + "  ·  " + count));
     let offset = x + (Array.from(label).length + String(count).length) * 13 + 32;
-    if (sameDay) {
+    if (sameDay || readingOrder) {
       svg.append(make("path", { d: `M${offset} ${y - 5} h28`, class: "ws-wire", "stroke-dasharray": "4 5" }));
-      svg.append(make("text", { x: offset + 36, y, "font-size": 12, class: "ws-group" }, "同日，按原文排列"));
+      svg.append(make("text", { x: offset + 36, y, "font-size": 12, class: "ws-group" }, readingOrder ? "按原文衔接" : "同日，按原文排列"));
       offset += 148;
     }
     if (offset < width - x) svg.append(make("path", {
@@ -170,7 +170,7 @@ export function workspaceDiagram(template, diagram, theme, reduced) {
     wire.append(make("path", { "data-graph-role": "automatic-crossover-underlay", d, fill: "none",
       stroke: "var(--ws-panel)", "stroke-width": 6, "pointer-events": "none" }));
     wire.append(make("path", { ...attrs, d, class: "ws-wire",
-      ...(link.shared || link.sameDay ? { "stroke-dasharray": "4 5" } : { "marker-end": "url(#evidence-direction)" }) }));
+      ...(link.shared || link.sameDay || link.readingOrder ? { "stroke-dasharray": "4 5" } : { "marker-end": "url(#evidence-direction)" }) }));
     svg.append(wire);
     if (!route) return;
     const { x, y } = route;

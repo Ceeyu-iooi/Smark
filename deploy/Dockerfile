@@ -32,7 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 RUN groupadd --gid 10001 semanote && useradd --uid 10001 --gid 10001 --create-home semanote
 COPY --from=frontend /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
-COPY --from=backend /src/backend/target/semanote-web-*.jar /app/app.jar
+COPY --from=backend /src/backend/target/smark-web-*.jar /app/app.jar
 COPY --from=frontend /src/frontend/dist /app/frontend/dist
 COPY --from=diagram /src/frontend/dist/diagram /app/frontend/dist/diagram
 COPY agent /app/agent

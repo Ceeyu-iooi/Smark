@@ -1,3 +1,4 @@
+import { smarkEnv } from "./env.js";
 import {request as httpRequest} from "node:http";
 import {Readable} from "node:stream";
 
@@ -81,7 +82,7 @@ function directLoopback(url,{method,headers,body,signal}) {
 }
 
 export async function enrichUieHints(request, localNlp, {
-  enabled=process.env.SEMANOTE_UIE_HINTS==="1", fetcher=directLoopback, dual=process.env.SEMANOTE_DUAL_NLP==="1", timeoutMs=dual?500:4500,
+  enabled=smarkEnv("UIE_HINTS")==="1", fetcher=directLoopback, dual=smarkEnv("DUAL_NLP")==="1", timeoutMs=dual?500:4500,
   previousResponse=null, diagnose=()=>{},
 } = {}) {
   const tasks=dual?["ner","events","relations"]:["ner"];

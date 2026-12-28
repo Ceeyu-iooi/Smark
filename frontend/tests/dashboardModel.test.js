@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dashboardModel } from "../src/dashboardModel.js";
+import { dashboardModel, annotationCoverage, entityWindows } from "../src/dashboardModel.js";
 
 test("dashboard excludes archived texts and counts only actual task states", () => {
   const model = dashboardModel(
@@ -24,4 +24,15 @@ test("empty dashboard values do not invent data", () => {
   assert.equal(model.running, 0);
   assert.equal(model.entityTotal, 0);
   assert.deepEqual(model.rows, []);
+});
+
+test("coverage uses the distinct current-document count, including pending saves", () => {
+  assert.deepEqual(annotationCoverage({documentCount: 8, savedCount: 3, annotatedCount: 5}), {total: 8, annotated: 5, pending: 3, ratio: 5/8});
+  assert.equal(annotationCoverage({documentCount: 0, annotatedCount: 0}).ratio, null);
+  assert.deepEqual(annotationCoverage({documentCount: 3, annotatedCount: 0}), {total: 3, annotated: 0, pending: 3, ratio: 0});
+});
+test("article windows always produce distinct views including a 23-document corpus", () => {
+  assert.deepEqual(entityWindows(0), [0]); assert.deepEqual(entityWindows(1), [0]);
+  assert.deepEqual(entityWindows(4), [1,0]); assert.deepEqual(entityWindows(23), [5,10,20,0]);
+  assert.deepEqual(entityWindows(100), [5,10,20,50,0]); assert.deepEqual(entityWindows(156), [5,10,20,50,100,0]);
 });

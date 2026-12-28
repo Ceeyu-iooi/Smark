@@ -93,7 +93,7 @@ INSERT IGNORE INTO schemaVersion(versionNumber) VALUES (2);
 
 -- 2026-12-10 performance schema (additive, idempotent, no destructive rewrite).
 -- Indexes are NOT declared here: MySQL 8 has no portable CREATE INDEX IF NOT EXISTS, so
--- io.semanote.data.SchemaIndexes installs them at startup after checking
+-- io.smark.data.SchemaIndexes installs them at startup after checking
 -- information_schema.STATISTICS. Re-running against an existing production database is safe.
 --   textDocument(archived, updatedAt DESC, id)          -> documentsByArchiveUpdated
 --   annotationSnapshot(documentId, createdAt DESC, id)  -> snapshotsByDocument
@@ -142,6 +142,12 @@ CREATE TABLE IF NOT EXISTS workspaceAvatar (
   userId VARCHAR(36) PRIMARY KEY,
   avatar TINYINT UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+-- Normalized 192px PNG, at most one per account; choosing a preset removes it.
+CREATE TABLE IF NOT EXISTS workspaceAvatarUpload (
+  userId VARCHAR(36) PRIMARY KEY,
+  revision CHAR(36) NOT NULL,
+  imagePng MEDIUMBLOB NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 CREATE TABLE IF NOT EXISTS versionAuthor (
   versionId CHAR(36) PRIMARY KEY,
   username VARCHAR(64) NOT NULL
@@ -163,4 +169,17 @@ CREATE TABLE IF NOT EXISTS documentChat (
   historyJson JSON NOT NULL,
   PRIMARY KEY (documentId,userId),
   CONSTRAINT chatDocument FOREIGN KEY (documentId) REFERENCES textDocument(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- Closed dispatch is an audit receipt, not a live assignment. Restoring a text never reopens it.
+CREATE TABLE IF NOT EXISTS recycledAssignment (
+  id CHAR(36) PRIMARY KEY, documentId CHAR(36) NOT NULL, closedBy VARCHAR(64) NOT NULL,
+  closedAt VARCHAR(32) NOT NULL, assignmentJson JSON NOT NULL, eventsJson JSON NOT NULL,
+  KEY recycledAssignmentDocument(documentId),
+  CONSTRAINT recycledAssignmentDocumentFK FOREIGN KEY(documentId) REFERENCES textDocument(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- Stable author identity for new revisions. Legacy name-only records use initials, never an unrelated account.
+CREATE TABLE IF NOT EXISTS versionAuthorIdentity (
+  versionId CHAR(36) PRIMARY KEY, userId VARCHAR(36) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

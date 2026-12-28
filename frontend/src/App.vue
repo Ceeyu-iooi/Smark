@@ -42,7 +42,7 @@ import { alreadySaved, draftSignature, saveAction } from "./workbenchActions.js"
 import AnnotationChat from "./components/AnnotationChat.vue";
 import DashboardView from "./components/DashboardView.vue";
 const CollaborationView = defineAsyncComponent(() => import("./components/CollaborationView.vue"));
-import { sessionUser } from "./session.js";
+import { sessionUser, endSession } from "./session.js";
 import {
   request,
   send,
@@ -134,7 +134,7 @@ async function switchAccount() {
   try {
     settingsTab.value = "general";
     settingsSearch.value = "";
-    await send("/auth/logout", {});
+    await endSession();
     location.reload();
   } catch (error) {
     actionError.value = message(error);
@@ -742,7 +742,7 @@ async function importFiles(files) {
 const archiveBusy = ref(false);
 async function archiveDocuments(rows) {
   if (archiveBusy.value) return;
-  if (!window.confirm('将选中的 ' + rows.length + ' 份文本移入回收站？可以恢复。')) return;
+  if (!window.confirm('将选中的 ' + rows.length + ' 份文本移入回收站？原文和标注历史可恢复；现有分配会解除，未完成的标注任务会终止。')) return;
   if (!leaveDraft()) return;
   archiveBusy.value = true;
   try {
@@ -1436,8 +1436,8 @@ function exploreUpdate(destination) {
     location.assign("/developer?view=" + destination);
     return;
   }
-  if (destination === "appearance") {
-    settingsTab.value = "appearance";
+  if (destination === "appearance" || destination === "settings") {
+    settingsTab.value = destination === "appearance" ? "appearance" : "general";
     openSettings();
   } else navigate(destination);
 }
@@ -1509,7 +1509,7 @@ function readPreferences() {
   try {
     return {
       ...defaultPreferences,
-      ...JSON.parse(localStorage.getItem("semanote.preferences") || "{}"),
+      ...JSON.parse(localStorage.getItem("smark.preferences") || "{}"),
     };
   } catch {
     return { ...defaultPreferences };
@@ -1531,7 +1531,7 @@ watch(
   preferences,
   (value) => {
     try {
-      localStorage.setItem("semanote.preferences", JSON.stringify(value));
+      localStorage.setItem("smark.preferences", JSON.stringify(value));
     } catch {}
     document.documentElement.dataset.motion = value.reduceMotion
       ? "reduced"
@@ -1993,7 +1993,7 @@ async function applySuggestion({task,items,additional=[]},done){
               </button>
             </div>
 
-            <Skeleton v-if="loading" :layout="page"/>
+            <template v-if="loading"><Skeleton v-if="page!=='collaboration' && page!=='users'" :layout="page"/></template>
             <div v-else-if="loadError && !meta" class="empty-state">
               <h2>暂时无法读取工作空间</h2>
               <p>请检查服务连接后重试。</p>
@@ -2658,7 +2658,7 @@ async function applySuggestion({task,items,additional=[]},done){
         </header>
         <div class="dialog-body settings-body">
           <nav class="settings-tabs" aria-label="设置导航">
-            <div class="settings-links"><a href="/" target="_blank">Smark · v{{version}}</a><span role="status" v-if="settingsBusy">保存中</span><a href="https://github.com/Ceeyu-iooi/Semanote-Agent" aria-label="GitHub 项目主页" target="_blank" rel="noopener"><svg width="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.5 15.6c.4.1.55-.17.55-.39v-1.5c-2.23.48-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.32-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .68-.22 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.08-1.87 3.75-3.66 3.95.29.25.55.74.55 1.5v2.2c0 .22.15.49.55.39A8 8 0 0 0 8 0"/></svg></a></div><label class="settings-search"
+            <div class="settings-links"><a href="/" target="_blank">Smark · v{{version}}</a><span role="status" v-if="settingsBusy">保存中</span><a href="https://github.com/Ceeyu-iooi/Smark" aria-label="GitHub 项目主页" target="_blank" rel="noopener"><svg width="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.5 15.6c.4.1.55-.17.55-.39v-1.5c-2.23.48-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.32-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .68-.22 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.08-1.87 3.75-3.66 3.95.29.25.55.74.55 1.5v2.2c0 .22.15.49.55.39A8 8 0 0 0 8 0"/></svg></a></div><label class="settings-search"
               ><span class="visually-hidden">搜索设置</span
               ><input
                 v-model="settingsSearch"
@@ -2681,33 +2681,27 @@ async function applySuggestion({task,items,additional=[]},done){
           </nav>
           <div v-if="settingsOpen" class="settings-content" :key="settingsTab">
 
-            <div v-if="settingsTab === 'general'" class="settings-fields">
-              <div class="settings-row">
-                <div><strong>当前模型</strong><p>用于下一次自动标注。默认模型可在模型 API 中更改。</p></div>
-                <ModelPicker v-model="provider" :providers="modelPreferences.providers" @configure="settingsTab = 'model'"/>
-              </div>
-              <div class="settings-row">
-                <div>
-                  <strong>当前账户</strong>
-                  <p>
-                    {{
-                      sessionUser?.displayName ||
-                      sessionUser?.username ||
-                      "本机用户"
-                    }}
-                  </p>
+            <div v-if="settingsTab === 'general'" class="settings-fields account-general">
+              <section aria-labelledby="account-section-title">
+                <h4 id="account-section-title">账户</h4>
+                <AvatarPicker/>
+                <div class="settings-row account-detail">
+                  <strong>{{sessionUser?.authEnabled?'当前会话':'本机单人模式'}}</strong>
+                  <button v-if="sessionUser?.authEnabled" :disabled="accountBusy" type="button"
+                    class="button secondary" @click="switchAccount">退出登录</button>
                 </div>
-
-              </div>
-              <AvatarPicker/>
-              <div class="settings-row">
-                <div>
+              </section>
+              <section aria-labelledby="workspace-section-title">
+                <h4 id="workspace-section-title">工作区</h4>
+                <div class="settings-row account-detail">
+                  <strong>当前模型</strong>
+                  <ModelPicker v-model="provider" :providers="modelPreferences.providers" @configure="settingsTab = 'model'"/>
+                </div>
+                <div class="settings-row account-detail">
                   <strong>开发者中心</strong>
-                  <p>设计规范、系统架构与真实 Git 时间轴</p>
+                  <a class="button secondary" href="/developer" aria-label="打开开发者中心">打开</a>
                 </div>
-                <a class="button secondary" href="/developer">打开开发者中心</a>
-              </div>
-
+              </section>
             </div>
             <div
               v-else-if="settingsTab === 'shortcuts'"

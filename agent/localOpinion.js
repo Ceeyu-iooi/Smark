@@ -1,3 +1,4 @@
+import { smarkEnv } from "./env.js";
 import {mentionsOpinion,sentenceLabel,localDirectSentimentLabel,localAttributedOpinion} from "./localSentiment.js";
 import {personalOpinion} from "./localExperience.js";
 import {sourceSentences} from "./grounding.js";
@@ -51,8 +52,8 @@ export function opinionGate(text) {
 }
 
 export async function enrichLocalOpinion(request,nlp,previous,analyze=localAnalysis) {
-  if (request.mode!=="local" || process.env.SEMANOTE_DUAL_NLP!=="1" ||
-      process.env.SEMANOTE_UIE_HINTS!=="1" || !request.tasks?.includes("sentiment") ||
+  if (request.mode!=="local" || smarkEnv("DUAL_NLP")!=="1" ||
+      smarkEnv("UIE_HINTS")!=="1" || !request.tasks?.includes("sentiment") ||
       previous?.layers?.sentiment?.status==="success") return nlp;
   const text=request.text;
   if(typeof text!=="string" || !text.isWellFormed() || Array.from(text).length>1200 ||

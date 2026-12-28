@@ -30,3 +30,62 @@
 .collaboration-view .table th:nth-child(4), .collaboration-view .table td:nth-child(4) { white-space: nowrap; }
 .task-history li { margin: 12px 0; }
 @media (max-width: 833px) { .collaboration-forms { grid-template-columns: 1fr; } .navigation-utilities button { min-height: 44px; min-width: 44px; } }
+
+/* One edge around the table, never boxes around its data cells. */
+#app .collaboration-view .task-scroll {
+  border: 1px solid color-mix(in srgb,var(--accent) 21%,var(--line));
+  border-radius: 16px;
+  box-shadow: 0 2px 5px #18284608, 0 9px 26px #1828460c;
+}
+#app .collaboration-view .task-scroll:is(:hover,:focus-within) {
+  border-color:color-mix(in srgb,var(--accent) 40%,var(--line));
+  box-shadow:0 0 0 1px var(--ring),0 10px 28px #18284615;
+}
+.member-progress h2{padding:0 8px 12px}
+.member-progress .member-detail-list{
+  margin:4px 8px 14px 22px;border-radius:12px;overflow:hidden;
+  border:1px solid var(--line);background:var(--raised);
+}
+.member-progress .member-detail-list .member-task{
+  grid-template-columns:minmax(0,1fr) minmax(50px,.2fr) minmax(76px,.28fr);
+  width:100%;gap:12px;min-height:44px;padding:8px 14px;align-items:center;
+}
+.member-detail-list .member-task+.member-task{border-top:1px solid var(--line)}
+.member-detail-list .member-task:is(:hover,:focus-visible){background:var(--accent-soft)}
+.member-detail-list .member-task:focus-visible{outline-offset:-3px}
+.member-detail-list .member-doc{min-width:0;display:flex;align-items:center;gap:10px}
+.member-detail-list .member-doc .sheet-icon{width:18px;height:22px;flex:none}
+.member-detail-list .member-doc>span{min-width:0;overflow-wrap:anywhere}
+.member-detail-list .member-role{color:var(--text-2);font-size:13px}
+.member-detail-list .member-task [data-state]{justify-self:start}
+.workspace-app span[data-state=saved]{--tone:#147c68}
+.submission-bar,.submission-bar label,.member-edit-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.submission-bar{justify-content:space-between;border-block:1px solid var(--line);padding:8px 0}
+.submission-bar label,.task-check{cursor:pointer}
+.task-check{display:inline-flex;align-items:center;min-height:32px;padding-inline-end:8px}
+.submission-bar input,.task-check input{width:16px;height:16px;accent-color:var(--accent)}
+.member-create-dialog{width:min(440px,calc(100vw - 32px));max-height:90dvh;padding:0;border:1px solid var(--line);border-radius:16px;color:var(--text);background:var(--raised);box-shadow:0 14px 46px #131c3429}
+.member-create-dialog::backdrop{background:rgb(18 23 37 / 35%)}
+.member-create-fields,.member-create-fields label,.member-edit-form label{display:grid;gap:6px;min-width:0}
+.member-create-fields{gap:16px;padding:16px 20px}
+.member-create-fields small{color:var(--text-2)}
+.member-create-dialog :is(header,footer){display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 20px}
+.member-create-dialog footer{justify-content:flex-end;border-top:1px solid var(--line)}
+:root:not([data-material]):not([data-theme=dark]) .member-create-dialog>form>footer{background:var(--raised);border-top-color:transparent}
+.collaboration-view .member-edit-form{
+  flex:1 1 100%;display:grid;gap:12px;align-items:end;
+  grid-template-columns:minmax(120px,1fr) minmax(105px,.7fr) minmax(140px,1fr) auto;
+  padding:12px;border-radius:12px;background:var(--bg-subtle);
+}
+.member-edit-form :is(input,select,button:not(.text-action)),.member-create-fields :is(input,select){min-height:40px}
+.member-edit-form :is(input,select){width:100%;padding-block:6px}
+.member-edit-actions{min-height:40px;align-self:end;gap:12px}
+@container (max-width:760px){.collaboration-view .member-edit-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:430px){
+  .collaboration-view .member-edit-form{grid-template-columns:1fr}
+  .member-progress .member-detail-list{margin-inline:0}
+  .member-progress .member-detail-list .member-task{grid-template-columns:minmax(0,1fr) 48px 72px;padding:6px;gap:6px}
+}
+@media (forced-colors:active){.member-detail-list,.collaboration-view .task-scroll{border-color:CanvasText}}
+
+.collaboration-view .team-counts{grid-template-columns:repeat(auto-fit,minmax(min(124px,100%),1fr))}

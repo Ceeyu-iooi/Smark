@@ -2,12 +2,12 @@
   "schema_version": 2,
   "diagram_type": "workflow",
   "meta": {
-    "title": "Semanote · GitFlow 工作流规范",
+    "title": "Smark · GitFlow 工作流规范",
     "locale": "zh-CN",
     "quality_profile": "showcase",
     "output": "docs/diagrams/git-workflow.html",
     "repository": {
-      "url": "https://github.com/Ceeyu-iooi/Semanote-Agent.git",
+      "url": "https://github.com/Ceeyu-iooi/Smark.git",
       "revision": "78ac3cda29e8db9f39e920c3ee37ba17aa5904df",
       "link_mode": "local-only"
     }

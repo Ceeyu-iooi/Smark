@@ -16,27 +16,17 @@ export function timelineLayout(count, narrow = false, columns = Math.ceil(Math.s
   };
 }
 
-/** Only an explicit date establishes chronology. Unknowns are a separate reading-order index. */
+/** A single serpentine lane; undated cards retain a distinct outline but never leave the narrative. */
 export function eventLayout(nodes, narrow) {
-  if (!nodes.length) return { width: 0, height: 0, positions: [], groups: [] };
-  const known = nodes.filter(node => node.dated).length;
-  const columns = Math.min(narrow ? 2 : 6, Math.max(1, Math.ceil(Math.sqrt(nodes.length))));
-  const lane = timelineLayout(known, narrow, columns);
-  const positions = lane.positions.map(([x, y]) => [x, y + 28]);
-  const groups = [];
-  const width = Math.max(narrow ? 0 : 740, lane.width);
-  const inset = (width - lane.width) / 2;
-  if (known) groups.push({ label: "按日期排列", count: known, x: inset + gap, y: 29, sameDay: nodes.some((node, i) => i && node.dated && node.timestamp === nodes[i - 1].timestamp) });
-  if (nodes.length > known) {
-    const y = known ? lane.height + 36 : 0;
-    groups.push({ label: "日期待定 · 按原文排列", count: nodes.length - known, x: inset + gap, y: y + 29 });
-    for (let i = 0; i < nodes.length - known; i++)
-      positions.push([gap + i % columns * 256, y + 52 + Math.floor(i / columns) * rowHeight]);
-  }
-  return {
-    width, height: Math.max(narrow ? 0 : 210, positions.at(-1)[1] + nodeHeight + gap),
-    positions: positions.map(([x, y]) => [x + inset, y]), groups,
-  };
+  if (!nodes.length) return { width:0,height:0,positions:[],groups:[] };
+  const columns=Math.min(narrow?2:6,Math.max(1,Math.ceil(Math.sqrt(nodes.length))));
+  const lane=timelineLayout(nodes.length,narrow,columns);
+  const width=Math.max(narrow?0:740,lane.width), inset=(width-lane.width)/2;
+  const allDated=nodes.every(node=>node.dated);
+  return {width,height:Math.max(narrow?0:210,lane.height+28),
+    positions:lane.positions.map(([x,y])=>[x+inset,y+28]),
+    groups:[{label:allDated?"按日期排列":"事件脉络", count:nodes.length,x:inset+gap,y:29,
+      readingOrder:!allDated,sameDay:allDated && nodes.some((n,i)=>i && n.timestamp===nodes[i-1].timestamp)}]};
 }
 
 /** A stable two-bank layout. Start with the most connected entity in each component,

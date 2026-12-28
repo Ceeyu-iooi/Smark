@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 310" role="img" aria-labelledby="title desc">
-<title id="title">Semanote 系统框架</title><desc id="desc">浏览器与 Web 服务交互，服务调用标注智能体并读写数据库。</desc>
+<title id="title">Smark 系统框架</title><desc id="desc">浏览器与 Web 服务交互，服务调用标注智能体并读写数据库。</desc>
 <rect width="1200" height="310" rx="24" fill="#f3f2f7"/>
 <g font-family="system-ui, Microsoft YaHei, sans-serif" fill="#211d38">
 <text x="40" y="54" font-size="26" font-weight="700">从原文到可追溯的标注</text>

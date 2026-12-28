@@ -6,6 +6,18 @@ export function layerEntries(statistics) {
     .filter(([key, count]) => key !== "segmentation" && count > 0);
 }
 
+/** Distinct documents; never add saved and candidate totals independently. */
+export function annotationCoverage(statistics, fallbackTotal = 0) {
+  const total = Math.max(0, Number(statistics?.documentCount ?? fallbackTotal) || 0);
+  const annotated = Math.min(total, Math.max(0, Number(statistics?.annotatedCount ?? statistics?.savedCount) || 0));
+  return { total, annotated, pending: total - annotated, ratio: total ? annotated / total : null };
+}
+
+/** Only offer windows that result in genuinely different sets. Zero denotes the entire list. */
+export function entityWindows(count) {
+  return [...[1, 5, 10, 20, 50, 100].filter(n => n < count && (n !== 1 || count <= 5)), 0];
+}
+
 export function dashboardModel(documents = [], jobs = [], statistics = null) {
   const active = documents.filter((item) => !item.archived);
   const rows = layerEntries(statistics)
@@ -17,6 +29,7 @@ export function dashboardModel(documents = [], jobs = [], statistics = null) {
     .sort((a, b) => b.value - a.value);
   return {
     activeCount: statistics?.documentCount ?? active.length,
+    annotation: annotationCoverage(statistics, active.length),
     recent: active.slice(0, 4),
     savedCount: statistics?.savedCount ?? 0,
     running: jobs.filter((job) => ["queued", "running"].includes(job.state)).length,

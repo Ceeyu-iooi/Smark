@@ -35,7 +35,7 @@ TBD[D09] 仍限制真实语料外发；TBD[D10] 仍待人工准则、金标准�
 
 ## 5. Git、清理与恢复
 
-沿用现有 `feature/five-step-prompts` 和目标 develop 的 [PR #1](https://github.com/Ceeyu-iooi/Semanote-Agent/pull/1)：已有分支包含尚未合入的 P01/P02 设计输入。P03 提交说明使用中文，不合并 PR、不改 main/develop、不发布新版本或移动初始化标签。
+沿用现有 `feature/five-step-prompts` 和目标 develop 的 [PR #1](https://github.com/Ceeyu-iooi/Smark/pull/1)：已有分支包含尚未合入的 P01/P02 设计输入。P03 提交说明使用中文，不合并 PR、不改 main/develop、不发布新版本或移动初始化标签。
 
 用户已有 AGENTS.md 进度样式修改保持原摘要，不纳入本次暂存。公开文件限于本阶段源码、测试、原创示例、占位配置和正式文档/图/许可，不包含 `.env`、profile、真实语料/标注、截图、外部日志、数据库或备份。远程推送和 PR 状态以实际核查为准，不用本地通过冒充已发布。
 

@@ -1,3 +1,4 @@
+import { smarkEnv } from "./env.js";
 import {positions, requireValue} from "./contract.js";
 import {convertAssertions} from "./assertionEvidence.js";
 import {impossibleGregorianDates} from "./timeEvidence.js";
@@ -37,8 +38,8 @@ function eligible(text) {
 }
 
 export async function enrichLocalStructure(request,nlp,previous,analyze=localAnalysis) {
-  if (request.mode!=="local" || process.env.SEMANOTE_DUAL_NLP!=="1" ||
-      process.env.SEMANOTE_UIE_HINTS!=="1" || !Array.isArray(request.tasks) ||
+  if (request.mode!=="local" || smarkEnv("DUAL_NLP")!=="1" ||
+      smarkEnv("UIE_HINTS")!=="1" || !Array.isArray(request.tasks) ||
       !["events","relations"].some(k=>request.tasks.includes(k) && previous?.layers?.[k]?.status!=="success") ||
       !eligible(request.text)) return nlp;
   const payload=await analyze(request.text,"syntax");

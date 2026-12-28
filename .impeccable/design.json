@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "generatedAt": "2026-12-11T04:27:08.451Z",
-  "title": "Design System: Semanote",
+  "title": "Design System: Smark",
   "extensions": {
     "colorMeta": {
       "primary": {
@@ -623,7 +623,7 @@
   ],
   "narrative": {
     "northStar": "Papilot 文本工作面",
-    "overview": "本规范记录 2026-12-11 用户指定的 Papilot 源码移植结果：白色面板置于浅灰画布，细线划分操作区，蓝色识别动作、选择与焦点。界面以紧凑工作控件承载文本、修订和十一层标注，保留 Semanote 名称与 Logo。\n\n这是对实际样式与 Vue 组件的提取，覆盖之前 Apple、紫色仪表盘及零散增补的视觉规则。页面构想以 [工作面契约](workspace-surface.md) 为据；实际值以 [共享变量](tokens.css) 和最后加载的 [Vue 适配样式](../../frontend/src/styles/papilot-workspace.css) 为据。本次文档提取不等于浏览器视觉验收。",
+    "overview": "本规范记录 2026-12-11 用户指定的 Papilot 源码移植结果：白色面板置于浅灰画布，细线划分操作区，蓝色识别动作、选择与焦点。界面以紧凑工作控件承载文本、修订和十一层标注，保留 Smark 名称与 Logo。\n\n这是对实际样式与 Vue 组件的提取，覆盖之前 Apple、紫色仪表盘及零散增补的视觉规则。页面构想以 [工作面契约](workspace-surface.md) 为据；实际值以 [共享变量](tokens.css) 和最后加载的 [Vue 适配样式](../../frontend/src/styles/papilot-workspace.css) 为据。本次文档提取不等于浏览器视觉验收。",
     "keyCharacteristics": [
       "白面板、灰画布、细边界，紧凑且可滚动。",
       "蓝色承担交互，类别色承担真实数据。",

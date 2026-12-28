@@ -41,7 +41,7 @@
 
 1. 使用 Linux x86_64、Python 3.12，在项目之外建虚拟环境；安装 `tools/uie/requirements.txt`。不要求前端用户装 Python。
 2. 仅从 [PaddleNLP Taskflow 官方资源表](https://paddlenlp.readthedocs.io/en/stable/_modules/paddlenlp/taskflow/information_extraction.html)下载 `uie-mini` v1.1 的模型，以及同资源表的配置、词表文件到本地目录。服务会在载入前校验 5 个文件的固定 SHA-256，不自动下载权重。不将权重、原文或本地配置提交到仓库，打包或分发前另确认许可。
-3. 可先用 `UIE_TEST_MODEL_DIR=<模型目录> python tools/uie/test_mini_cpu.py` 做离线回归。运行 `python tools/uie/serve.py --model-dir <模型目录>`；启动后同一网络命名空间的 Semanote 后端设置 `SEMANOTE_UIE_HINTS=1` 再启动。留空或设为 0 即关闭，无需改数据库。
+3. 可先用 `UIE_TEST_MODEL_DIR=<模型目录> python tools/uie/test_mini_cpu.py` 做离线回归。运行 `python tools/uie/serve.py --model-dir <模型目录>`；启动后同一网络命名空间的 Smark 后端设置 `SEMANOTE_UIE_HINTS=1` 再启动。留空或设为 0 即关闭，无需改数据库。
 4. 选一篇公开或自拟短文本，在自动标注中勾选实体层。执行栏显示传给标注模型的新增 UIE 候选数量；0 也可能是规则已有同一候选。用原文位置和类型判断，不把候选数量当准确率。补跑仍是独立选项。
 
 试用版的 HTTP 示例只接受回环请求，不接受浏览器 Origin。不要把两套模型和线程压进生产 web 容器的现有内存配额。若在容器测试，先为独立 worker 验证资源预算与同一回环网络；不要将 endpoint 改成互联网地址。
