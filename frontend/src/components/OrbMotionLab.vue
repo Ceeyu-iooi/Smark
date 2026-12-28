@@ -1,106 +1,95 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import OrbFace from './OrbFace.vue';
-import { advanceOrb, orbModes } from '../orbSpecimen.js';
+import {computed, onBeforeUnmount, onMounted, ref, watch} from "vue";
+import OrbVectorFrame from "./OrbVectorFrame.vue";
+import {advanceOrb, orbModes} from "../orbSpecimen.js";
 
-const stage = ref(null), canvas = ref(null), threeReady = ref(false);
-const mode = ref(orbModes[0]), speed = ref(1), userPaused = ref(false);
-const reduced = ref(false), visible = ref(false), pageVisible = ref(true);
-const moving = computed(() => visible.value && pageVisible.value && !reduced.value && !userPaused.value);
-const clock = { time: 0, rings: [0, 0, 0] };
-const fmt = number => Number(number.toFixed(2));
-const period = index => fmt(mode.value.periods[index] / speed.value) + ' 秒';
-const fallbackStyle = computed(() => ({
-  '--trail-a': period(0).replace(' 秒','s'), '--trail-b':period(1).replace(' 秒','s'),
-  '--face-cycle':fmt(5/speed.value)+'s', '--play-state':moving.value?'running':'paused',
-}));
-
-let scene, loading = false, failed = false, alive = false, raf = 0, lastFrame = 0;
+const stage=ref(null), canvas=ref(null), threeReady=ref(false), tick=ref(0);
+const mode=ref(orbModes[0]), speed=ref(1), userPaused=ref(false);
+const reduced=ref(false), visible=ref(false), pageVisible=ref(true);
+const moving=computed(()=>visible.value && pageVisible.value && !reduced.value && !userPaused.value);
+const clock={time:0,rings:[0,0,0]};
+const fmt=n=>Number(n.toFixed(2));
+const period=i=>fmt(mode.value.periods[i]/speed.value)+" 秒";
+let scene, alive=false, loading=false, failed=false, raf=0, previous=0, lastVector=0;
 let media, motionObserver, inView, dimensions;
 
-function cancelFrame(){
-  cancelAnimationFrame(raf); raf=0; lastFrame=0;
+function release(releaseContext=false){
+  const old=scene;scene=null;threeReady.value=false;
+  old?.dispose(releaseContext);
 }
-function draw(time){
-  raf=0;
-  if(!scene || !moving.value) return;
-  if(lastFrame) advanceOrb(clock, Math.min((time-lastFrame)/1000,.075)*speed.value,mode.value);
-  lastFrame=time; scene.draw(clock,mode.value);
+function render(){
+  if(scene){
+    try{scene.draw(clock,mode.value);return;}
+    catch{failed=true;release();}
+  }
+  tick.value++;
+}
+function draw(now){
+  raf=0;if(!alive || !moving.value)return;
+  // SVG fallback has the same phase, controls and visible pose as the GPU version.
+  if(scene || !lastVector || now-lastVector>=30){
+    if(previous)advanceOrb(clock,Math.min((now-previous)/1000,.08)*speed.value,mode.value);
+    previous=now;lastVector=now;render();
+  }
   raf=requestAnimationFrame(draw);
 }
 function refresh(){
-  if (!alive) return;
-  if(!scene){
-    if(visible.value && pageVisible.value && !reduced.value && !loading && !failed) void loadScene();
-    return;
-  }
-  if(!moving.value) cancelFrame();
-  if(visible.value && pageVisible.value){
-    scene.draw(clock,mode.value);
-    if(moving.value && !raf) raf=requestAnimationFrame(draw);
-  }
+  if(!alive)return;
+  if(!moving.value){cancelAnimationFrame(raf);raf=0;previous=0;lastVector=0;}
+  if(!visible.value || !pageVisible.value)return;
+  if(!scene && !failed && !loading && !reduced.value)void loadScene();
+  render();
+  if(moving.value && !raf)raf=requestAnimationFrame(draw);
 }
 async function loadScene(){
   loading=true;
-  try {
-    // Fetch the locally bundled renderer only after the specimen enters view.
-    const {createOrbScene}=await import('../orbScene.js');
-    if(!alive || !visible.value || !pageVisible.value || reduced.value) return;
-    const gl=canvas.value.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'});
-    if(!gl){failed=true;return;}
-    scene=createOrbScene(canvas.value,gl);
-    threeReady.value=true; resize(); refresh();
-  } catch {
-    failed=true; threeReady.value=false;
-    scene?.dispose(); scene=undefined;
-  } finally { loading=false; }
+  try{
+    const {createOrbScene}=await import("../orbScene.js");
+    if(!alive || !visible.value || !pageVisible.value || reduced.value)return;
+    const gl=canvas.value.getContext("webgl2",{alpha:true,antialias:true,powerPreference:"low-power"});
+    if(!gl || gl.isContextLost()){failed=true;return;}
+    const candidate=createOrbScene(canvas.value,gl);
+    scene=candidate; resize();
+    if(scene){scene.draw(clock,mode.value);threeReady.value=true;}
+  }catch{failed=true;release();}
+  finally{loading=false;}
 }
 function resize(){
-  if(!scene || !stage.value) return;
-  scene.resize(stage.value.clientWidth,stage.value.clientHeight);
-  if(visible.value && pageVisible.value) scene.draw(clock,mode.value);
+  if(!scene || !stage.value || !stage.value.clientWidth || !stage.value.clientHeight)return;
+  try{scene.resize(stage.value.clientWidth,stage.value.clientHeight);render();}
+  catch{failed=true;release();}
 }
-function contextLost(event){
-  event.preventDefault(); failed=true; threeReady.value=false; cancelFrame();
-  scene?.dispose(); scene=undefined;
-}
-function syncMotion(){reduced.value=media.matches || document.documentElement.dataset.motion==='reduced';}
+function contextLost(event){event.preventDefault();failed=true;release();refresh();}
+function contextRestored(){failed=false;refresh();}
+function syncMotion(){reduced.value=media.matches || document.documentElement.dataset.motion==="reduced";}
 function syncPage(){pageVisible.value=!document.hidden;}
 onMounted(()=>{
-  alive=true;
-  media=matchMedia('(prefers-reduced-motion: reduce)');
-  syncMotion(); syncPage();
-  media.addEventListener('change',syncMotion);
-  document.addEventListener('visibilitychange',syncPage);
-  canvas.value.addEventListener('webglcontextlost',contextLost);
-  motionObserver=new MutationObserver(syncMotion);
-  motionObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-motion']});
-  inView=new IntersectionObserver(([entry])=>{visible.value=entry.isIntersecting;});
-  inView.observe(stage.value);
-  dimensions=new ResizeObserver(resize); dimensions.observe(stage.value);
+  alive=true;media=matchMedia("(prefers-reduced-motion: reduce)");syncMotion();syncPage();
+  media.addEventListener("change",syncMotion);document.addEventListener("visibilitychange",syncPage);
+  motionObserver=new MutationObserver(syncMotion);motionObserver.observe(document.documentElement,{attributes:true,attributeFilter:["data-motion"]});
+  if("IntersectionObserver" in window){inView=new IntersectionObserver(([entry])=>{visible.value=entry.isIntersecting;});inView.observe(stage.value);}
+  else visible.value=true;
+  if("ResizeObserver" in window){dimensions=new ResizeObserver(resize);dimensions.observe(stage.value);}
 });
 watch([visible,pageVisible,reduced,userPaused,mode,speed],refresh);
 onBeforeUnmount(()=>{
-  alive=false; cancelFrame();
-  inView?.disconnect(); dimensions?.disconnect(); motionObserver?.disconnect();
-  media?.removeEventListener('change',syncMotion);
-  document.removeEventListener('visibilitychange',syncPage);
-  canvas.value?.removeEventListener('webglcontextlost',contextLost);
-  scene?.dispose(); scene=undefined;
+  alive=false;cancelAnimationFrame(raf);
+  inView?.disconnect();dimensions?.disconnect();motionObserver?.disconnect();
+  media?.removeEventListener("change",syncMotion);document.removeEventListener("visibilitychange",syncPage);
+  release(true);
 });
 </script>
-
 <template>
   <section class="orb-specimen" aria-label="灵动球动效实验室">
     <header class="orb-specimen-head">
       <div><small>动效实验室</small><h3>灵动球</h3></div>
       <span class="orb-specimen-state"><i aria-hidden="true"></i>{{ reduced ? '静态预览' : userPaused ? '已暂停' : mode.label }}</span>
     </header>
-    <div ref="stage" class="orb-stage" :data-renderer="threeReady ? 'webgl' : 'css'" :data-mode="mode.id">
-      <canvas ref="canvas" v-show="threeReady" aria-hidden="true"></canvas>
-      <div v-if="!threeReady" class="orb-fallback" :style="fallbackStyle" aria-hidden="true"><OrbFace /></div>
+    <div ref="stage" class="orb-stage" :data-renderer="threeReady ? 'webgl' : 'svg'" :data-mode="mode.id">
+      <canvas ref="canvas" v-show="threeReady" @webglcontextlost="contextLost" @webglcontextrestored="contextRestored" aria-hidden="true"></canvas>
+      <OrbVectorFrame v-if="!threeReady" :clock="clock" :mode="mode" :tick="tick" />
       <span class="orb-stage-index" aria-hidden="true">3 轨 · 27 粒</span>
-      <span class="orb-stage-engine">{{ threeReady ? 'Three.js' : 'CSS' }}</span>
+      <span class="orb-stage-engine">{{ threeReady ? 'Three.js' : 'SVG' }}</span>
     </div>
     <div class="orb-modes" role="group" aria-label="灵动球形态">
       <button v-for="item in orbModes" :key="item.id" type="button" :aria-pressed="mode.id===item.id" @click="mode=item">{{item.label}}</button>
@@ -141,14 +130,5 @@ onBeforeUnmount(()=>{
 .orb-play svg{width:14px;height:14px}.orb-transport :disabled{opacity:.6;cursor:default}
 .orb-readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding-top:12px;border-top:1px solid var(--line);gap:8px}
 .orb-readout dt{font-size:11px;font-weight:500;color:var(--text-2)}.orb-readout dd{margin:2px 0 0;font:550 14px/1.4 ui-monospace,monospace}.orb-readout dd small{font:inherit}
-.orb-fallback{transform:scale(3);width:42px;height:42px;display:grid;place-items:center;position:relative}
-.orb-fallback :deep(.orb-core){border-radius:45%;animation-duration:var(--face-cycle)}
-.orb-fallback :deep(.orb-core i){animation-duration:var(--face-cycle)}
-.orb-fallback :deep(.orbit){animation-duration:var(--trail-a)}
-.orb-fallback :deep(.orbit:nth-child(3)){animation-duration:var(--trail-b)}
-.orb-fallback :deep(*){animation-play-state:var(--play-state)!important}
-.orb-stage[data-mode=layers] .orb-fallback :deep(.orbit:nth-child(2)){translate:0 -8px;scale:1.22 .72}
-.orb-stage[data-mode=layers] .orb-fallback :deep(.orbit:nth-child(3)){scale:1.36 .68}
-.orb-stage[data-mode=layers] .orb-fallback :deep(.orbit:nth-child(4)){translate:0 8px;scale:1.44 .82}
 @media(forced-colors:active){.orb-stage{background:Canvas}.orb-modes button[aria-pressed=true]{border:2px solid Highlight}}
 </style>

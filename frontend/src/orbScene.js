@@ -86,11 +86,11 @@ export function createOrbScene(canvas, gl) {
     });
     renderer.render(scene, camera);
   }
-  function dispose(){
+  function dispose(releaseContext = false){
     [sphere,eyeShape,spark,pearl,eyeMaterial,...dots.map(d=>d.material)].forEach(resource=>resource.dispose());
     paths.forEach(path=>{path.geometry.dispose();path.material.dispose();});
     renderer.dispose();
-    if (!gl.isContextLost()) renderer.forceContextLoss();
+    if (releaseContext && !gl.isContextLost()) renderer.forceContextLoss();
   }
   return {draw, resize, dispose};
 }
