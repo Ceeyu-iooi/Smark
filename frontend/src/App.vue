@@ -42,7 +42,7 @@ import { alreadySaved, draftSignature, saveAction } from "./workbenchActions.js"
 import AnnotationChat from "./components/AnnotationChat.vue";
 import DashboardView from "./components/DashboardView.vue";
 const CollaborationView = defineAsyncComponent(() => import("./components/CollaborationView.vue"));
-import { sessionUser } from "./session.js";
+import { sessionUser, endSession } from "./session.js";
 import {
   request,
   send,
@@ -134,7 +134,7 @@ async function switchAccount() {
   try {
     settingsTab.value = "general";
     settingsSearch.value = "";
-    await send("/auth/logout", {});
+    await endSession();
     location.reload();
   } catch (error) {
     actionError.value = message(error);

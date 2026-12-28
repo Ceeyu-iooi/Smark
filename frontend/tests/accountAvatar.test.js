@@ -15,3 +15,19 @@ test("avatar file affordance distinguishes type and size",()=>{
   for(const size of [0,2*1024*1024+1]) assert.match(avatarFileError({type:"image/png",size}),/2 MB/);
   assert.equal(avatarFileError({type:"image/jpeg",size:2*1024*1024}),"");
 });
+
+import {endSession} from "../src/session.js";
+test("logout treats an already expired session as signed out, but rejects real failures",async()=>{
+  const original=globalThis.fetch;
+  try {
+    for (const status of [200,401,403,500]) {
+      globalThis.fetch=async(path,options)=>{
+        assert.equal(path,"/api/v1/auth/logout");
+        assert.equal(options.method,"POST");
+        return new Response(JSON.stringify(status===200 ? {signedOut:true} : {error:{message:"test"}}),{status});
+      };
+      if (status===200 || status===401) await endSession();
+      else await assert.rejects(endSession(),{status});
+    }
+  } finally {globalThis.fetch=original;}
+});

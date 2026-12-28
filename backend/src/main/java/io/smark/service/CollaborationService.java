@@ -58,10 +58,10 @@ public class CollaborationService {
         var user = new java.util.LinkedHashMap<>(current());
         String id = user.get("id").toString();
         // Bootstrap and account creation already provision avatars. Reading a session should not write.
-        var avatars = repository.jdbc().queryForList("SELECT avatar FROM workspaceAvatar WHERE userId=?", Integer.class, id);
-        user.put("avatar", avatars.isEmpty() ? avatar(id) : avatars.getFirst());
-        var revisions = repository.jdbc().queryForList("SELECT revision FROM workspaceAvatarUpload WHERE userId=?", String.class, id);
-        if (!revisions.isEmpty()) user.put("avatarRevision", revisions.getFirst());
+        var avatars = repository.jdbc().queryForList("SELECT v.avatar,p.revision AS avatarRevision FROM workspaceAvatar v LEFT JOIN workspaceAvatarUpload p ON p.userId=v.userId WHERE v.userId=?", id);
+        user.put("avatar", avatars.isEmpty() ? avatar(id) : avatars.getFirst().get("avatar"));
+        if (!avatars.isEmpty() && avatars.getFirst().get("avatarRevision") != null)
+            user.put("avatarRevision", avatars.getFirst().get("avatarRevision"));
         user.put("seenEditions", repository.jdbc().queryForList(
                 "SELECT edition FROM workspaceNotice WHERE userId=?", String.class, id));
         return user;
@@ -94,9 +94,8 @@ public class CollaborationService {
         return profile();
     }
     private void lockAvatar(String id) {
-        // Existing accounts may predate the picker. Both mutations lock this row first.
-        repository.jdbc().update("INSERT IGNORE INTO workspaceAvatar(userId,avatar) VALUES (?,0)",id);
-        repository.jdbc().queryForObject("SELECT avatar FROM workspaceAvatar WHERE userId=? FOR UPDATE",Integer.class,id);
+        // A duplicate-key no-op acquires the exclusive row lock immediately, avoiding competing lock upgrades.
+        repository.jdbc().update("INSERT INTO workspaceAvatar(userId,avatar) VALUES (?,0) ON DUPLICATE KEY UPDATE avatar=avatar",id);
     }
     public Object uploadAvatar(String expectedId, byte[] png) {
         String id = checkAccount(expectedId);
