@@ -3,7 +3,7 @@ import KeywordPortrait from "./KeywordPortrait.vue";
 import EntityStack from "./EntityStack.vue";
 import Distribution from "./Distribution.vue"
 import LingxiChart from "./charts/LingxiChart.vue";
-import { annotationCoverage, entityWindows } from "../dashboardModel.js";
+import { annotationCoverage, entityWindows, entityRowsWithValues } from "../dashboardModel.js";
 import { computed, provide, ref } from "vue";
 import { entityNames, taskNames } from "../api.js";
 
@@ -32,7 +32,7 @@ const totalEntities = computed(() =>
 const coverage = computed(() => annotationCoverage(props.statistics));
 const progress = computed(() => coverage.value.ratio === null ? '—' :
   new Intl.NumberFormat('zh-CN',{style:'percent',maximumFractionDigits:1}).format(coverage.value.ratio));
-const savedRows = computed(() => props.statistics?.recentEntities || []);
+const savedRows = computed(() => entityRowsWithValues(props.statistics?.recentEntities || []));
 const windows = computed(() => entityWindows(savedRows.value.length));
 const activeRange = computed(() => windows.value.includes(range.value) ? range.value : 0);
 const displayedRows = computed(() => activeRange.value ? savedRows.value.slice(0, activeRange.value) : savedRows.value);
@@ -81,7 +81,7 @@ const displayedRows = computed(() => activeRange.value ? savedRows.value.slice(0
         <div class="panel-heading">
           <h2>逐篇实体构成</h2>
           <nav v-if="windows.length>1" class="entity-window" aria-label="逐篇实体统计范围">
-            <button v-for="n in windows" :key="n" type="button" :aria-pressed="activeRange===n" @click="range=n">{{n ? n+' 篇' : '全部'}}</button>
+            <button v-for="n in windows" :key="n" type="button" :aria-pressed="activeRange===n" @click="range=n">{{n ? n+' 篇' : '全部 '+savedRows.length+' 篇'}}</button>
           </nav>
         </div>
         <EntityStack :rows="displayedRows" :total="savedRows.length"/>

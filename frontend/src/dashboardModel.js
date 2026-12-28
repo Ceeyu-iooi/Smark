@@ -13,6 +13,13 @@ export function annotationCoverage(statistics, fallbackTotal = 0) {
   return { total, annotated, pending: total - annotated, ratio: total ? annotated / total : null };
 }
 
+/** Saved snapshots arrive newest first. Empty NER results are valid, but have no entity composition. */
+export function entityRowsWithValues(recent = []) {
+  return recent.map(row => Object.fromEntries(
+    Object.entries(row || {}).filter(([, count]) => Number.isFinite(count) && count > 0)
+  )).filter(row => Object.keys(row).length);
+}
+
 /** Only offer windows that result in genuinely different sets. Zero denotes the entire list. */
 export function entityWindows(count) {
   return [...[1, 5, 10, 20, 50, 100].filter(n => n < count && (n !== 1 || count <= 5)), 0];

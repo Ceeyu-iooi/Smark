@@ -21,7 +21,7 @@ function makeMask(path,zone) {
       const inside=rgba[4*(y*extent+x)+3]>225;
       if(inside)row++;
       sums[(y+1)*stride+x+1]=sums[y*stride+x+1]+row;
-      if(inside && y%6===0 && x%6===0)points.push([x,y]);
+      if(inside && y%3===0 && x%3===0)points.push([x,y]);
     }
   }
   const center=zone===0?[233,228]:[310,407];
@@ -29,31 +29,65 @@ function makeMask(path,zone) {
   return {points,fits(l,t,r,b){return sums[b*stride+r]-sums[b*stride+l]-sums[t*stride+r]+sums[t*stride+l]===(r-l)*(b-t)}};
 }
 let masks;
+
+// Canvas rectangles are packed into a 2px occupancy grid. The integral image
+// independently validates the logo outline and both negative-space eyes.
+function occupancy() {
+  const step=2,length=extent/step,stride=length+1,cells=new Uint8Array(length*length);
+  const sums=new Int32Array(stride*stride);
+  const bounds=(l,t,r,b)=>[Math.floor(l/step),Math.floor(t/step),Math.ceil(r/step),Math.ceil(b/step)];
+  return {
+    occupied(l,t,r,b){
+      const [x0,y0,x1,y1]=bounds(l,t,r,b);
+      return sums[y1*stride+x1]-sums[y1*stride+x0]-sums[y0*stride+x1]+sums[y0*stride+x0]>0;
+    },
+    mark(l,t,r,b){
+      const [x0,y0,x1,y1]=bounds(l,t,r,b);
+      for(let y=y0;y<y1;y++)cells.fill(1,y*length+x0,y*length+x1);
+      for(let y=0;y<length;y++){
+        let count=0;
+        for(let x=0;x<length;x++){
+          count+=cells[y*length+x];
+          sums[(y+1)*stride+x+1]=sums[y*stride+x+1]+count;
+        }
+      }
+    },
+  };
+}
+function wordTone(text) {
+  let hash=0;
+  for(const char of text)hash=(Math.imul(hash,31)+char.codePointAt(0))>>>0;
+  return hash%8;
+}
 export function placeKeywords(raw) {
   if(!raw.length)return [];
   masks??=keywordSilhouettes.map(makeMask);
   const ctx=document.createElement('canvas').getContext('2d');
   if(!ctx || masks.some(m=>!m))return [];
-  const words=raw.filter(w=>Number.isFinite(w.count)&&w.count>0&&w.itemText).slice(0,220);
-  const max=Math.max(1,...words.map(w=>w.count)), min=Math.min(max,...words.map(w=>w.count));
-  const boxes=[], placed=[];
+  const words=raw.filter(w=>Number.isFinite(w.count)&&w.count>0&&w.itemText)
+    .toSorted((a,b)=>b.count-a.count).slice(0,220);
+  if(!words.length)return [];
+  const max=Math.max(...words.map(w=>w.count)),min=Math.min(...words.map(w=>w.count));
+  const slots=occupancy(),placed=[];
   for(const [index,word] of words.entries()){
-    const preferred=index%6===2?1:0;
-    // The blue crescent has less height; try a slightly smaller face there before dropping a word.
-    for(const zone of [preferred,1-preferred]){
-      const mask=masks[zone], size=Math.min(zone?25:42,max===min ? 19 : 12+Math.round(27*Math.sqrt((word.count-min)/(max-min))));
-      ctx.font='650 '+size+'px system-ui, sans-serif';
-      const mw=ctx.measureText(word.itemText).width, halfW=Math.ceil(mw/2+2), halfH=Math.ceil(size*.57+1);
-      if(halfW*2>extent)continue;
-      const seat=mask.points.find(([x,y])=>{
-        const l=x-halfW,r=x+halfW,t=y-halfH,b=y+halfH;
-        return l>=0&&t>=0&&r<=extent&&b<=extent&&mask.fits(l,t,r,b)&&!boxes.some(q=>l<q[2]&&q[0]<r&&t<q[3]&&q[1]<b);
-      });
-      if(!seat)continue;
-      const [x,y]=seat;
-      boxes.push([x-halfW,y-halfH,x+halfW,y+halfH]);
-      placed.push({...word, x,y,size,zone});
-      break;
+    const preferred=index%5===2?1:0;
+    const ideal=max===min?15:10+Math.round(22*Math.sqrt((word.count-min)/(max-min)));
+    place: for(const scale of [1,.86,.73,.61]){
+      for(const zone of [preferred,1-preferred]){
+        const mask=masks[zone],size=Math.max(10,Math.min(zone?27:42,Math.round(ideal*scale)));
+        ctx.font='650 '+size+'px system-ui, sans-serif';
+        const mw=ctx.measureText(word.itemText).width,halfW=Math.ceil(mw/2+2.3),halfH=Math.ceil(size*.66+1.5);
+        if(halfW*2>extent)continue;
+        const seat=mask.points.find(([x,y])=>{
+          const l=x-halfW,r=x+halfW,t=y-halfH,b=y+halfH;
+          return l>=0&&t>=0&&r<=extent&&b<=extent&&mask.fits(l,t,r,b)&&!slots.occupied(l,t,r,b);
+        });
+        if(!seat)continue;
+        const [x,y]=seat;
+        slots.mark(x-halfW,y-halfH,x+halfW,y+halfH);
+        placed.push({...word,x,y,size,zone,tone:wordTone(word.itemText)});
+        break place;
+      }
     }
   }
   return placed;
