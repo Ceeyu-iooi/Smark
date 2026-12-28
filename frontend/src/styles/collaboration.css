@@ -71,6 +71,7 @@
 .member-create-fields small{color:var(--text-2)}
 .member-create-dialog :is(header,footer){display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 20px}
 .member-create-dialog footer{justify-content:flex-end;border-top:1px solid var(--line)}
+:root:not([data-material]):not([data-theme=dark]) .member-create-dialog>form>footer{background:var(--raised);border-top-color:transparent}
 .collaboration-view .member-edit-form{
   flex:1 1 100%;display:grid;gap:12px;align-items:end;
   grid-template-columns:minmax(120px,1fr) minmax(105px,.7fr) minmax(140px,1fr) auto;
