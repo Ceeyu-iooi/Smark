@@ -56,6 +56,8 @@ def candidates(model,text):
 
 
 def analyze_local(model, text, analysis):
+    if analysis == "ner-independent" and hasattr(model, "local_hints"):
+        return model.local_hints(text)
     if analysis == "spelling":
         engine = getattr(model, "spelling", None)
         return {"schema": 1, "rows": [], "edits": engine.propose(text) if engine else []}

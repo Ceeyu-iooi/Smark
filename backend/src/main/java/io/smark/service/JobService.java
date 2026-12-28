@@ -35,6 +35,8 @@ public class JobService {
         this.repository = repository; this.workspace = workspace; this.bridge = bridge; this.modelSettings=modelSettings;
     }
 
+    @org.springframework.beans.factory.annotation.Value("${smark.release-gate:}") private String releaseGatePath = "";
+
     @PostConstruct
     public void recoverInterrupted() {
         if (workers < 1 || workers > 4) throw new IllegalArgumentException("Job workers must be between 1 and 4");
@@ -47,6 +49,12 @@ public class JobService {
     public void stop() { executor.shutdownNow(); }
 
     public boolean busy() { return scheduled.get() > 0; }
+
+    // Same monitor as start/retry: a drained observation cannot race a request that
+    // passed the gate but has not registered the accepted job in scheduled yet.
+    public synchronized String annotationAdmission() {
+        return ReleaseAdmission.state(releaseGatePath, busy());
+    }
 
     public List<Map<String, Object>> list(String ids) {
         // Poll a bounded set of active jobs without reading historical request bodies.
@@ -332,7 +340,14 @@ public class JobService {
         if (!body.path("remoteConsent").isBoolean() || !body.path("remoteConsent").asBoolean()) throw new ApiFailure(400, "remoteConsentRequired", "自动标注会发送文本到所选模型；请先确认有权发送。");
     }
 
-    private Map<String, Object> enqueue(String id, String documentId, String revisionId, String provider, Object request, String previousId, RetryBaseline.Evidence baseline) {
+    private synchronized Map<String, Object> enqueue(String id, String documentId, String revisionId, String provider, Object request, String previousId, RetryBaseline.Evidence baseline) {
+        // Existing request IDs have already returned their original receipt in start/retry.
+        // Never insert a job, reserve model quota, or collect vendor settings on rejection.
+        String admission = annotationAdmission();
+        if ("draining".equals(admission) || "drained".equals(admission))
+            throw new ApiFailure(503, "releaseDraining", "服务正在切换版本，本次请求尚未受理。");
+        if (!"open".equals(admission))
+            throw new ApiFailure(503, "releaseGuardUnavailable", "暂时无法确认发布状态，本次请求尚未受理。");
         JsonNode previousResponse = baseline == null ? null : baseline.response();
         if (executor.getQueue().remainingCapacity() == 0) throw new ApiFailure(503, "queueFull", "队列已满，请等待当前任务完成。");
         JsonNode requestNode = repository.parse(repository.json(request));

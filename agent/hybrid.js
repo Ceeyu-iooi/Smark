@@ -147,6 +147,36 @@ export function resolveEntity(row, hints, text) {
   return [source[0], label === undefined ? source[1] : label, source[2], source[3]];
 }
 
+// Recover one redundant ordinal only when the candidate ID, class, sentence,
+// *unique* literal position in that sentence, and independent Java offsets all
+// bind the same source occurrence. Never choose between competing real spans.
+// A whole-block ordinal or an unmistakable one-based 1 can be normalized;
+// arbitrary out-of-range numbers, wrong sentences, labels or surfaces cannot.
+export function repairHybridEntityOrdinals(rows, chunk, sentences, hints, javaRows) {
+  if (!Array.isArray(rows) || !rows.length || rows.length > 512 || !javaRows?.length) return null;
+  const anchors = new Set(javaRows.map(r => JSON.stringify(r)));
+  let changes = 0;
+  const fixed = rows.map(row => {
+    if (!Array.isArray(row) || row.length !== 4) return row;
+    const [id,label,sentence,ordinal] = row;
+    if (!Number.isSafeInteger(id) || !Number.isSafeInteger(ordinal) || ordinal < 1) return row;
+    const h = hints[id], source = h?.row;
+    if (!source || source[1] !== label || source[2] !== sentence || source[3] !== 0 ||
+        !Number.isSafeInteger(sentence) || !sentences[sentence]) return row;
+    const [word] = source, unit = sentences[sentence];
+    const hits = positions(unit.itemText,word);
+    if (hits.length !== 1) return row;
+    const scope = positions(chunk.text,unit.itemText)[unit.occurrence];
+    const starts = positions(chunk.text,word), at = scope + hits[0], length = Array.from(word).length;
+    if (!Number.isSafeInteger(scope) || starts[h.occurrence] !== at ||
+        !(ordinal === h.occurrence || ordinal === 1 && starts.length === 1) ||
+        !chunk.starts.every(base => anchors.has(JSON.stringify([base+at,base+at+length,label])))) return row;
+    changes++;
+    return [id,label,sentence,0];
+  });
+  return changes ? {rows:fixed,changes} : null;
+}
+
 export function expandRole(value, hints, sentenceIndex, text) {
   if (typeof value === "string" && /^(0|[1-9]\d*)$/.test(value) && !text?.includes(value) && hints[Number(value)]) value = Number(value);
   if (typeof value !== "number") return value;

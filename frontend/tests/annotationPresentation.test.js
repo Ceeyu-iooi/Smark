@@ -3,6 +3,7 @@ import test from "node:test";
 import { frequencyGroups } from "../src/annotationPresentation.js";
 import {
   annotationRetryPlan,
+  jobFailureSummary,
   extractionLayerState,
   selectableAnnotationLayers,
   isExperimentalLocalLayer,
@@ -292,4 +293,14 @@ test("中断重试只按服务端核对的待处理层决定本地分段，拒�
     assert.equal(annotationRetryPlan(job,[],{mode:"model"},{...plan,...changes}).verified,false);
   const remote=annotationRetryPlan(job,[],{mode:"model"},{...plan,pending:["ner"],retained:["paragraphs"]});
   assert.equal(remote.verified,true);assert.equal(remote.localOnly,false);
+});
+
+
+test("job failure distinguishes service interruption, timeout and unavailable without showing unknown source content", () => {
+  assert.match(jobFailureSummary({state:"interrupted"}), /服务中断/);
+  assert.match(jobFailureSummary({state:"failed",errorMessage:"调用超时，未自动重发；请核对后显式重试。"}), /整体调用超时/);
+  assert.match(jobFailureSummary({state:"failed",errorMessage:"调用未完成，未自动重发。"}), /结果提交中断/);
+  assert.match(jobFailureSummary({state:"failed",errorMessage:"智能体暂不可用，请检查本地 Node.js 与模型配置。"}), /智能体暂不可用/);
+  assert.doesNotMatch(jobFailureSummary({state:"failed",errorMessage:"私人原文或供应商密钥"}), /私人原文|密钥/);
+  assert.equal(jobFailureSummary({state:"success"}), "");
 });

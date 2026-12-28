@@ -6,8 +6,6 @@ from collections import OrderedDict
 import re
 from threading import Lock
 
-from mini_cpu import MiniCPU
-
 
 class Dual:
     def __init__(self, root):
@@ -24,6 +22,7 @@ class Dual:
             self.base = OrtBase(graph, (root / "vocab.txt").read_bytes())
             return
         # Stream the verified, read-only checkpoint to avoid a second 450 MiB copy.
+        from mini_cpu import MiniCPU
         with (root / "model_state.pdparams").open("rb") as stream:
             self.base = MiniCPU(stream, (root / "vocab.txt").read_bytes(),
                                 json.loads((root / "config.json").read_text()))
@@ -43,8 +42,12 @@ class Dual:
             if label in {"PERSON", "LOCATION", "ORGANIZATION"} and 0 <= a < b <= len(positions):
                 yield positions[a][0], positions[b-1][1], label, "hanlp2", None
 
-    def window(self, text):
-        yield from self.names(text)
+    def _base_rows(self, prompt, label, text):
+        for a, b, score in self.base._spans(prompt, text):
+            yield a, b, label, "uie-base", score
+
+    def heads(self, text):
+        yield "names", self.names(text)
         # Avoid two extra Base passes on windows without date/currency cues.
         for prompt, label, cue in (
             ("组织机构名", "ORGANIZATION", "."),
@@ -52,8 +55,37 @@ class Dual:
             ("金额", "MONEY", "[元币镑块￥¥$€]"),
         ):
             if re.search(cue, text):
-                for a, b, score in self.base._spans(prompt, text):
-                    yield a, b, label, "uie-base", score
+                yield label, self._base_rows(prompt, label, text)
+
+    def window(self, text):
+        for _, candidates in self.heads(text):
+            yield from candidates
+
+    def local_hints(self, text):
+        """A short-document model head is atomic, not a dependency of another head."""
+        key = hashlib.sha256(text.encode("utf-8")).digest()
+        if len(text) > 80 or key in self.cache:
+            return {"schema": 1, "rows": self.propose(text)}
+        rows, failed = {}, []
+        for head, candidates in self.heads(text):
+            try:
+                # Commit only after the head exhausts, never its pre-error prefix.
+                offered = list(candidates)
+            except Exception:
+                failed.append(head)
+                continue
+            for a, b, label, engine, score in offered:
+                if 0 <= a < b <= len(text) and b - a <= 48:
+                    rows[(a, b, label, engine)] = dict(start=a, end=b, label=label, engine=engine, score=score)
+        ordered = sorted(rows.values(), key=lambda r: (r["start"], -r["end"]))[:96]
+        if not failed:
+            self.cache[key] = ordered
+            if len(self.cache) > 256:
+                self.cache.popitem(last=False)
+        result = {"schema": 1, "rows": [dict(r, surface=text[r["start"]:r["end"]]) for r in ordered]}
+        if failed:
+            result["incompleteHeads"] = failed
+        return result
 
     def propose(self, text):
         # The process owns one immutable model set. Cache offsets only, never source text.

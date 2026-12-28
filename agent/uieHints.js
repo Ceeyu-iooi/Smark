@@ -1,4 +1,5 @@
 import { smarkEnv } from "./env.js";
+import { hanlpRows } from "./localEvidence.js";
 import {request as httpRequest} from "node:http";
 import {Readable} from "node:stream";
 
@@ -97,13 +98,41 @@ export async function enrichUieHints(request, localNlp, {
   try {
     // Dual mode owns document segmentation and caching. Only Mini needs outer windows.
     const maxSource=dual?1280:480;
+    const independent=dual && request.mode==="local";
     const signal=AbortSignal.timeout(timeoutMs), unique=new Map();
+    let incompleteHeads;
+
     for(let start=0;start<chars.length;start+=maxSource-50) {
       const fragment=chars.slice(start,start+maxSource).join("");
       if (fragment.trim()) {
-        const payload=await fetchWindow(fragment,fetcher,signal,diagnose);
+        const headers=independent?{"x-smark-local":"ner-independent"}:{};
+        let transient=false, payload;
+        try {
+          payload=await fetchWindow(fragment,fetcher,signal,code=>{
+            diagnose(code); transient=code==="http-503";
+          },headers);
+        } catch(error) {
+          if (!independent || !(signal.aborted || ["ECONNRESET","EPIPE"].includes(error?.code))) throw error;
+          transient=true;
+        }
+        // The single-worker service fills its cache even if our first read times out.
+        // Retry only one short bounded time, never a rejected format or an external call.
+        if(independent && transient && hanlpRows(localNlp)===undefined && request.tasks.includes("ner") &&
+            previousResponse?.layers?.ner?.status!=="success"){
+          await new Promise(resolve=>setTimeout(resolve,80));
+          payload=await fetchWindow(fragment,fetcher,AbortSignal.timeout(timeoutMs),diagnose,headers);
+        }
         if (!payload) return withState("unavailable");
         if (payload.rows.length>96) return withState("unavailable");
+        if(Object.hasOwn(payload,"incompleteHeads")){
+          const failed=payload.incompleteHeads;
+          if(!independent || chars.length>80 || !Array.isArray(failed) || !failed.length ||
+              failed.length>4 || new Set(failed).size!==failed.length ||
+              failed.some(head=>!["names","ORGANIZATION","TIME","MONEY"].includes(head)) ||
+              payload.rows.some(row=>!row || !["hanlp2","uie-base"].includes(row.engine) ||
+                failed.includes(row.engine==="hanlp2"?"names":row.label))) return withState("unavailable");
+          incompleteHeads=failed;
+        }
         const rows=[];
         for(const row of payload.rows) {
           if(!row || !Number.isInteger(row.start) || !Number.isInteger(row.end) ||
@@ -116,6 +145,8 @@ export async function enrichUieHints(request, localNlp, {
       }
       if (start+maxSource>=chars.length) break;
     }
+    if(incompleteHeads) return {...localNlp,engine:localNlp?.engine??"unavailable",
+      uie:{state:"partial",rows:[...unique.values()],incompleteHeads}};
     return withState("ready",[...unique.values()].sort((a,b)=>a[0]-b[0] || b[1]-a[1]).slice(0,maxRows));
   } catch (error) {
     const codes = new Set(["ECONNREFUSED","ECONNRESET","EHOSTUNREACH","EPIPE"]);

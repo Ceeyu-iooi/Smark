@@ -74,19 +74,7 @@ if "$build_uie"; then
   fi
 fi
 
-report_uie() {
-  local container="$1"
-  docker inspect "$container" --format 'UIE container: status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}' || true
-  # Emit only startup categories and state, not paths, environment, or arbitrary logs.
-  docker logs --tail 50 "$container" 2>&1 | awk '
-    /^Local NLP loopback worker ready$/ {print; next}
-    /Read-only file system/ {print "UIE startup: read-only filesystem"}
-    /Permission denied/ {print "UIE startup: permission denied"}
-    /cannot open shared object file/ {print "UIE startup: shared library missing"}
-    /No space left on device/ {print "UIE startup: disk or tmpfs full"}
-    /^([[:alnum:]_.]+Error|[[:alnum:]_.]+Exception):/ {split($0,a,":"); print "UIE startup exception: " a[1]}
-  ' || true
-}
+. deploy/uie-diagnostics.sh
 
 preflight_uie_runtime() {
   local smoke_worker="" smoke_probe="semanote-uie-probe-${revision:0:12}" result=1
@@ -119,50 +107,8 @@ if "${compose[@]}" ps --status running database --quiet | grep -q .; then
   "${compose[@]}" exec -T database sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -u"$MYSQL_USER" --single-transaction --no-tablespaces "$MYSQL_DATABASE"' | gzip > "/opt/semanote/backups/before-$revision.sql.gz"
 fi
 
-stop_uie() {
-  local owner
-  owner="$(docker inspect semanote-uie-1 --format '{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.service"}}' 2>/dev/null || true)"
-  if [[ "$owner" == "semanote uie" ]]; then docker stop --time 5 semanote-uie-1 >/dev/null; fi
-}
-ready_web() {
-  local attempt
-  for attempt in {1..60}; do
-    if curl --max-time 3 --fail --silent http://127.0.0.1:8090/api/v1/health >/dev/null; then return 0; fi
-    sleep 2
-  done
-  return 1
-}
-restore_web() {
-  stop_uie || true
-  if [[ "$previous" == semanote:* ]]; then
-    export SEMANOTE_IMAGE_TAG="${previous#semanote:}"
-    if "${base[@]}" up -d --no-build web && ready_web; then
-      echo 'Restored previous web image without optional UIE; health is ready'
-      return 0
-    fi
-  fi
-  echo 'Previous web image recovery could not be verified'
-  return 1
-}
-
-stop_uie
-if ! "${compose[@]}" up -d --no-build database web || ! ready_web; then
-  restore_web || true
-  exit 1
-fi
-if "$uie"; then
-  if "${compose[@]}" up -d --no-build --no-deps --force-recreate uie; then
-    if timeout 165 "${compose[@]}" exec -T web node /app/agent/verifyUieWorker.mjs --wait &&
-       timeout 20 "${compose[@]}" exec -T web node /app/agent/verifyKeywordWorker.mjs &&
-       [[ "$(docker inspect semanote-uie-1 --format '{{.State.OOMKilled}} {{.RestartCount}}')" == 'false 0' ]]; then
-      echo "HanLP 2 + UIE Base ready on private loopback for $revision"
-      echo "Deployed $revision"
-      exit 0
-    fi
-  fi
-  report_uie semanote-uie-1
-  echo 'UIE did not pass the production probe; restoring the previous web image'
-  restore_web || true
-  exit 1
-fi
-echo "Deployed $revision"
+# Run only the bounded cutover under the host POSIX lease, not the lengthy build.
+# The directory is separate from application data; the app can only probe it.
+install -d -m 755 /opt/semanote/deploy-control
+exec python3 deploy/with-annotation-lease.py /opt/semanote/deploy-control/annotation.lock \
+  bash deploy/release-cutover.sh "$revision" "$previous" "$uie"

@@ -103,7 +103,9 @@ export function localIntentItems(text,options) {
     const label = continuing ? "REQUEST" : classify(sentence.itemText) ??
       (options?.localOnly && !record ? localAct(sentence.itemText) : null) ??
       (options?.localOnly && record && contactReport(sentence.itemText) ? "INFORM" : null) ??
-      (record ? recordAct(sentence.itemText) : null) ?? (documents.has(sentence) ? "INFORM" : null);
+      (record ? recordAct(sentence.itemText) : null) ?? (documents.has(sentence) ? "INFORM" : null) ??
+      (options?.localOnly && options.verifiedSpeechFacts instanceof Set &&
+       options.verifiedSpeechFacts.has(JSON.stringify([sentence.itemText,sentence.occurrence])) ? "INFORM" : null);
     requireValue(label, "localIntentUncertain");
     return { ...sentence, label };
   });

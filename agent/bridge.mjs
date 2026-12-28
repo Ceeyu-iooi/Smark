@@ -99,6 +99,9 @@ try {
       },
     });
     if(mode==="local"){
+      if(enrichedNlp?.uie?.state==="partial" && result.execution){
+        result.execution.localNerCoverage={state:"partial",incompleteHeads:enrichedNlp.uie.incompleteHeads};
+      }
       try {
         const review=await makeLocalSentimentReview(envelope.request,result,enrichedNlp,{analyze:analyzeOpinion});
         if(review){
