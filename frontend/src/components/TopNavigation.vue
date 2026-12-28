@@ -17,6 +17,7 @@ const props = defineProps({
   jobs: { type: Array, default: () => [] },
   page: String, currentJob:Object, progress:Object, importing:Boolean,
   activeCount: Number,
+  workspaceReadState: { type: String, required: true },
   runningCount: Number,
   hasDocument: Boolean,
   documents: { type: Array, default: () => [] },
@@ -239,7 +240,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
         <AppIcon :name="icon" :size="18" /><span class="nav-label">{{
           label
         }}</span
-        ><small v-if="id === 'library'" class="nav-meta">{{
+        ><small v-if="id === 'library' && workspaceReadState === 'ready'" class="nav-meta">{{
           activeCount?.toLocaleString()
         }}</small>
       </button>
@@ -255,7 +256,7 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
       >
     </div>
     <div class="task-list" aria-label="最近进行的文本标注">
-      <p class="sidebar-section-title">{{ query ? "搜索结果" : "最近文本" }}<span>{{ recent.length }}</span></p>
+      <p class="sidebar-section-title">{{ query ? "搜索结果" : "最近文本" }}<span v-if="workspaceReadState === 'ready'">{{ recent.length }}</span></p>
       <div
         v-for="item in recent"
         :key="item.id"
@@ -281,7 +282,10 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
         />
         <ActionMenu :label="'操作 ' + item.title" :actions="item.actions" />
       </div>
-      <p v-if="!recent.length" class="task-list-empty">
+      <p v-if="workspaceReadState !== 'ready'" class="task-list-empty" role="status">
+        {{ workspaceReadState === "loading" ? "正在读取最近文本…" : "最近文本暂不可用" }}
+      </p>
+      <p v-else-if="!recent.length" class="task-list-empty">
         {{ query ? "没有匹配的文本" : "打开文本后，在这里继续标注" }}
       </p>
     </div>

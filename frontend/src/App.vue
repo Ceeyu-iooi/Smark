@@ -1951,6 +1951,7 @@ async function applySuggestion({task,items,additional=[]},done){
       @archive="archiveDocument"
       @rename="async id => { if (await openDocument(id)) openEditor(current); }"
       :active-count="activeCount"
+      :workspace-read-state="meta ? 'ready' : loadError ? 'unavailable' : 'loading'"
       :running-count="runningJobs.length"
       :has-document="page==='library' ? Boolean(preview) : Boolean(current)" :current-job="candidate" :progress="importProgress" :importing="importBusy"
       @navigate="navigate"
