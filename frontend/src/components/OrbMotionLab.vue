@@ -48,7 +48,8 @@ function refresh(){
   if(!alive)return;
   if(!moving.value || !exploded.value){cancelAnimationFrame(raf);raf=0;previous=0;lastVector=0;}
   nextTick(syncFacePlayback);
-  if(!exploded.value){if(scene)release(true);failed=false;return;}
+  // Keep an initialized diagnostic surface across tab switches, without rendering hidden frames.
+  if(!exploded.value)return;
   if(!visible.value || !pageVisible.value)return;
   if(!scene && !failed && !loading && !reduced.value)void loadScene();
   render();
@@ -72,8 +73,8 @@ function resize(){
   try{scene.resize(stage.value.clientWidth,stage.value.clientHeight);render();}
   catch{failed=true;release();}
 }
-function contextLost(event){event.preventDefault();if(!alive || event.target!==canvas.value || !exploded.value)return;failed=true;release();refresh();}
-function contextRestored(event){if(alive && event.target===canvas.value && exploded.value){failed=false;refresh();}}
+function contextLost(event){event.preventDefault();if(!alive || event.target!==canvas.value)return;failed=true;release();refresh();}
+function contextRestored(event){if(alive && event.target===canvas.value){failed=false;refresh();}}
 function syncMotion(){material.value=document.documentElement.dataset.material || "classic";reduced.value=media.matches || document.documentElement.dataset.motion==="reduced";}
 function syncPage(){pageVisible.value=!document.hidden;}
 onMounted(()=>{
@@ -84,7 +85,7 @@ onMounted(()=>{
   else visible.value=true;
   if("ResizeObserver" in window){dimensions=new ResizeObserver(resize);dimensions.observe(stage.value);}
 });
-watch([visible,pageVisible,reduced,userPaused,mode,speed,material],refresh);
+watch([visible,pageVisible,reduced,userPaused,mode,speed,material],refresh,{flush:"post"});
 onBeforeUnmount(()=>{
   alive=false;cancelAnimationFrame(raf);
   inView?.disconnect();dimensions?.disconnect();motionObserver?.disconnect();
@@ -104,7 +105,7 @@ onBeforeUnmount(()=>{
           <OrbFace :state="pose" :paused="!moving" :rate="speed"/>
         </div>
       </div>
-      <canvas v-if="exploded" ref="canvas" v-show="threeReady" @webglcontextlost="contextLost" @webglcontextrestored="contextRestored" aria-hidden="true"></canvas>
+      <canvas ref="canvas" v-show="exploded && threeReady" @webglcontextlost="contextLost" @webglcontextrestored="contextRestored" aria-hidden="true"></canvas>
       <OrbVectorFrame v-if="exploded && !threeReady" :clock="clock" :mode="mode" :tick="tick" />
       <span class="orb-stage-index" aria-hidden="true">{{ exploded ? '3 轨 · 27 粒' : '工作台原件' }}</span>
       <span class="orb-stage-engine">{{ exploded ? (threeReady ? 'Three.js' : 'SVG') : (material==='neo' ? '奶豆' : '灵动球') }}</span>
