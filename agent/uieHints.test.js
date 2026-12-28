@@ -116,3 +116,23 @@ test("dual sends one bounded document and preserves trailing organization offset
   assert.equal(calls,1);
   assert.deepEqual(result.uie.rows,[[1276,1280,"ORGANIZATION"]]);
 });
+
+test("local hints reject contradictory encodings and preserve the exact byte limit", async () => {
+  const request = {text, mode:"local", tasks:["ner"]};
+  const json = JSON.stringify(raw);
+  for (const [encoding, bytes, state] of [
+    ["identity",32768,"ready"], ["identity",32769,"unavailable"],
+    ["gzip",32768,"unavailable"], ["identity, gzip",32768,"unavailable"],
+  ]) {
+    let asked;
+    const fetcher = async (_, options) => {
+      asked = options.headers["accept-encoding"];
+      const body = json + " ".repeat(bytes - Buffer.byteLength(json));
+      return new Response(body, {headers: {"content-encoding":encoding}});
+    };
+    const result = await enrichUieHints(request, {}, {enabled:true, dual:true, fetcher});
+    assert.equal(asked, "identity");
+    assert.equal(result.uie.state, state);
+    assert.equal(result.uie.rows.length, state === "ready" ? 2 : 0);
+  }
+});

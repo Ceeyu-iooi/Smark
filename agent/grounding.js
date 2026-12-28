@@ -196,17 +196,17 @@ export function datedEventRoles(entry, text) {
 
 // Repeated time/place words must belong to the very same action. Match the
 // entire clause, with no dropped modifiers, inferred arguments or reordering.
-export function scopedEventRoles(entry, text) {
+export function scopedEventMatches(entry, text) {
   const { roles, label, itemText } = entry;
   if (!roles?.subject || (!roles.time && !roles.location) ||
-      typeof label !== "string" || !/^[\p{Script=Han}]{2,12}$/u.test(label)) return;
+      typeof label !== "string" || !/^[\p{Script=Han}]{2,12}$/u.test(label)) return [];
   const fields = Object.keys(roles);
   if (!fields.every(key => ["subject","time","location","object"].includes(key) &&
       roles[key].length === 1 && typeof roles[key][0] === "string" &&
-      /^[\p{L}\p{N}·]+$/u.test(roles[key][0]))) return;
-  if (!fields.some(key => positions(itemText,roles[key][0]).length > 1)) return;
+      /^[\p{L}\p{N}·]+$/u.test(roles[key][0]))) return [];
+  if (!fields.some(key => positions(itemText,roles[key][0]).length > 1)) return [];
   const base = positions(text,itemText)[entry.occurrence ?? 0];
-  if (!Number.isInteger(base)) return;
+  if (!Number.isInteger(base)) return [];
   const offsets = {};
   let expected = "";
   const append = key => {
@@ -218,21 +218,26 @@ export function scopedEventRoles(entry, text) {
   if (roles.location) { expected += "在"; append("location"); }
   expected += label;
   if (roles.object) append("object");
-  let match;
+  const matches = [];
   for (const clause of itemText.matchAll(/[^，,；;。！？!?\r\n]+/gu)) {
     const prefix = clause[0].match(/^[\s“「『]+/u)?.[0] ?? "";
     const body = clause[0].slice(prefix.length).replace(/[\s”」』]+$/u,"");
     if (body !== expected) continue;
-    requireValue(!match, "ambiguousRole");
     const start = base + Array.from(itemText.slice(0,clause.index + prefix.length)).length;
-    match = Object.fromEntries(fields.map(key => {
+    matches.push(Object.fromEntries(fields.map(key => {
       const word = roles[key][0];
       const occurrence = positions(text,word).indexOf(start + offsets[key]);
       requireValue(occurrence >= 0, "invalidRoleOccurrence");
       return [key,[{itemText:word,occurrences:[occurrence]}]];
-    }));
+    })));
   }
-  return match;
+  return matches;
+}
+
+export function scopedEventRoles(entry, text) {
+  const matches = scopedEventMatches(entry, text);
+  requireValue(matches.length <= 1, "ambiguousRole");
+  return matches[0];
 }
 
 /** Match a literal active, 把 or 被 clause, constrained by any single explicit anchor.

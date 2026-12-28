@@ -6,6 +6,8 @@ import { assertionLabel, assertionSignature, convertAssertions } from "./asserti
 import { mergeLocalDateClocks } from "./localDateClock.js";
 import { assertionReviewRow, exactAssertionReview, compareAssertionReview, offsetAssertionReviewRow,
   assertionReviewLimit, assertionReviewSource } from "./modelAssertionReview.js";
+import { roleReviewSource, roleReviewLimit, roleOptionLimit, roleReviewReasons, roleReviewKeys,
+  shiftRoleOccurrenceDraft, materializeRoleOccurrenceRow, compareRoleOccurrenceReview } from "./roleOccurrenceReview.js";
 import { excludeLocalTitleTimes } from "./localTitleTime.js";
 import { timeEvidence } from "./timeEvidence.js";
 import { moneyEvidence } from "./moneyEvidence.js";
@@ -524,17 +526,70 @@ function assertionReviewFromCitation(task,raw,item,text) {
     sameRole(raw.roles?.object??raw.object,row.object))return row;
 }
 
+/** Optional exact-source positions for a rejected literal role. Nothing
+ * returned here is an assertion or used to choose a role. */
+function roleOccurrenceDraft(task,raw,text,sentences,hints,reason) {
+  if(process.env.SEMANOTE_ROLE_POSITION_REVIEW==="0" || !raw || !roleReviewReasons.has(reason))return;
+  try {
+    const label=assertionLabel(raw.label), chars=Array.from(text);
+    if(chars.length>2000 || typeof raw.itemText!=="string" || Array.from(raw.itemText).length>650)return;
+    const hits=positions(text,raw.itemText);
+    const nth=raw.occurrence===undefined&&hits.length===1?0:indexValue(raw.occurrence);
+    const start=Number.isSafeInteger(nth)?hits[nth]:undefined;
+    if(start===undefined)return;
+    const citation={itemText:raw.itemText,start,end:start+Array.from(raw.itemText).length};
+    const input=task==="relations"?{subject:[raw.subject],object:[raw.object]}:normalizeEventRoles(raw.roles);
+    const roles=[];
+    for(const role of roleReviewKeys){
+      if(!Array.isArray(input[role]))continue;
+      for(let index=0;index<input[role].length&&index<20&&roles.length<12;index++){
+        const value=input[role][index];let expanded;
+        try{expanded=expandRole(value,hints,raw.sentenceIndex,text);}catch{continue;}
+        const word=typeof expanded==="string"?expanded:expanded?.itemText;
+        if(typeof word!=="string"||!word.trim()||!word.isWellFormed()||
+            /[\p{Cc}\u2028\u2029]/u.test(word)||Array.from(word).length>64)continue;
+        const starts=positions(text,word);
+        if(!starts.length)continue;
+        let reference="literal",scope=null,selectedStarts=[];
+        if(typeof expanded==="object"&&expanded!==null){
+          reference="invalidExplicit";
+          try{
+            const resolved=roleReference(expanded,sentences,text);
+            const indexes=resolved.occurrences;
+            if(Array.isArray(indexes)&&indexes.length&&indexes.length<=roleOptionLimit&&
+                new Set(indexes).size===indexes.length&&indexes.every(i=>Number.isSafeInteger(i)&&starts[i]!==undefined)){
+              reference="explicit";selectedStarts=indexes.map(i=>starts[i]);
+            }
+          }catch(error){
+            if(error.code==="ambiguousRole" && expanded.sentenceIndex!==undefined &&
+                expanded.occurrence===undefined && expanded.occurrences===undefined){
+              const i=indexValue(expanded.sentenceIndex),s=sentences[i];
+              const at=s&&positions(text,s.itemText)[s.occurrence];
+              if(Number.isSafeInteger(i)&&at!==undefined){
+                reference="sentence";scope={start:at,end:at+Array.from(s.itemText).length};
+              }
+            }
+          }
+        }
+        roles.push({role,index,itemText:word,reference,scope,selectedStarts});
+      }
+    }
+    if(roles.length)return {reason,label,citation,block:{start:0,end:chars.length},roles};
+  }catch{/* optional diagnostics never alter the original failure */}
+}
+
 /** Publish only diagnostic counts to execution. For pure-model failures a
  * separate, bounded exact-evidence receipt is eligible for manual review. */
 function assertionDiagnostics(task, payload, text, sentences, hints, judicial, clauses, modelOnly) {
   const supplied=payload?.[task];
   if(!Array.isArray(supplied) || !supplied.length) return;
-  const good=new Set(), issues={}, review=[];
+  const good=new Set(), issues={}, review=[], roleOptions=[];
   const chars=modelOnly?Array.from(text):null;
   let rejected=0;
   for(const row of supplied.slice(0,assertionDiagnosticLimit)){
+    let raw;
     try{
-      const [raw]=candidate(task,{...payload,[task]:[row]},sentences,[],null,clauses);
+      [raw]=candidate(task,{...payload,[task]:[row]},sentences,[],null,clauses);
       const [item]=convertAutomatic(task,[groundRelation(raw,text,sentences,hints,undefined,judicial,Boolean(clauses && judicial),modelOnly)],text,[]).items;
       const key=assertionSignature(item);
       if(chars && review.length<assertionReviewLimit){
@@ -546,11 +601,15 @@ function assertionDiagnostics(task, payload, text, sentences, hints, judicial, c
       const code=typeof error.code==="string" && /^[a-z][a-zA-Z0-9]{0,60}$/u.test(error.code)
         ? error.code : "invalidAnnotation";
       issues[code]=(Object.hasOwn(issues,code)?issues[code]:0)+1;
+      if(roleOptions.length<roleReviewLimit){
+        const draft=roleOccurrenceDraft(task,raw,text,sentences,hints,code);
+        if(draft)roleOptions.push(draft);
+      }
       rejected++;
     }
   }
   if(!rejected && supplied.length<=assertionDiagnosticLimit) return;
-  return {verified:good.size,rejected,uninspected:Math.max(0,supplied.length-assertionDiagnosticLimit),issues,review};
+  return {verified:good.size,rejected,uninspected:Math.max(0,supplied.length-assertionDiagnosticLimit),issues,review,roleOptions};
 }
 /** 单段码点上限：仍是一整句时按句内逗号/分号软切，避免屏幕上出现超长段落。 */
 export const paragraphSoftLimit = 800;
@@ -1013,6 +1072,28 @@ export async function annotate(
     completedChunks: 0,
     totalChunks,
   });
+  // For the initial hybrid job, with or without automatic repair, prepare
+  // the exact independent local-only result BEFORE any remote/cache work.
+  // It remains in this invocation, not in business layers or provider cache,
+  // until every observed initial/repair NER attempt proves wholly absent.
+  const trackNerEvidence = process.env.SEMANOTE_HYBRID_NER_RECOVERY !== "0" &&
+    mode==="hybrid" && request.mode==="hybrid" && !previousResponse &&
+    remoteTasks.includes("ner") && !judgment && request.text.length<=4096;
+  let preRemoteLocalNer=null;
+  if(trackNerEvidence && javaEntityRows?.length && localNlp?.stages?.rows==="ready"){
+    try {
+      const beforeReq={...request,mode:"local",tasks:["ner"]};
+      const frozenEvidence=structuredClone(localNlp);
+      const frozen=await annotate(beforeReq,null,{mode:"local",localNlp:frozenEvidence,useCache:false});
+      validateResponse(beforeReq,frozen);
+      const layer=frozen.layers.ner,items=layer.result?.items;
+      const anchors=new Set(javaEntityRows.map(row=>JSON.stringify(row)));
+      if(layer.status==="success" && items?.length && items.length<=128 &&
+        frozen.execution.networkCalls===0 && items.every(item=>item.spans.length===1) &&
+        items.some(item=>anchors.has(JSON.stringify([item.spans[0].start,item.spans[0].end,item.label]))))
+        preRemoteLocalNer=structuredClone(layer);
+    }catch{/* Preparation failure never permits a replacement. */}
+  }
   let blockedProvider = null;
   const batches = await mapBounded(groups, concurrency, async chunk => {
     const sentences = remoteTasks.some(task => usesMentions(task) || ["intent", "sentiment"].includes(task))
@@ -1211,6 +1292,9 @@ export async function annotate(
         );
     }
     let receivedPayload = false;
+    // A failed/missing/ambiguous/cached attempt is unsafe by default. Each
+    // remote NER attempt is recorded once and never overwritten by repair.
+    const nerAttemptHistory=[];
     const brokenGraphemes=[];
     const initialConflicts = new Map();
     for (let attempted = missing, repair = false; attempted.length;) {
@@ -1220,6 +1304,10 @@ export async function annotate(
       const modelTasks = [...attempted];
       if (attempted.includes("pos") && !modelTasks.includes("segmentation") && !retainedTokens?.length)
         modelTasks.unshift("segmentation");
+      const nerAttempt=trackNerEvidence && modelTasks.includes("ner") ?
+        {phase:repair?"repair":"initial",startedAt:new Date().toISOString(),finishedAt:null,
+          allAbsent:false,rejected:0,barrier:false} : null;
+      if(nerAttempt)nerAttemptHistory.push(nerAttempt);
       let reply = null;
       if (modelTasks.length && blockedProvider) {
         for (const task of attempted) failures[task] = blockedProvider;
@@ -1337,7 +1425,21 @@ export async function annotate(
             try {
               let raw, locallyRepaired = false;
               if (task === "ner") {
-                const entities = groundEntities(reply.payload.ner, chunk.text, sentences, hints);
+                if(nerAttempt && reply.payload.ner!==undefined &&
+                    (!Array.isArray(reply.payload.ner) || reply.payload.ner.length))nerAttempt.barrier=true;
+                const entities = groundEntities(reply.payload.ner, chunk.text, sentences, hints,
+                  trackNerEvidence ? request.text : null);
+                if(nerAttempt){
+                  // Prove every raw row wholly absent; no normalization,
+                  // error rewriting or later repair can launder a real row.
+                  nerAttempt.allAbsent=entities.error==="sourceMismatch" && entities.raw.length===0 &&
+                    Number.isSafeInteger(entities.rejected) && entities.rejected>0 &&
+                    Object.keys(entities.issues).length===1 &&
+                    entities.issues.sourceMismatch===entities.rejected &&
+                    entities.whollyUnanchoredLiteralRejects===entities.rejected;
+                  nerAttempt.rejected=nerAttempt.allAbsent?entities.rejected:0;
+                  if(nerAttempt.allAbsent)nerAttempt.barrier=false;
+                }
                 const patched = entities.error && repairAnchoredLabels(entities,chunk);
                 raw = patched || entities.raw;
                 if (patched) {
@@ -1492,6 +1594,7 @@ export async function annotate(
           if (!reply) accountUsage(error.log);
         }
       }
+      if(nerAttempt)nerAttempt.finishedAt=new Date().toISOString();
       if (repair) {
         // A valid corrected reply may replace the original claim. A missing
         // or broken retry must not erase its conflict and enable local rescue.
@@ -1555,13 +1658,13 @@ export async function annotate(
       completedChunks: counters.chunks,
       totalChunks,
     });
-    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks };
+    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks, ...(trackNerEvidence && {nerAttemptHistory}) };
   }
   const conflicts = new Set();
   const scanFailures = new Set(), missingEntityRanges = [];
   const disputedRanges = { events: [], relations: [] };
   const localParts = [], entityIssues = {}, assertionIssues = {}, entityFailureCodes = new Set();
-  const readonlyAssertions = {};
+  const readonlyAssertions = {}, readonlyRoleOptions = {};
   let rejectedEntities = 0, anchoredLabelRejects = 0, entityReview;
   const rejectedLabelSpans = new Set();
   for (const result of completed) {
@@ -1591,6 +1694,14 @@ export async function annotate(
             for(const start of result.starts) for(const row of notes.review) {
               if(rows.length>=assertionReviewLimit) break;
               rows.push(offsetAssertionReviewRow(row,start));
+            }
+          }
+          if(process.env.SEMANOTE_ROLE_POSITION_REVIEW!=="0" && notes.roleOptions?.length &&
+              ["model","hybrid"].includes(request.mode)) {
+            const rows=readonlyRoleOptions[task]??=[];
+            for(const start of result.starts)for(const row of notes.roleOptions){
+              if(rows.length>=roleReviewLimit)break;
+              rows.push(shiftRoleOccurrenceDraft(row,start));
             }
           }
           const reasonCounts=assertionIssues[task]??={};
@@ -1686,6 +1797,37 @@ export async function annotate(
         anchors.has(JSON.stringify([start,end,item.label])))) ? local : null;
     } catch { return null; }
   }
+  // The final review may have replaced an earlier review. Require
+  // a complete negative proof across EVERY initial and repair call, and
+  // use the pre-remote local receipt, not a fresh computation after repair.
+  function recoverAllAbsentNer(error,conflict) {
+    if(!trackNerEvidence || !preRemoteLocalNer || conflict ||
+       error.code!=="sourceMismatch" || counters.repairCalls>1 ||
+       entityFailureCodes.size!==1 || !entityFailureCodes.has("sourceMismatch") ||
+       parts.ner?.some(p=>p.items.length) || !completed.length ||
+       !completed.every(block=>block.receivedPayload===true &&
+         block.failures.ner==="sourceMismatch" && !block.valid.ner?.length &&
+         block.review?.items?.length===0 && Array.isArray(block.nerAttemptHistory) &&
+         block.nerAttemptHistory.length>=1 && block.nerAttemptHistory.length<=2 &&
+         block.nerAttemptHistory[0].phase==="initial" &&
+         (block.nerAttemptHistory.length===1 || block.nerAttemptHistory[1].phase==="repair") &&
+         block.nerAttemptHistory.every(a=>a.allAbsent===true && Number.isSafeInteger(a.rejected) && a.rejected>0 && a.finishedAt))) return null;
+    const phases={initial:{count:0,rejected:0,start:null,end:null},repair:{count:0,rejected:0,start:null,end:null}};
+    for(const block of completed)for(const a of block.nerAttemptHistory){
+      const p=phases[a.phase];p.count++;
+      p.rejected+=a.rejected*block.starts.length;
+      if(!p.start || a.startedAt<p.start)p.start=a.startedAt;
+      if(!p.end || a.finishedAt>p.end)p.end=a.finishedAt;
+    }
+    const {initial,repair}=phases,total=initial.rejected+repair.rejected;
+    const localAttempt=preRemoteLocalNer.attempts?.at(-1);
+    if(!initial.count || repair.count!==counters.repairCalls || !Number.isSafeInteger(total) || total>128 ||
+       (!repair.count && (initial.rejected!==rejectedEntities || entityIssues.sourceMismatch!==total)) ||
+       localAttempt?.provider!=="local" || localAttempt.status!=="success" ||
+       !(Date.parse(localAttempt.finishedAt)<=Date.parse(initial.start)) ||
+       (repair.count && !(Date.parse(initial.start)<=Date.parse(repair.start))))return null;
+    return {layer:preRemoteLocalNer,phases,total};
+  }
   // A failed block can offer independently located local evidence for
   // manual review. A verified span does not prove the failed block is complete.
   function failedBlockEntityReview() {
@@ -1760,7 +1902,7 @@ export async function annotate(
     }
   }
   for (const task of pending) {
-    let items, fromLocal = false, recoveryReason;
+    let items, fromLocal = false, recoveryReason, preRemoteLocalAttempt;
     function commit(layerItems) {
       if (align && task === "ner") {
         const local = mode === "hybrid" && !fromLocal ? localResult("ner") : null;
@@ -1900,7 +2042,14 @@ export async function annotate(
         entityFailureCodes.size === 1 && entityFailureCodes.has("missingLayer");
       // An explicit conflicting verdict, negation or condition must stay
       // visible for review. Never relabel it as a positive transaction.
-      const conflict = conflicts.has(task) || error.code === "unsupportedJudgmentAssertion";
+      // A later transport/format failure cannot erase an earlier
+      // source-grounded or ambiguous parsed NER reply. This applies only
+      // in the initial repair route and only while NER is failed;
+      // a fully valid corrected model output still follows normal success.
+      const historicalNerBarrier=task==="ner" && trackNerEvidence &&
+        completed.some(b=>b.nerAttemptHistory?.some(a=>a.phase==="repair")) &&
+        completed.some(b=>b.nerAttemptHistory?.some(a=>a.barrier));
+      const conflict = conflicts.has(task) || error.code === "unsupportedJudgmentAssertion" || historicalNerBarrier;
       const restored = task === "ner" && !conflict && (missingNer || unavailable) && recoverMissingBlocks();
       const unreadable = task === "ner" && !conflict && !restored && recoverUnreadableNer();
       let alternative = conflict ? null : restored || unreadable || (missingNer ? anchoredLocalEntities() :
@@ -1917,7 +2066,36 @@ export async function annotate(
         const emitted = new Set(alternative.flatMap(row=>row.spans.map(({start,end})=>`${start}:${end}`)));
         return [...rejectedLabelSpans].every(key=>emitted.has(key));
       })();
-      if (alternative && coversRejected && (task!=="pos" || sameTokenSpans(alternative,layers.segmentation.result?.items))) {
+      const retainedNer = task === "ner" && !alternative ? recoverAllAbsentNer(error, conflict) : null;
+      if (retainedNer) {
+        // The successful attempt is listed last for existing consumers. Its
+        // timestamps, IDs and result come from the real pre-inference receipt.
+        const {layer, phases: {initial, repair}, total} = retainedNer;
+        fromLocal = true;
+        recoveryReason = repair.count ? "unanchoredProviderEntitiesAfterRepair" : "unanchoredProviderEntities";
+        layers.ner.status = "success";
+        layers.ner.error = null;
+        layers.ner.result = layer.result;
+        preRemoteLocalAttempt = layer.attempts.at(-1);
+        for (const [phase, proof] of Object.entries(retainedNer.phases)) {
+          if (!proof.count) continue;
+          layers.ner.attempts.push({
+            attemptId:randomUUID(), provider:config.id, model:config.model, adapterVersion, promptVersion,
+            resolvedModel:!repair.count && resolvedModels.size === 1 ? [...resolvedModels][0] : null,
+            providerRequestId:!repair.count && requestIds.size === 1 ? [...requestIds][0] : null,
+            startedAt:proof.start, finishedAt:proof.end, status:"failed", phase,
+            error:{code:"sourceMismatch", issues:{sourceMismatch:proof.rejected},
+              message:"该阶段全部远端实体均无原文依据，已保留事先独立校验的本地结果。", retryable:true}
+          });
+        }
+        counters.remoteNerRejected = {reason:"sourceMismatch", rejected:total,
+          acceptedRemoteRows:0, localSource:"independentValidated", scope:"allLiteralRowsAbsent"};
+        if (repair.count) {
+          counters.remoteNerRepairJournal = {source:"validatedBeforeRemote",
+            initialAttempts:initial.count, repairAttempts:repair.count,
+            initialRejected:initial.rejected, repairRejected:repair.rejected, allWhollyAbsent:true};
+        }
+      } else if (alternative && coversRejected && (task!=="pos" || sameTokenSpans(alternative,layers.segmentation.result?.items))) {
         if (restored) counters.restoredEntityBlocks = missingEntityRanges.length;
         fromLocal=!restored;commit(alternative);
         recoveryReason = error.code || "invalidAnnotation";
@@ -1975,7 +2153,7 @@ export async function annotate(
         /^[a-z][a-zA-Z0-9]{0,60}$/u.test(recoveryReason) ? recoveryReason : "invalidAnnotation";
     }
     const localParagraphs = task === "paragraphs";
-    layers[task].attempts.push({
+    layers[task].attempts.push(preRemoteLocalAttempt ?? {
       attemptId: randomUUID(),
       provider: localParagraphs || fromLocal ? "local" : config?.id || "local",
       model: localParagraphs ? "localParagraphs" : (mode === "local" || fromLocal) && hasLocalSixLayer(task) ? "localRules" : fromLocal ? localNlp?.engine || "localNlp" : config?.model || (mode === "local" ? localNlp?.engine || "localNlp" : "localParagraphs"),
@@ -2037,6 +2215,12 @@ export async function annotate(
       .filter((row,index,all)=>!index || compareAssertionReview(all[index-1],row)!==0);
     return grounded.length?[[task,grounded]]:[];
   }));
+  const roleReviewTasks=Object.fromEntries(Object.entries(readonlyRoleOptions).flatMap(([task,rows])=>{
+    if(layers[task].status!=="failed")return [];
+    const grounded=rows.map(row=>materializeRoleOccurrenceRow(row,request.text)).filter(Boolean)
+      .sort(compareRoleOccurrenceReview).filter((row,i,all)=>!i||compareRoleOccurrenceReview(all[i-1],row)!==0);
+    return grounded.length?[[task,grounded]]:[];
+  }));
   const successful = effectiveTasks.filter(
     (task) => layers[task].status === "success",
   ).length;
@@ -2062,6 +2246,9 @@ export async function annotate(
     ...(Object.keys(reviewTasks).length && { modelAssertionReview:{
       source:assertionReviewSource,revisionId:request.revisionId,tasks:reviewTasks,
     } }),
+    ...(Object.keys(roleReviewTasks).length && {roleOccurrenceReview:{
+      source:roleReviewSource,revisionId:request.revisionId,textHash:hash(request.text),tasks:roleReviewTasks,
+    }}),
     execution: {
       ...counters,
       promptTokens: counters.usageKnown ? counters.promptTokens : null,

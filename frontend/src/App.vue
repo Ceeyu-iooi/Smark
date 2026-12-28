@@ -67,7 +67,7 @@ import {
   chooseCandidate,
   draftEntityReview, independentLocalNerReview,
   draftFailedBlockEntities,
-  draftModelAssertions, draftLocalSentimentReview,
+  draftModelAssertions, draftLocalSentimentReview, draftRoleOccurrenceOptions,
   reviewLocation,
   executionSummary,
   hybridFallbackSummary,
@@ -962,6 +962,29 @@ const modelAssertionDrafts = computed(() => draftModelAssertions(current.value, 
   historical: isHistorical.value,
   canAnnotate: canAnnotate.value,
 }));
+const roleOccurrenceDrafts=computed(()=>draftRoleOccurrenceOptions(current.value,candidate.value,{
+  historical:isHistorical.value,canAnnotate:canAnnotate.value,
+}));
+const roleOccurrenceNames={subject:"主体",object:"客体",time:"时间",location:"地点",cause:"原因",result:"结果"};
+const roleOccurrenceKinds={uniqueInCitation:"引证内唯一字面",multipleInCitation:"引证内多处，未选定",outsideCitation:"仅在引证外出现",modelSelected:"模型显式给定（未确认）",invalidExplicit:"模型位置编号无效",roleSentence:"模型所指句内候选"};
+async function locateRoleOccurrence(row, role, option) {
+  const version = displayRevisionId.value;
+  const job = candidate.value?.id;
+  const available = () => job && candidate.value?.id === job && displayRevisionId.value === version &&
+    roleOccurrenceDrafts.value.includes(row) && row.roles.includes(role) && role.options.includes(option) &&
+    !editing.value && !saving.value && !processing.value && !sourceEditing.value;
+  if (!available()) return;
+  inspectLayer(row.task);
+  // Switching layers clears the previous selection. Wait for that watcher
+  // before assigning the new range, then recheck this exact job and revision.
+  await nextTick();
+  if (!available() || activeLayer.value !== row.task) return;
+  const range = reviewLocation(displayText.value, {itemText:role.itemText,...option});
+  if (!range) return;
+  searchRange.value = range;
+  revealAnnotation(row.task, null, range.start);
+  notice.value = "已定位角色在原文中的位置，未添加或保存标注。";
+}
 const localSentimentReview=computed(()=>draftLocalSentimentReview(current.value,candidate.value,{
   historical:isHistorical.value,canAnnotate:canAnnotate.value,
 }));
@@ -2033,7 +2056,7 @@ async function applySuggestion({task,items,additional=[]},done){
                           <b>×</b><strong>{{ taskNames[task] }}</strong><span>{{ reason }}</span>
                         </div>
                         <p v-if="!failedLayers.length">任务中断或未返回有效结果</p>
-                        <details v-if="entityReview || independentLocalReview || localBlockEntities.length || modelAssertionDrafts.length || localSentimentReview">
+                        <details v-if="entityReview || independentLocalReview || localBlockEntities.length || modelAssertionDrafts.length || localSentimentReview || roleOccurrenceDrafts.length">
                           <summary>核对候选</summary>
                           <p v-if="entityReview" class="caption mt-2 mb-0">
                             <span v-if="entityReview.retainedFromPreviousAttempt">
@@ -2068,6 +2091,24 @@ async function applySuggestion({task,items,additional=[]},done){
                               <strong>{{ row.label===null?'待补标':(labelNames[row.label] || row.label)+'建议' }}</strong>
                               <p class="caption">{{ row.itemText }}</p>
                               <button type="button" class="text-action" @click="close();locateSentimentReview(row)">定位原文</button>
+                            </div>
+                          </details>
+                          <details v-if="roleOccurrenceDrafts.length" class="layer-failures">
+                            <summary>角色出现位置核对（{{ roleOccurrenceDrafts.length }} 条失败候选）</summary>
+                            <p class="caption">这些只是原文字面出现位置，不是已确认的关系、事件或角色组合。引证外位置尤其不能直接当作证据；没有自动选定、添加或保存。</p>
+                            <div v-for="(row,rowIndex) in roleOccurrenceDrafts" :key="row.task+':'+rowIndex">
+                              <strong>{{ taskNames[row.task] }} · {{ row.label }} · {{ failureHints[row.reason] || '位置需人工核对' }}</strong>
+                              <p class="caption">原文引证 {{ row.citation.start+1 }}–{{ row.citation.end }}：{{ row.citation.itemText }}</p>
+                              <div v-for="role in row.roles" :key="role.role+':'+role.index">
+                                <span>{{ roleOccurrenceNames[role.role] }}：{{ role.itemText }} · {{ roleOccurrenceKinds[role.kind] }}</span>
+                                <ul>
+                                  <li v-for="option in role.options" :key="option.start">
+                                    原文第 {{ option.occurrence+1 }} 处 · {{ option.start+1 }}–{{ option.end }} · {{ option.inCitation?'引证内':'引证外' }}
+                                    <button type="button" class="text-action" @click="close();locateRoleOccurrence(row,role,option)">定位原文</button>
+                                  </li>
+                                </ul>
+                                <p v-if="role.omitted" class="caption">还有 {{ role.omitted }} 处未展示（共 {{ role.optionCount }} 处）。</p>
+                              </div>
                             </div>
                           </details>
                           <details v-if="modelAssertionDrafts.length" class="layer-failures">

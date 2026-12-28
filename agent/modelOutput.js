@@ -360,12 +360,13 @@ function literalOrdinals(rows, hints, sentences) {
 
 /** Resolve a mention in the supplied sentence, or in the block for legacy
  * three-column rows. Only exact, unambiguous positions can enter a draft. */
-export function groundEntities(rows, text, sentences, hints = []) {
+export function groundEntities(rows, text, sentences, hints = [], fullSource = null) {
   requireValue(Array.isArray(rows), "missingLayer");
   const byScope = new Map(), globalStarts = new Map(), sentenceStarts = new Map();
   const errors = [], mentions = [], accepted = new Set();
   let contradictedNumber, canonicalMatches, omittedBareMoney=0;
   const labelRejectsWithLocalAnchor = [];
+  let whollyUnanchoredLiteralRejects=0;
   const aliases = new Map([["PER", "PERSON"], ["LOC", "LOCATION"], ["ORG", "ORGANIZATION"], ["ORGANISATION", "ORGANIZATION"]]);
   const selections = selectionRows(rows, hints, sentences);
   const ordinals = literalOrdinals(selections, hints, sentences);
@@ -445,6 +446,17 @@ export function groundEntities(rows, text, sentences, hints = []) {
     const starts = globalStarts.get(itemText);
     if (!starts.length) {
       errors.push("sourceMismatch");
+      // A hybrid caller may ask whether a rejected literal is wholly absent
+      // from the original document, rather than merely outside this chunk
+      // or linked to the wrong occurrence. Never reinterpret IDs, invalid
+      // labels/ordinals, malformed evidence or canonical-equivalent strings.
+      const nth=indexValue(tuple?row[row.length===4?3:2]:undefined);
+      if (typeof fullSource==="string" && fullSource.length<=4096 && row===input &&
+          tuple && (row.length===3 || row.length===4 && sentence) &&
+          nth===0 && Array.from(itemText).length<=128 && !positions(fullSource,itemText).length) {
+        canonicalMatches??=canonicalEntityMatcher();
+        if (!canonicalMatches(fullSource,itemText).length) whollyUnanchoredLiteralRejects++;
+      }
       continue;
     }
     const occurrence = indexValue(tuple ? row[row.length === 4 ? 3 : 2] : row.occurrence);
@@ -518,7 +530,7 @@ export function groundEntities(rows, text, sentences, hints = []) {
   if(!raw.length) while(omittedBareMoney-- > 0) errors.push("invalidBareMoney");
   const issues = {};
   for (const code of errors) issues[code] = (issues[code] ?? 0) + 1;
-  return { raw, error: errors[0], rejected: errors.length, issues, labelRejectsWithLocalAnchor };
+  return { raw, error: errors[0], rejected: errors.length, issues, labelRejectsWithLocalAnchor, ...(fullSource!==null && {whollyUnanchoredLiteralRejects}) };
 }
 
 // Short sentence-index tuples save repeated JSON keys. Expand before the

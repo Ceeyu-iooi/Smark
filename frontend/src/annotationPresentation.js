@@ -1,3 +1,4 @@
+import { exactRoleOccurrenceReview, roleReviewLimit, roleReviewSource } from "../../agent/roleOccurrenceReview.js";
 import { entityNames, stateNames, taskNames } from "./api.js";
 
 // These local layers return review candidates, not exhaustive analyses.
@@ -38,6 +39,8 @@ const fallbackReasonNames = new Map([
   ["missingLayer", "模型未返回该层"],
   ["emptyLayer", "模型该层未给出标注"],
   ["invalidLabel", "模型返回了不支持的标签"],
+  ["unanchoredProviderEntities", "已拒绝无原文依据的全部远端实体，保留独立本地校验结果"],
+  ["unanchoredProviderEntitiesAfterRepair", "已拒绝首轮及补跑全部无原文依据的远端实体，保留远端调用前的独立本地校验结果"],
   ["invalidAnnotation", "模型结果未通过校验"],
 ]);
 
@@ -249,6 +252,39 @@ export function draftModelAssertions(doc,job,{historical,canAnnotate}) {
       row.subject.start>=row.citation.start && row.object.end<=row.citation.end && row.subject.end<row.object.start &&
       typeof row.label==="string").map(row=>({...row,task}));
   });
+}
+
+/** Reconstruct the exact options from this revision. A stale or inconsistent
+ * receipt must not turn a repeated literal into a purported model selection. */
+export function draftRoleOccurrenceOptions(doc, job, {historical, canAnnotate}) {
+  const request = job?.request, response = job?.response, review = response?.roleOccurrenceReview;
+  if (!review || !doc?.revision || historical || doc.archived || !canAnnotate ||
+      !["failed", "partialFailure"].includes(job.state) || job.documentId !== doc.id ||
+      job.revisionId !== doc.currentRevisionId || response.revisionId !== doc.currentRevisionId ||
+      !request?.requestId || response.requestId !== request.requestId ||
+      !["model", "hybrid"].includes(request.mode) || response.execution?.mode !== request.mode ||
+      typeof request.text !== "string" || request.text !== doc.revision.textBody ||
+      Object.keys(review).length !== 4 || review.source !== roleReviewSource ||
+      review.revisionId !== doc.currentRevisionId || typeof review.textHash !== "string" ||
+      review.textHash !== response.textHash || review.textHash !== doc.revision.textHash ||
+      !review.tasks || typeof review.tasks !== "object" || Array.isArray(review.tasks) ||
+      Object.keys(review.tasks).some(task => !["relations", "events"].includes(task))) return [];
+
+  const options = [];
+  for (const task of ["relations", "events"]) {
+    if (!Object.hasOwn(review.tasks, task)) continue;
+    const rows = review.tasks[task], layer = response.layers?.[task];
+    const rejected = response.execution.assertionDiagnostics?.[task]?.rejected;
+    if (!request.tasks?.includes(task) || layer?.status !== "failed" || layer.result !== null ||
+        !Number.isSafeInteger(rejected) || rejected < 1 ||
+        !Array.isArray(rows) || !rows.length || rows.length > roleReviewLimit) return [];
+    for (const row of rows) {
+      const count = layer.error?.issues?.[row?.reason];
+      if (!Number.isSafeInteger(count) || count < 1 || !exactRoleOccurrenceReview(row, request.text)) return [];
+      options.push({...row, task});
+    }
+  }
+  return options;
 }
 
 /** Read-only local sentiment advice. Reconstruct every sentence boundary

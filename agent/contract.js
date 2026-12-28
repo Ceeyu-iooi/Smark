@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {exactLocalSentimentReview} from "./localSentimentReview.js";
+import { exactRoleOccurrenceReview, compareRoleOccurrenceReview, roleReviewSource, roleReviewLimit } from "./roleOccurrenceReview.js";
 import { exactAssertionReview, compareAssertionReview, assertionReviewLimit,
   assertionReviewSource } from "./modelAssertionReview.js";
 
@@ -505,6 +506,45 @@ export function validateResponse(request, response) {
           );
     }
   }
+  // A completed local layer may carry a separately failed remote-only
+  // attempt only under the explicit narrow rejection contract. Recheck
+  // provenance/receipt shape; this diagnostic contains no rejected strings
+  // and is never interpreted as evidence for an entity span.
+  if (response.execution?.remoteNerRejected!==undefined || response.execution?.remoteNerRepairJournal!==undefined) {
+    const d=response.execution.remoteNerRejected,layer=response.layers.ner;
+    const attempts=layer?.attempts,local=attempts?.at(-1),remote=attempts?.at(-2);
+    const journal=response.execution.remoteNerRepairJournal, initial=attempts?.at(-3);
+    const repairPath=journal!==undefined;
+    requireValue(request.mode==="hybrid" && response.execution.mode==="hybrid" &&
+      effectiveTasks.includes("ner") && layer?.status==="success" && layer.result?.items?.length>0 &&
+      !response.entityReview && !response.independentLocalNer &&
+      d && Object.keys(d).length===5 && d.reason==="sourceMismatch" &&
+      Number.isSafeInteger(d.rejected) && d.rejected>=1 && d.rejected<=128 &&
+      d.acceptedRemoteRows===0 && d.localSource==="independentValidated" && d.scope==="allLiteralRowsAbsent" &&
+      response.execution.localFallbackLayers?.includes("ner") &&
+      response.execution.localFallbackReasons?.ner===(repairPath?"unanchoredProviderEntitiesAfterRepair":"unanchoredProviderEntities") &&
+      local?.provider==="local" && local.status==="success" &&
+      typeof remote?.provider==="string" && remote.provider!=="local" && remote.status==="failed" &&
+      remote.error?.code==="sourceMismatch" &&
+      (repairPath || (remote.phase==="initial" && remote.error?.issues?.sourceMismatch===d.rejected &&
+        Date.parse(local.finishedAt)<=Date.parse(remote.startedAt))),
+      "invalidLocalNerRejectionReceipt");
+    if(repairPath){
+      requireValue(journal && Object.keys(journal).length===6 && journal.source==="validatedBeforeRemote" &&
+        Number.isSafeInteger(journal.initialAttempts) && journal.initialAttempts>=1 &&
+        journal.repairAttempts===1 && response.execution.repairCalls===1 &&
+        Number.isSafeInteger(journal.initialRejected) && journal.initialRejected>=1 &&
+        Number.isSafeInteger(journal.repairRejected) && journal.repairRejected>=1 &&
+        journal.initialRejected+journal.repairRejected===d.rejected && journal.allWhollyAbsent===true &&
+        initial?.provider===remote.provider && initial.status==="failed" && initial.phase==="initial" &&
+        remote.phase==="repair" && initial.error?.code==="sourceMismatch" &&
+        initial.error?.issues?.sourceMismatch===journal.initialRejected &&
+        remote.error?.issues?.sourceMismatch===journal.repairRejected &&
+        Date.parse(local.finishedAt)<=Date.parse(initial.startedAt) &&
+        Date.parse(initial.startedAt)<=Date.parse(remote.startedAt),
+        "invalidLocalNerRepairJournal");
+    }
+  }
   // Draft-only rows are outside layers so automatic snapshots cannot publish them.
   if(response.localSentimentReview!==undefined)requireValue(exactLocalSentimentReview(request,response),"invalidReview");
   if (response.entityReview !== undefined) {
@@ -566,6 +606,24 @@ export function validateResponse(request, response) {
         Number.isSafeInteger(counts?.verified) && counts.verified>=rows.length &&
         rows.every((row,i)=>exactAssertionReview(row,chars) && (!i || compareAssertionReview(rows[i-1],row)<0)),
         "invalidReview");
+    }
+  }
+  if(response.roleOccurrenceReview!==undefined){
+    const r=response.roleOccurrenceReview;
+    requireValue(["model","hybrid"].includes(request.mode) && response.execution?.mode===request.mode &&
+      r && Object.keys(r).length===4 && r.source===roleReviewSource &&
+      r.revisionId===request.revisionId && r.textHash===hash(request.text) &&
+      r.tasks && typeof r.tasks==="object" && !Array.isArray(r.tasks) &&
+      Object.keys(r.tasks).length>0,"invalidRoleReview");
+    for(const [task,rows] of Object.entries(r.tasks)){
+      const layer=response.layers[task],counts=response.execution.assertionDiagnostics?.[task];
+      requireValue(["relations","events"].includes(task)&&effectiveTasks.includes(task)&&
+        layer?.status==="failed"&&layer.result===null&&Array.isArray(rows)&&rows.length>0&&rows.length<=roleReviewLimit&&
+        Number.isSafeInteger(counts?.rejected)&&counts.rejected>0&&
+        rows.every((row,i)=>row&&typeof row==="object"&&!Array.isArray(row)&&
+          Number.isSafeInteger(layer.error?.issues?.[row.reason])&&
+          layer.error.issues[row.reason]>0&&exactRoleOccurrenceReview(row,request.text)&&
+          (!i||compareRoleOccurrenceReview(rows[i-1],row)<0)),"invalidRoleReview");
     }
   }
   const count = effectiveTasks.filter(
