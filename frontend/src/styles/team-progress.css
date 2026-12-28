@@ -3,19 +3,19 @@
   --table-active:color-mix(in srgb,var(--raised) 92%,var(--text));
   --row-radius:8px;
 }
-#app .workspace-app :is(.dashboard-table-wrap table,.table-responsive .table,.compact-table,.log-table,.results-table) {
+#app .workspace-app :is(.dashboard-table-wrap table,.table-responsive .table,.batch-catalog .table,.compact-table,.log-table,.results-table) {
   border-collapse:separate;border-spacing:0
 }
-#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.compact-table,.log-table,.results-table) tbody tr:is(:hover,:focus-within,.is-row-selected,.log-record.inspecting,[aria-selected=true]) {
+#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.batch-catalog,.compact-table,.log-table,.results-table) tbody tr:is(:hover,:focus-within,.is-row-selected,.log-record.inspecting,[aria-selected=true]) {
   background:transparent
 }
-#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.compact-table,.log-table,.results-table) tbody tr:is(:hover,:focus-within,.is-row-selected,.log-record.inspecting,[aria-selected=true])>td {
+#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.batch-catalog,.compact-table,.log-table,.results-table) tbody tr:is(:hover,:focus-within,.is-row-selected,.log-record.inspecting,[aria-selected=true])>td {
   background:var(--table-active);
 }
-#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.compact-table,.log-table,.results-table) tbody td:first-child {
+#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.batch-catalog,.compact-table,.log-table,.results-table) tbody td:first-child {
   border-start-start-radius:var(--row-radius);border-end-start-radius:var(--row-radius)
 }
-#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.compact-table,.log-table,.results-table) tbody td:last-child {
+#app .workspace-app :is(.dashboard-table-wrap,.table-responsive,.batch-catalog,.compact-table,.log-table,.results-table) tbody td:last-child {
   border-start-end-radius:var(--row-radius);border-end-end-radius:var(--row-radius)
 }
 .collaboration-view .team-summary {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0;gap:clamp(8px,1.3vw,16px)}
