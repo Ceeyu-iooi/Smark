@@ -2,6 +2,7 @@ import test from "node:test";
 import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {pathToFileURL} from "node:url";
 import {spawnSync} from "node:child_process";
 import {hybridNerReferenceRepairVersion, promptVersion} from "./prompts.js";
 import assert from "node:assert/strict";
@@ -119,7 +120,7 @@ globalThis.fetch=async (url,opt)=>{
       const request={requestId,revisionId:"revision",text,tasks:["ner","paragraphs"],mode:"hybrid",autoRepair:true};
       const body={action:"annotate",request,remoteConsent:true,autoRepair:true,
         providerConfig:{...config,baseUrl:"https://fixture.invalid/v1"},localNlp:{engine:"hanlp-portable-1.8.6",stages:{rows:"ready"},rows}};
-      const v=spawnSync(process.execPath,["--import",preload,"agent/bridge.mjs"],{encoding:"utf8",timeout:15000,
+      const v=spawnSync(process.execPath,["--import",pathToFileURL(preload).href,"agent/bridge.mjs"],{encoding:"utf8",timeout:15000,
         env:{...process.env,SMARK_RUNTIME_ROOT:runtime,SMARK_UIE_HINTS:"0"},input:JSON.stringify(body)});
       assert.equal(v.status,0,v.stdout+v.stderr);const out=JSON.parse(v.stdout);
       validateResponse(request,out);assert.equal(out.status,"success");return out.execution.networkCalls;

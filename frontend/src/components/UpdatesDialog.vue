@@ -9,11 +9,11 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
-  id:"0.1.3.1-11",tag:"Preview",
+  id:"0.1.3.1-12",tag:"Preview",
   cards:[
-    {title:"读懂活跃时段",text:"按小时读出一周的标注节奏，同时查看已保存和待保存的覆盖。",target:"dashboard",action:"打开总览"},
-    {title:"一组任务，一次提交",text:"筛选分配给你的文本，一次提交多篇已保存的标注；验收始终对应提交快照。",target:"collaboration",action:"查看团队任务"},
-    {title:"用自己的形象",text:"上传头像或从预设挑选，团队协作和版本历史同步显示。",target:"settings",action:"打开设置"}
+    {title:"谁在标注",text:"首次标注的文本自动归入我的任务。已有候选的文本不再列入待分配。",target:"library",action:"打开文本库"},
+    {title:"分配与保存分开看",text:"团队进度同时显示谁负责、标到哪一步。管理员点分配文本即可挑选无人负责的文本。",target:"collaboration",action:"查看团队任务"},
+    {title:"从类别找到原文",text:"在统计概览看实体构成，在单篇文本统计里选择类别、核对原文位置。",target:"statistics",action:"查看统计"}
   ]
 }, ...[
   ["0.1.3.1","你好，Smark","启用新的图标和字标，拖入多个文件即可开始导入。"],

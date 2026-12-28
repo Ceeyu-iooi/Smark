@@ -355,6 +355,7 @@ public class JobService {
         boolean remote = usesRemote(annotationMode(requestNode), tasks, previousResponse);
         JsonNode providerConfig = remote ? modelSettings.executionConfig(provider) : repository.parse(repository.json(Map.of("id", provider)));
         String timestamp = WorkspaceService.now();
+        String actor = collaboration == null ? null : collaboration.annotationActor();
         Runnable insertRow = () -> repository.jdbc().update("INSERT INTO annotationJob(id,documentId,revisionId,previousJobId,provider,state,requestJson,createdAt,updatedAt) VALUES (?,?,?,?,?,'queued',?,?,?)", id, documentId, revisionId, previousId, provider, repository.json(request), timestamp, timestamp);
         if (transaction != null) {
             transaction.executeWithoutResult(status -> {
@@ -363,6 +364,7 @@ public class JobService {
                 if (locked.isEmpty() || !revisionId.equals(locked.getFirst().get("currentRevisionId")) || Boolean.TRUE.equals(locked.getFirst().get("archived")))
                     throw new ApiFailure(409, "staleRevision", "请选择未归档文本的当前修订。");
                 insertRow.run();
+                if (actor != null) repository.jdbc().update("INSERT INTO annotationJobAuthor(jobId,userId) VALUES (?,?)",id,actor);
             });
         } else {
             insertRow.run();
@@ -376,7 +378,6 @@ public class JobService {
             envelope.put("previousResponse", baseline.response());
             envelope.put("previousMode", baseline.mode());
         }
-        String actor = collaboration == null ? null : collaboration.annotationActor();
         var attempt = new Attempt(id, documentId, revisionId, timestamp);
         scheduled.incrementAndGet();
         try {

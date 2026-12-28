@@ -19,3 +19,10 @@ test("仅默认排序置顶所有管理员且不改变组内剩余量顺序或�
   assert.deepEqual(adminFirst(rows).map(x=>x.id),[2,4,1,3]);
   assert.deepEqual(rows.map(x=>x.id),[1,2,3,4]);
 });
+
+test("无可靠责任人的历史标注计入总数但不进入待分配",()=>{
+  const legacy={...counts,total:13,unresolved:2};
+  assert.deepEqual(readTeamSummary(legacy),legacy);
+  assert.throws(()=>readTeamSummary({...legacy,total:11}));
+  assert.throws(()=>readTeamSummary({...legacy,unresolved:-1,total:10}));
+});

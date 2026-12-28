@@ -235,3 +235,10 @@ test("partial local entity head coverage is visible and is not presented as a wh
   assert.match(executionSummary({mode:"local",localNerCoverage}),/实体覆盖可能不全/);
   assert.doesNotMatch(executionSummary({mode:"model",localNerCoverage}),/实体覆盖可能不全/);
 });
+
+test("当前修订的服务端标注状态独立于最近任务是否仍在列表中",()=>{
+  assert.equal(documentStatus({...doc,annotationState:"candidate"},[]),"候选待保存");
+  assert.equal(documentStatus({...doc,annotationState:"pending"},[job]),"待标注");
+  assert.equal(documentStatus({...doc,annotationState:"pending"},[{...job,state:"running"}]),"标注中");
+  assert.equal(documentStatus({...doc,annotationState:"saved"},[]),"已保存");
+});

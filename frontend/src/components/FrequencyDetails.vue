@@ -71,9 +71,6 @@ const cloudLayout = computed(() => placeWords(
     return measureContext.measureText(row.text).width;
   },
 ));
-const total = computed(() =>
-  groups.value.reduce((sum, row) => sum + row.count, 0),
-);
 const selected = computed(
   () =>
     props.task === 'keywords' ? null : groups.value.find((row) => row.key === selectedKey.value) ||
@@ -98,12 +95,6 @@ const legendColors = computed(() => new Map(
 <template>
   <section class="frequency-details" :class="{ 'has-selection': selected }" aria-label="标注频次图">
     <div v-if="task !== 'keywords'" class="frequency-chart-column">
-      <header class="frequency-summary">
-        <div>
-          <strong>{{ groups.length }}</strong>
-          <span>{{ grouping === "label" ? "个类别" : "个不同词项" }}<small>共 {{ total }} 次标注出现</small></span>
-        </div>
-      </header>
       <div class="frequency-caption"><span>{{ grouping === "label" ? "类别分布" : "词项频次" }}</span></div>
       <div v-if="grouping === 'label' && groups.length" class="frequency-donut-layout">
         <LingxiChart type="donut" title="类别分布" :groups="donutGroups"/>
@@ -164,6 +155,25 @@ const legendColors = computed(() => new Map(
 </template>
 
 <style scoped>
+.frequency-chart-column { display:grid; grid-template-rows:auto minmax(0,1fr); }
+.frequency-details .frequency-evidence {
+  margin:8px 10px 14px;
+  background:#fff;
+  color:#172236;
+  border:1px solid #dae5ef;
+  border-radius:16px;
+  box-shadow:0 4px 14px #24426b0d;
+  transition:border-color .2s ease, box-shadow .2s ease;
+}
+.frequency-details .frequency-evidence:is(:hover,:focus-within) {
+  border-color:#88baff;
+  box-shadow:0 0 0 3px #408bff10,0 6px 14px #1b64cb19;
+}
+.frequency-evidence .evidence-occurrence { color:#25364d; }
+.frequency-evidence .evidence-occurrence small { color:#0065bf; }
+.frequency-evidence .caption { color:#566981; }
+.frequency-evidence .evidence-occurrence:hover { background:#eff7ff; }
+@media (prefers-reduced-motion:reduce) { .frequency-details .frequency-evidence {transition:none} }
 .frequency-donut-legend button { gap: .5rem; min-width: 0; }
 .frequency-donut-legend button > span { min-width: 0; overflow-wrap:anywhere; text-align:start; }
 .frequency-donut-legend button strong, .evidence-occurrence small { font-variant-numeric:tabular-nums; }

@@ -16,6 +16,7 @@ const percent=computed(()=>completionPercent(props.summary));
         <b>{{percent===null?'—':percent+'%'}}</b><small>已完成</small>
       </div>
     </article>
+    <p v-if="summary?.unresolved" class="summary-failed">有 {{ summary.unresolved }} 份历史标注无法确认标注员，未计入待分配。</p>
     <p v-if="failed" role="status" class="summary-failed">团队统计暂不可用 <button type="button" class="text-action" @click="$emit('retry')">重试</button></p>
   </div>
 </template>

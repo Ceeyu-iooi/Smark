@@ -149,6 +149,7 @@ class AnnotationClaimIntegrationTest {
         assertEquals(0,count("SELECT COUNT(*) FROM annotationAssignment WHERE documentId='legacySnapshot'"),
             "Replaying identical legacy items must not silently credit the later user");
         document("dispatchRace");document("trashRace");
+        boolean archivedBeforeSave;
         try(var pool=Executors.newFixedThreadPool(2)) {
             var start=new CyclicBarrier(2);
             var manual=pool.submit(()->{
@@ -173,7 +174,8 @@ class AnnotationClaimIntegrationTest {
                 try {workspace.saveSnapshot("trashRace",saveBody("trashRace",1,true));return true;}
                 catch(ApiFailure e){assertEquals(409,e.status);return false;}finally{actor.remove();}
             });
-            assertNotEquals(archive.get(20,TimeUnit.SECONDS),save.get(20,TimeUnit.SECONDS));
+            archivedBeforeSave=archive.get(20,TimeUnit.SECONDS);
+            assertNotEquals(archivedBeforeSave,save.get(20,TimeUnit.SECONDS));
             if (!archive.get()) {
                 var trash=mapper.createObjectNode().put("archived",true).put("rowVersion",2);
                 actor.set("user2");
@@ -186,6 +188,33 @@ class AnnotationClaimIntegrationTest {
             workspace.archive("trashRace",mapper.createObjectNode().put("archived",false).put("rowVersion",version));
             assertEquals(0,count("SELECT COUNT(*) FROM annotationAssignment WHERE documentId='trashRace'"));
         }
+        actor.set("admin");
+        document("legacySaved");document("anonymous");document("candidateOnly");document("fresh");
+        AnnotationCoverageIntegrationTest.snapshot(db,"legacySaved","legacySaved-r2");
+        db.update("INSERT INTO versionAuthorIdentity VALUES ('legacySaved-snap','user1')");
+        AnnotationCoverageIntegrationTest.job(db,"anonymous","anonymous-r2","success","{\"layers\":"+VALID+"}","old");
+        AnnotationCoverageIntegrationTest.job(db,"candidateOnly","candidateOnly-r2","success","{\"layers\":"+VALID+"}","job");
+        db.update("INSERT INTO annotationJobAuthor VALUES ('candidateOnly-job','user2')");
+        collaboration.reconcileOwnership();
+        collaboration.reconcileOwnership();
+        assertEquals("user1",owner("legacySaved"));
+        assertEquals("user2",owner("candidateOnly"));
+        assertEquals(0,count("SELECT COUNT(*) FROM annotationAssignment WHERE documentId IN ('anonymous','legacySnapshot','trashRace')"));
+        assertEquals(2,count("SELECT COUNT(*) FROM annotationAssignment WHERE reviewerId='admin' AND documentId IN ('candidateOnly','legacySaved')"));
+        var free = new DocumentQueries.Filters(false,"all","","%",false,false,"unassigned",null);
+        assertEquals(archivedBeforeSave ? Set.of("fresh","rollback","trashRace") : Set.of("fresh","rollback"),AnnotationCoverageIntegrationTest.ids(db,free));
+        var mine = new DocumentQueries.Filters(false,"all","","%",false,false,"mine","user1");
+        assertTrue(AnnotationCoverageIntegrationTest.ids(db,mine).contains("legacySaved"));
+        assertEquals("alreadyAssigned",assertThrows(ApiFailure.class,()->collaboration.assign(
+                mapper.createObjectNode().put("documentId","anonymous").put("assigneeId","user1"))).code);
+        collaboration.assign(mapper.createObjectNode().put("documentId","fresh").put("assigneeId","user1"));
+        assertEquals("admin",db.queryForObject("SELECT reviewerId FROM annotationAssignment WHERE documentId='fresh'",String.class));
+        Map<String,String> states=new HashMap<>();
+        for(JsonNode row:mapper.<JsonNode>valueToTree(collaboration.assignments()))
+            states.put(row.path("documentId").asText(),row.path("annotationState").asText());
+        assertEquals("saved",states.get("legacySaved"));
+        assertEquals("candidate",states.get("candidateOnly"));
+        assertEquals("pending",states.get("fresh"));
         var jobs=new JobService(repo,workspace,bridge,null);
         ReflectionTestUtils.setField(jobs,"collaboration",collaboration);
         ReflectionTestUtils.setField(jobs,"transaction",new TransactionTemplate(manager));
