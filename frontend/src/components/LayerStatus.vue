@@ -29,7 +29,7 @@ watch(()=>props.job.id,()=>stages.value=[]);
     <section class="layer-report">
       <strong>{{job.title}}</strong>
       <button v-if="error" @click="readLayers">读取失败，重试</button>
-      <Skeleton v-else-if="!stages.length" layout="stages"/>
+      <Skeleton v-else-if="!stages.length"/>
       <div v-for="stage in stages" :data-stage="stage.state">
         <i>{{stage.noEvidence?'–':stage.state==='success'?'✓':stage.state==='failed'?'×':'–'}}</i>{{stage.name}}
         <small>{{stage.narrative ? '虚构叙述' : stage.noEvidence ? '证据不足' : (stateNames[stage.state] || '未执行')}}</small>
