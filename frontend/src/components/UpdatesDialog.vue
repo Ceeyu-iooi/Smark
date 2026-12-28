@@ -9,11 +9,11 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
-  id:"0.1.3.1-10",tag:"Preview",
+  id:"0.1.3.1-11",tag:"Preview",
   cards:[
-    {title:"逐行核对标签",text:"原词和新旧标签放在同一行。查看图层时直接读取已有标注，核查后再确认保存。",target:"library",action:"选择文本"},
-    {title:"从问题到功能",text:"拖动灵动球到原文，在对话中了解协作、模型配置和数据库结构，直接前往相关页面。",target:"collaboration",action:"查看团队进度"},
-    {title:"看全图层分布",text:"总览按图层列出已保存的分类和数量，成员进度移到协作任务上方。",target:"dashboard",action:"打开总览"}
+    {title:"读懂活跃时段",text:"按小时读出一周的标注节奏，同时查看已保存和待保存的覆盖。",target:"dashboard",action:"打开总览"},
+    {title:"一组任务，一次提交",text:"筛选分配给你的文本，一次提交多篇已保存的标注；验收始终对应提交快照。",target:"collaboration",action:"查看团队任务"},
+    {title:"用自己的形象",text:"上传头像或从预设挑选，团队协作和版本历史同步显示。",target:"settings",action:"打开设置"}
   ]
 }, ...[
   ["0.1.3.1","你好，Smark","启用新的图标和字标，拖入多个文件即可开始导入。"],
@@ -63,10 +63,9 @@ defineExpose({ show });
       <article v-for="(card,i) in selected.cards" :key="card.title">
         <div v-if="selected.tag==='Preview'" class="new-poster" aria-hidden="true">
           <svg v-if="i===0" viewBox="0 0 240 148">
-            <rect x="30" y="22" width="180" height="104" rx="18" fill="white"/>
-            <g v-for="n in 2" :key="n" :transform="'translate(49 '+(n*38+5)+')'">
-              <rect width="52" height="23" rx="8" fill="#ffdda6"/><rect x="90" width="52" height="23" rx="8" fill="#89e3d1"/>
-              <path d="M63 12h15m-6-6 6 6-6 6" stroke="#21576e" stroke-width="2.4" fill="none"/>
+            <rect x="26" y="20" width="188" height="108" rx="16" fill="white"/>
+            <g v-for="row in 5" :key="row">
+              <rect v-for="col in 12" :key="col" :x="40+col*12" :y="23+row*15" width="9" height="10" rx="2" :fill="['#edf3f7','#d1e6ee','#9dc7d8','#5d98b3','#246a8e'][(row*5+col*col+col*row)%5]"/>
             </g>
           </svg>
           <svg v-else-if="i===1" viewBox="0 0 240 148">
@@ -78,11 +77,9 @@ defineExpose({ show });
             </g>
           </svg>
           <svg v-else viewBox="0 0 240 148">
-            <rect x="24" y="16" width="192" height="116" rx="18" fill="white"/>
-            <g v-for="n in 4" :key="n" :stroke="['#438e87','#6486c0','#9472c0','#b98552'][n-1]">
-              <path :d="'M45 '+(54+n*9)+' C90 72 64 '+(16+n*23)+' 125 '+(16+n*23)" fill="none" stroke-width="8" opacity=".55"/>
-              <path :d="'M139 '+(16+n*23)+' h49'" stroke-width="7" stroke-linecap="round"/>
-            </g>
+            <rect x="43" y="19" width="154" height="110" rx="20" fill="#fff"/>
+            <circle cx="120" cy="64" r="22" fill="#bdd8ff"/><path d="M84 111a36 36 0 0 1 72 0" fill="#5186cc"/>
+            <circle cx="154" cy="92" r="14" fill="#d4efe8"/><path d="m147 92 5 5 9-10" stroke="#237366" stroke-width="3" fill="none" stroke-linecap="round"/>
           </svg>
         </div>
         <div v-else class="poster" :style="{backgroundPosition:((card.index??i)%3)*50+'% '+Math.floor((card.index??i)/3)*50+'%'}"></div>

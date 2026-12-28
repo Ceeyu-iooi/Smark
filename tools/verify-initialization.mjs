@@ -109,6 +109,7 @@ async function verifyGit(expectGit) {
       // Existing tracked desktop/container launchers and project design contracts.
       "DESIGN.md", "PRODUCT.md", "start.bat", ".impeccable/design.json",
       "deploy/Dockerfile", "deploy/compose.yaml", "tools/uie/serve.py",
+      ".github/workflows/verify-hybrid-fallback.yml", ".github/workflows/verify-short-keyword.yml",
       "VERSION",
       "LICENSE",
       ".gitignore",
@@ -134,6 +135,9 @@ async function verifyGit(expectGit) {
       "assets/readme/annotation-demo.png",
       "assets/readme/archify-system.png",
       "assets/readme/system-framework.svg",
+      // Exact approved SIL-OFL display subset and its mandatory redistribution license.
+      "frontend/src/assets/smark-brush-title.woff2",
+      "frontend/public/licenses/ma-shan-zheng-OFL.txt",
       "frontend/src/assets/smark-logo.png",
       "frontend/src/assets/smark-particles.png",
       "frontend/src/assets/chat-preview.png",

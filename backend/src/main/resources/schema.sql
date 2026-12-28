@@ -93,7 +93,7 @@ INSERT IGNORE INTO schemaVersion(versionNumber) VALUES (2);
 
 -- 2026-12-10 performance schema (additive, idempotent, no destructive rewrite).
 -- Indexes are NOT declared here: MySQL 8 has no portable CREATE INDEX IF NOT EXISTS, so
--- io.semanote.data.SchemaIndexes installs them at startup after checking
+-- io.smark.data.SchemaIndexes installs them at startup after checking
 -- information_schema.STATISTICS. Re-running against an existing production database is safe.
 --   textDocument(archived, updatedAt DESC, id)          -> documentsByArchiveUpdated
 --   annotationSnapshot(documentId, createdAt DESC, id)  -> snapshotsByDocument

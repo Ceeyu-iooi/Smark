@@ -29,7 +29,7 @@ demo 仅导入[原创读书会文本](../examples/classroom.sql)，可重复执�
 ## 数据库与开发
 
 - 由[本机启动器](../tools/local-web.mjs)初始化 127.0.0.1 上 3307 端口的 semanote 库，字符集 utf8mb4。请确保该端口空闲。凭据在 profile/runtime，数据在 profile/runtime/mysql-data。不要移植这些文件。
-- Spring 启动执行[完整建表 SQL](../backend/src/main/resources/schema.sql)。[索引迁移](../backend/src/main/java/io/semanote/data/SchemaIndexes.java)按现有结构增量处理，[快照统计](../backend/src/main/java/io/semanote/data/SnapshotMetricsStore.java)升级标签宽度并补齐分类。升级前运行 `node tools/local-web.mjs backup`，保留原数据库。
+- Spring 启动执行[完整建表 SQL](../backend/src/main/resources/schema.sql)。[索引迁移](../backend/src/main/java/io/smark/data/SchemaIndexes.java)按现有结构增量处理，[快照统计](../backend/src/main/java/io/smark/data/SnapshotMetricsStore.java)升级标签宽度并补齐分类。升级前运行 `node tools/local-web.mjs backup`，保留原数据库。
 - 开发时先停止发布后端。执行 `npm --prefix frontend ci` 恢复开发依赖，`node tools/local-web.mjs dev` 启动 8081 后端，另一终端用 `npm --prefix frontend run dev` 启动 5173 前端。Java 代码变动后重新构建。
 
 ## 双角色复现

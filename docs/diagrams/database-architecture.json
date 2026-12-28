@@ -75,7 +75,7 @@
           "end_line": 62
         },
         {
-          "path": "backend/src/main/java/io/semanote/service/WorkspaceService.java",
+          "path": "backend/src/main/java/io/smark/service/WorkspaceService.java",
           "line": 143,
           "end_line": 191
         }
@@ -122,7 +122,7 @@
           "end_line": 11
         },
         {
-          "path": "backend/src/main/java/io/semanote/service/WorkspaceService.java",
+          "path": "backend/src/main/java/io/smark/service/WorkspaceService.java",
           "line": 114,
           "end_line": 134
         }

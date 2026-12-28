@@ -7,7 +7,7 @@ export function hints(texts) {
   const jars=readdirSync(root,{recursive:true}).filter(p=>/(hanlp-portable-1\.8\.6|jackson-(core|annotations|databind)-2\.[\d.]+)\.jar$/.test(p)).map(p=>join(root,p));
   const tmp=mkdtempSync('profile/fieldwork/classes-');
   try {
-    const build=spawnSync('javac',['-encoding','UTF-8','-cp',jars.join(delimiter),'-d',tmp,'backend/src/main/java/io/semanote/agent/LocalMentions.java','tools/field/CorpusHints.java']);
+    const build=spawnSync('javac',['-encoding','UTF-8','-cp',jars.join(delimiter),'-d',tmp,'backend/src/main/java/io/smark/agent/LocalMentions.java','tools/field/CorpusHints.java']);
     if(build.status) throw Error('Compile failed');
     const input=texts.map(text=>JSON.stringify({action:'annotate',request:{mode:'local',text,tasks:taskTypes}})).join('\n');
     const result=spawnSync('java',['-Xmx768m','-cp',[tmp,...jars].join(delimiter),'io.smark.agent.CorpusHints'],{input,encoding:'utf8',maxBuffer:96*1024*1024});

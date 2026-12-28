@@ -137,7 +137,7 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/api/WorkspaceController.java",
+          "path": "backend/src/main/java/io/smark/api/WorkspaceController.java",
           "line": 15,
           "end_line": 47
         }

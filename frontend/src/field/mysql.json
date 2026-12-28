@@ -1263,7 +1263,7 @@
           "notNull": true,
           "primary": true,
           "default": "",
-          "size": 64,
+          "size": 80,
           "check": ""
         },
         {
@@ -1428,6 +1428,60 @@
       "width": 310
     },
     {
+      "name": "workspaceAvatarUpload",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "i3ru1WUOviurWvdK0Qazk",
+          "name": "userId",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "pDwMntCr3GvSTWCN2J_w4",
+          "name": "revision",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "UqSW0CL3FqXcX6O7JU9w3",
+          "name": "imagePng",
+          "type": "MEDIUMBLOB",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "cVmFaM5BLbobClYDEixcg",
+      "x": 840,
+      "y": 1380,
+      "width": 310
+    },
+    {
       "name": "versionAuthor",
       "comment": "",
       "color": "#175e7a",
@@ -1464,8 +1518,8 @@
       "indices": [],
       "uniqueConstraints": [],
       "id": "Q6JhYn2C_bWHTGefxXgO8",
-      "x": 840,
-      "y": 1380,
+      "x": 450,
+      "y": 1422,
       "width": 310
     },
     {
@@ -1519,8 +1573,8 @@
       "indices": [],
       "uniqueConstraints": [],
       "id": "Ma9ihVZ7WXMuocZ4V9HPN",
-      "x": 450,
-      "y": 1422,
+      "x": 60,
+      "y": 1582,
       "width": 310
     },
     {
@@ -1587,8 +1641,153 @@
       "indices": [],
       "uniqueConstraints": [],
       "id": "gEjXtYxvrSUk31YlTrT3q",
-      "x": 60,
-      "y": 1640,
+      "x": 1230,
+      "y": 1624,
+      "width": 310
+    },
+    {
+      "name": "recycledAssignment",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "M7YYwEzwrfTGvUoOBVOUq",
+          "name": "id",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "B1IiOkAOIhMuFCHrzL2Gd",
+          "name": "documentId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "W-27Uyf4cjATwKhMAZFiv",
+          "name": "closedBy",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 64,
+          "check": ""
+        },
+        {
+          "id": "OntuVKgxU4ojdlTD1J6EG",
+          "name": "closedAt",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 32,
+          "check": ""
+        },
+        {
+          "id": "o3uL2G6nhOMh1qaOEcdYZ",
+          "name": "assignmentJson",
+          "type": "JSON",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        },
+        {
+          "id": "rHptQ-sm7Gh4vUV8rOle4",
+          "name": "eventsJson",
+          "type": "JSON",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "check": ""
+        }
+      ],
+      "indices": [
+        {
+          "id": 0,
+          "name": "recycledAssignmentDocument",
+          "unique": false,
+          "fields": [
+            "documentId"
+          ]
+        }
+      ],
+      "uniqueConstraints": [],
+      "id": "q061HSrwGExs2It7uAWfS",
+      "x": 450,
+      "y": 1666,
+      "width": 310
+    },
+    {
+      "name": "versionAuthorIdentity",
+      "comment": "",
+      "color": "#175e7a",
+      "fields": [
+        {
+          "id": "eNA6gTEZduz-PDDE4jRkR",
+          "name": "versionId",
+          "type": "CHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": true,
+          "default": "",
+          "size": 36,
+          "check": ""
+        },
+        {
+          "id": "DUrCidfpYizaLUllye8_X",
+          "name": "userId",
+          "type": "VARCHAR",
+          "comment": "",
+          "unique": false,
+          "increment": false,
+          "unsigned": false,
+          "notNull": true,
+          "primary": false,
+          "default": "",
+          "size": 36,
+          "check": ""
+        }
+      ],
+      "indices": [],
+      "uniqueConstraints": [],
+      "id": "tNkLPZlxTO4gkSMNV5dTQ",
+      "x": 840,
+      "y": 1666,
       "width": 310
     }
   ],
@@ -1934,7 +2133,7 @@
       "cardinality": "many_to_one"
     },
     {
-      "name": "chatDocument",
+      "name": "fk_documentChat_documentId_textDocument",
       "startTableId": "gEjXtYxvrSUk31YlTrT3q",
       "endTableId": "CGDO9iO2HQm-fEVTUyiX1",
       "fields": [
@@ -1946,6 +2145,23 @@
       "endFieldId": "Q9k7mlNRRmeN36SnkSzcB",
       "startFieldId": "p8Iz4AhpDvlNyw65LAVs1",
       "id": "cLN7ig3nZwcIt4FMcIsP5",
+      "updateConstraint": "No action",
+      "deleteConstraint": "Cascade",
+      "cardinality": "many_to_one"
+    },
+    {
+      "name": "fk_recycledAssignment_documentId_textDocument",
+      "startTableId": "q061HSrwGExs2It7uAWfS",
+      "endTableId": "CGDO9iO2HQm-fEVTUyiX1",
+      "fields": [
+        {
+          "startFieldId": "B1IiOkAOIhMuFCHrzL2Gd",
+          "endFieldId": "Q9k7mlNRRmeN36SnkSzcB"
+        }
+      ],
+      "endFieldId": "Q9k7mlNRRmeN36SnkSzcB",
+      "startFieldId": "B1IiOkAOIhMuFCHrzL2Gd",
+      "id": "QiPt51DsKPb4gM4wg2sGg",
       "updateConstraint": "No action",
       "deleteConstraint": "Cascade",
       "cardinality": "many_to_one"

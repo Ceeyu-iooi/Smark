@@ -75,12 +75,12 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/api/SessionFilter.java",
+          "path": "backend/src/main/java/io/smark/api/SessionFilter.java",
           "line": 1,
           "end_line": 46
         },
         {
-          "path": "backend/src/main/java/io/semanote/api/WorkspaceController.java",
+          "path": "backend/src/main/java/io/smark/api/WorkspaceController.java",
           "line": 20,
           "end_line": 50
         }
@@ -106,7 +106,7 @@
           "end_line": 92
         },
         {
-          "path": "backend/src/main/java/io/semanote/service/CollaborationService.java",
+          "path": "backend/src/main/java/io/smark/service/CollaborationService.java",
           "line": 120,
           "end_line": 165
         }
@@ -127,7 +127,7 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/service/JobService.java",
+          "path": "backend/src/main/java/io/smark/service/JobService.java",
           "line": 30,
           "end_line": 55
         },
@@ -153,7 +153,7 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/agent/AgentBridge.java",
+          "path": "backend/src/main/java/io/smark/agent/AgentBridge.java",
           "line": 35,
           "end_line": 65
         },
@@ -210,7 +210,7 @@
           "end_line": 30
         },
         {
-          "path": "backend/src/main/java/io/semanote/service/JobService.java",
+          "path": "backend/src/main/java/io/smark/service/JobService.java",
           "line": 108,
           "end_line": 120
         }

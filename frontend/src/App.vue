@@ -1436,8 +1436,8 @@ function exploreUpdate(destination) {
     location.assign("/developer?view=" + destination);
     return;
   }
-  if (destination === "appearance") {
-    settingsTab.value = "appearance";
+  if (destination === "appearance" || destination === "settings") {
+    settingsTab.value = destination === "appearance" ? "appearance" : "general";
     openSettings();
   } else navigate(destination);
 }

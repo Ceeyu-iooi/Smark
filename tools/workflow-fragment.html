@@ -1,26 +1,26 @@
-<div id="semanote-workflow">
+<div id="smark-workflow">
   <style>
-    #semanote-workflow { color: var(--foreground); }
-    #semanote-workflow .phase-lane { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.75rem; align-items: start; margin-block: 0.75rem; }
-    #semanote-workflow .phase-label { padding-block: 0.5rem; color: var(--muted-foreground); }
-    #semanote-workflow .phase-nodes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    #semanote-workflow .stage-fields { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.5rem 0.75rem; }
-    #semanote-workflow dt { color: var(--muted-foreground); }
-    #semanote-workflow dd { margin: 0; overflow-wrap: anywhere; }
-    #semanote-workflow ul { padding-inline-start: 1.25rem; margin-block: 0.5rem; }
-    #semanote-workflow li { margin-block: 0.25rem; }
-    #semanote-workflow .stage-heading { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-    #semanote-workflow .stage-detail { margin-block: 1rem; }
-    #semanote-workflow .prompt-source { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-    #semanote-workflow .prompt-section { margin-block-start: 1rem; }
-    #semanote-workflow summary { color: var(--foreground); }
-    #semanote-workflow .read-list { overflow-wrap: anywhere; }
-    #semanote-workflow .copy-status { min-height: 1.5em; color: var(--muted-foreground); }
+    #smark-workflow { color: var(--foreground); }
+    #smark-workflow .phase-lane { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 0.75rem; align-items: start; margin-block: 0.75rem; }
+    #smark-workflow .phase-label { padding-block: 0.5rem; color: var(--muted-foreground); }
+    #smark-workflow .phase-nodes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    #smark-workflow .stage-fields { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.5rem 0.75rem; }
+    #smark-workflow dt { color: var(--muted-foreground); }
+    #smark-workflow dd { margin: 0; overflow-wrap: anywhere; }
+    #smark-workflow ul { padding-inline-start: 1.25rem; margin-block: 0.5rem; }
+    #smark-workflow li { margin-block: 0.25rem; }
+    #smark-workflow .stage-heading { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+    #smark-workflow .stage-detail { margin-block: 1rem; }
+    #smark-workflow .prompt-source { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+    #smark-workflow .prompt-section { margin-block-start: 1rem; }
+    #smark-workflow summary { color: var(--foreground); }
+    #smark-workflow .read-list { overflow-wrap: anywhere; }
+    #smark-workflow .copy-status { min-height: 1.5em; color: var(--muted-foreground); }
     @media (max-width: 480px) {
-      #semanote-workflow .phase-lane { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
-      #semanote-workflow .phase-label { padding-block: 0; }
-      #semanote-workflow .stage-fields { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
-      #semanote-workflow dd { margin-block-end: 0.5rem; }
+      #smark-workflow .phase-lane { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
+      #smark-workflow .phase-label { padding-block: 0; }
+      #smark-workflow .stage-fields { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
+      #smark-workflow dd { margin-block-end: 0.5rem; }
     }
   </style>
   <h2>开发步骤</h2>
@@ -53,11 +53,11 @@
       <pre class="prompt-source"><code data-role="prompt-text"></code></pre>
     </details>
   </section>
-  <script type="application/json" id="semanote-workflow-data">__WORKFLOW_DATA__</script>
+  <script type="application/json" id="smark-workflow-data">__WORKFLOW_DATA__</script>
   <script>
     (() => {
-      const root = document.getElementById('semanote-workflow');
-      const payload = JSON.parse(document.getElementById('semanote-workflow-data').textContent);
+      const root = document.getElementById('smark-workflow');
+      const payload = JSON.parse(document.getElementById('smark-workflow-data').textContent);
       const field = name => root.querySelector('[data-role="' + name + '"]');
       const stageById = new Map(payload.stages.map(stage => [stage.id, stage]));
       const phaseOrder = payload.phases.flatMap(phase => payload.stages.filter(stage => stage.phaseId === phase.id).map(stage => stage.id));

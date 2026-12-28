@@ -28,12 +28,12 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/api/WorkspaceController.java",
+          "path": "backend/src/main/java/io/smark/api/WorkspaceController.java",
           "line": 18,
           "end_line": 60
         },
         {
-          "path": "backend/src/main/java/io/semanote/api/LocalOriginFilter.java",
+          "path": "backend/src/main/java/io/smark/api/LocalOriginFilter.java",
           "line": 14,
           "end_line": 28
         }
@@ -54,12 +54,12 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/service/WorkspaceService.java",
+          "path": "backend/src/main/java/io/smark/service/WorkspaceService.java",
           "line": 146,
           "end_line": 194
         },
         {
-          "path": "backend/src/main/java/io/semanote/service/JobService.java",
+          "path": "backend/src/main/java/io/smark/service/JobService.java",
           "line": 102,
           "end_line": 133
         }
@@ -80,7 +80,7 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/data/WorkspaceRepository.java",
+          "path": "backend/src/main/java/io/smark/data/WorkspaceRepository.java",
           "line": 14,
           "end_line": 40
         }
@@ -122,12 +122,12 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/service/ModelSettingsService.java",
+          "path": "backend/src/main/java/io/smark/service/ModelSettingsService.java",
           "line": 17,
           "end_line": 49
         },
         {
-          "path": "backend/src/main/java/io/semanote/service/ModelLogService.java",
+          "path": "backend/src/main/java/io/smark/service/ModelLogService.java",
           "line": 16,
           "end_line": 34
         }
@@ -148,12 +148,12 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/service/ModelSettingsService.java",
+          "path": "backend/src/main/java/io/smark/service/ModelSettingsService.java",
           "line": 17,
           "end_line": 49
         },
         {
-          "path": "backend/src/main/java/io/semanote/service/ModelLogService.java",
+          "path": "backend/src/main/java/io/smark/service/ModelLogService.java",
           "line": 18,
           "end_line": 27
         }
@@ -174,7 +174,7 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/agent/AgentBridge.java",
+          "path": "backend/src/main/java/io/smark/agent/AgentBridge.java",
           "line": 28,
           "end_line": 65
         }

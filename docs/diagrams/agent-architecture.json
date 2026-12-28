@@ -28,7 +28,7 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/agent/AgentBridge.java",
+          "path": "backend/src/main/java/io/smark/agent/AgentBridge.java",
           "line": 28,
           "end_line": 65
         }
