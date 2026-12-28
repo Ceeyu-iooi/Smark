@@ -73,6 +73,31 @@ public class ModelLogService {
         return "corpus".equals(kind) ? "corpus" : "manual";
     }
 
+    /** Lightweight dashboard response: no row identifiers, document titles or log payloads. */
+    public Map<String,Object> activityHours() {
+        var snapshot = readRows();
+        long[][] hourly = new long[168][7];
+        for (var row : snapshot.rows()) addHour(hourly, row, DeepSeekPricing.value(row));
+        return Map.of("hours", hourly, "unreadableCount", snapshot.unreadable());
+    }
+
+    private static void addHour(long[][] hourly, JsonNode row, Double value) {
+        if (!"local".equals(row.path("cache").asText())) {
+            try {
+                var stamp = Instant.parse(row.path("startedAt").asText()).atZone(ZoneId.of("Asia/Shanghai"));
+                long[] bin = hourly[24 * (stamp.getDayOfWeek().getValue() % 7) + stamp.getHour()];
+                boolean tokensKnown = row.path("promptTokens").isNumber() && row.path("completionTokens").isNumber();
+                if (tokensKnown) {
+                    bin[0] += row.path("promptTokens").asLong() + row.path("completionTokens").asLong();
+                    bin[4]++;
+                }
+                if (value != null) { bin[1] += Math.round(value * 1_000_000); bin[5]++; }
+                if (row.path("durationMs").isNumber()) { bin[2] += row.path("durationMs").asLong(); bin[6]++; }
+                bin[3]++;
+            } catch (java.time.DateTimeException ignored) { /* A date alone has no hour. */ }
+        }
+    }
+
     public Object list(String provider,String model,String state,String cache,String query,int page,int size,String sort){
         return list(provider,model,state,cache,query,page,size,sort,"","","");
     }
@@ -204,20 +229,7 @@ public class ModelLogService {
         double equivalent = 0;
         for (JsonNode row : filtered) {
             var value = DeepSeekPricing.value(row);
-            if (!"local".equals(row.path("cache").asText())) {
-                try {
-                    var stamp = Instant.parse(row.path("startedAt").asText()).atZone(ZoneId.of("Asia/Shanghai"));
-                    long[] bin = hourly[24 * (stamp.getDayOfWeek().getValue() % 7) + stamp.getHour()];
-                    boolean tokensKnown = row.path("promptTokens").isNumber() && row.path("completionTokens").isNumber();
-                    if (tokensKnown) {
-                        bin[0] += row.path("promptTokens").asLong() + row.path("completionTokens").asLong();
-                        bin[4]++;
-                    }
-                    if (value != null) { bin[1] += Math.round(value * 1_000_000); bin[5]++; }
-                    if (row.path("durationMs").isNumber()) { bin[2] += row.path("durationMs").asLong(); bin[6]++; }
-                    bin[3]++;
-                } catch (java.time.DateTimeException ignored) { /* A date alone has no hour. */ }
-            }
+            addHour(hourly, row, value);
             if (value == null) unpriced++;
             else equivalent += value;
         }

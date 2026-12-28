@@ -407,7 +407,9 @@ public class JobService {
                 }
                 progress.put(attempt, checkpoint);
             });
-            attempt.update(repository, "running", "state=?,responseJson=?,updatedAt=?", response.path("status").asText("failed"), repository.json(response), WorkspaceService.now());
+            String finalState = response.path("status").asText("failed");
+            int updated = attempt.update(repository, "running", "state=?,responseJson=?,updatedAt=?", finalState, repository.json(response), WorkspaceService.now());
+            if (updated == 1 && ("success".equals(finalState) || "partialFailure".equals(finalState))) workspace.invalidateCaches();
         } catch (ApiFailure failure) {
             attempt.update(repository, "running", "state='failed',errorMessage=?,updatedAt=?", failure.getMessage(), WorkspaceService.now());
         } catch (Exception exception) {

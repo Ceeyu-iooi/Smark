@@ -53,6 +53,24 @@ class ModelLogServiceTest {
         assertTrue(((List<?>) queried.get("rows")).isEmpty());
     }
 
+    @Test void dashboardExposesOnlyAggregateHoursAndMatchesFullLogView() throws Exception {
+        Path dir = root.resolve("profile/runtime/model-logs"); Files.createDirectories(dir);
+        ObjectMapper mapper = new ObjectMapper();
+        // Friday 01:00 Shanghai; add a local hit that must not become a remote call.
+        for (int i=1; i<=3; i++) {
+            var row = mapper.createObjectNode().put("startedAt","2026-01-01T17:12:00Z").put("cache",i==3?"local":"miss");
+            if(i!=2) row.put("promptTokens",12).put("completionTokens",8).put("durationMs",0);
+            mapper.writeValue(dir.resolve("00000000-0000-0000-0000-%012d.json".formatted(i)).toFile(),row);
+        }
+        var service = new ModelLogService(mapper, root.toString()); var actual = service.activityHours();
+        assertEquals(java.util.Set.of("hours","unreadableCount"),actual.keySet());
+        var hours=(long[][])actual.get("hours"); assertEquals(168,hours.length);
+        var bin=hours[5*24+1]; assertEquals(20,bin[0]); assertEquals(2,bin[3]); assertEquals(1,bin[4]);
+        assertEquals(1,bin[6]); assertEquals(0,bin[2]); // measured zero, distinct from unreported
+        Map<?,?> full=(Map<?,?>)service.list("","","","","",1,1,"time");
+        assertTrue(java.util.Arrays.deepEquals(hours,(long[][])full.get("hourlySeries")));
+    }
+
     @Test void keepsImportedCorpusAndManualSourcesDistinct() {
         assertEquals("batch-1", ModelLogService.datasetKey("batch-1", "import"));
         assertEquals("corpus", ModelLogService.datasetKey(null, "corpus"));

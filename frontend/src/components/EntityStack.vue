@@ -2,9 +2,9 @@
 import { computed } from 'vue'
 import { entityNames } from '../api.js'
 import Plot from '../field/Plot.vue'
-const props=defineProps({rows:Array})
+const props=defineProps({rows:Array,total:Number})
 const option=computed(()=>{
-  const docs=props.rows.toReversed()
+  const docs=[...props.rows].reverse()
   const types=[...new Set(docs.flatMap(row=>Object.keys(row)))]
   const total=docs.map(row=>Object.values(row).reduce((sum,n)=>sum+n,0))
   return {
@@ -27,7 +27,7 @@ const option=computed(()=>{
 </script>
 <template>
   <template v-if="rows.length">
-    <p class="caption muted">已保存 {{rows.length}} 篇 · 从旧到新 · 柱形为占比，折线为条目数</p>
+    <p class="caption muted">显示 {{rows.length}} / {{total}} 篇 · 从旧到新 · 柱形为占比，折线为条目数</p>
     <Plot :option="option"/>
   </template>
   <p v-else>暂无保存记录</p>

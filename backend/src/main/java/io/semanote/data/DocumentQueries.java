@@ -73,9 +73,7 @@ public final class DocumentQueries {
             sql.append(" AND 1=0");
         } else if (filters.pending() || filters.annotated()) {
             sql.append(filters.pending() ? " AND NOT (" : " AND (");
-            sql.append("d.currentSnapshotId IS NOT NULL OR EXISTS (SELECT 1 FROM annotationJob j "
-                    + "WHERE j.documentId=d.id AND j.revisionId=d.currentRevisionId "
-                    + "AND j.state IN ('success','partialFailure')))");
+            sql.append(ANNOTATED_CURRENT).append(")");
         }
         if ("mine".equals(filters.assignment()))
             sql.append(" AND d.archived=FALSE AND EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id AND a.assigneeId=?)");
@@ -187,4 +185,13 @@ public final class DocumentQueries {
     public static final String SAVED_COUNT =
             "SELECT COUNT(*) FROM textDocument d JOIN annotationSnapshot s ON s.id=d.currentSnapshotId"
                     + " AND s.revisionId=d.currentRevisionId WHERE d.archived=FALSE AND ";
+    /** Count documents, not jobs or snapshots. A current candidate needs at least one validated
+     * successful layer; failed/queued jobs and superseded revisions are not annotations. */
+    public static final String ANNOTATED_CURRENT =
+            "EXISTS (SELECT 1 FROM annotationSnapshot a WHERE a.id=d.currentSnapshotId"
+                    + " AND a.documentId=d.id AND a.revisionId=d.currentRevisionId)"
+                    + " OR EXISTS (SELECT 1 FROM annotationJob j WHERE j.documentId=d.id"
+                    + " AND j.revisionId=d.currentRevisionId AND j.state IN ('success','partialFailure')"
+                    + " AND JSON_SEARCH(j.responseJson,'one','success',NULL,'$.layers.*.status') IS NOT NULL)";
+    public static final String ANNOTATED_COUNT = DOCUMENT_COUNT + "(" + ANNOTATED_CURRENT + ") AND ";
 }

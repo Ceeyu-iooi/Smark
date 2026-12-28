@@ -4,7 +4,7 @@ import AppIcon from "./AppIcon.vue";
 import LingxiChart from "./charts/LingxiChart.vue";
 import AnimatedNumber from "./AnimatedNumber.vue";
 import { dashboardModel } from "../dashboardModel.js";
-import LayerFlow from "./LayerFlow.vue";
+import DashboardActivityHours from "./DashboardActivityHours.vue";
 import TeamActivity from "./TeamActivity.vue";
 
 const props = defineProps({
@@ -17,9 +17,9 @@ const model = computed(() =>
   dashboardModel(props.documents, props.jobs, props.statistics),
 );
 const running = computed(() => model.value.running);
-const savedShare=computed(()=>model.value.activeCount?model.value.savedCount/model.value.activeCount*100:null);
+const annotatedShare = computed(() => model.value.annotation.ratio);
 const waiting=computed(()=>props.jobs.filter(job=>job.state==="queued").length);
-const rows = computed(() => model.value.rows);
+
 const entities = computed(() => model.value.entities);
 const entityTotal = computed(() => model.value.entityTotal);
 </script>
@@ -65,10 +65,10 @@ const entityTotal = computed(() => model.value.entityTotal);
         </div>
         <div class="balance-details">
           <div>
-            <span>已有快照</span><strong><AnimatedNumber :value="model.savedCount"/></strong>
+            <span>已标注文本</span><strong><AnimatedNumber :value="model.annotation.annotated"/></strong>
           </div>
           <div>
-            <span>尚无快照</span><strong><AnimatedNumber :value="Math.max(0,model.activeCount-model.savedCount)"/></strong>
+            <span>待标注文本</span><strong><AnimatedNumber :value="model.annotation.pending"/></strong>
           </div>
         </div>
       </article>
@@ -81,8 +81,8 @@ const entityTotal = computed(() => model.value.entityTotal);
               统计详情 <AppIcon name="arrow" />
             </button>
           </div>
-          <span>快照保存率</span><strong><AnimatedNumber v-if="savedShare!==null" :value="savedShare/100" :format="{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1}"/><template v-else>—</template></strong>
-          <div class="save-track" aria-hidden="true"><i :style="{width:(savedShare||0)+'%'}"/></div>
+          <span>文本标注率</span><strong><AnimatedNumber v-if="annotatedShare!==null" :value="annotatedShare" :format="{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1}"/><template v-else>—</template></strong>
+          <div class="save-track" aria-hidden="true"><i :style="{width:((annotatedShare || 0)*100)+'%'}"/></div>
         </div>
         <div class="summary-block">
           <div class="summary-head">
@@ -94,24 +94,7 @@ const entityTotal = computed(() => model.value.entityTotal);
         </div>
       </article>
       <TeamActivity @open="emit('open',$event)" @team="emit('navigate','collaboration')"/>
-      <article class="dashboard-panel dashboard-distribution">
-        <div class="panel-heading">
-          <div>
-            <h2>标注图层</h2>
-            <p>当前修订的已保存条目</p>
-          </div>
-          <button
-            class="dashboard-link"
-            @click="emit('navigate', 'statistics')"
-          >
-            查看统计 <AppIcon name="arrow" />
-          </button>
-        </div>
-        <LayerFlow v-if="rows.length" :statistics="statistics"/>
-        <p v-else class="dashboard-empty">
-          保存词性、命名实体等标注后，即可查看分支。
-        </p>
-      </article>
+      <DashboardActivityHours/>
       <article class="dashboard-panel dashboard-entities">
         <div class="panel-heading">
           <div>

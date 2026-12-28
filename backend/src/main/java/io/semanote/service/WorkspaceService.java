@@ -536,7 +536,7 @@ public class WorkspaceService {
     }
 
     /** Drops the short-TTL cache entries after any write that can change aggregates. */
-    private void invalidateCaches() { if (cache != null) cache.clear(); }
+    void invalidateCaches() { if (cache != null) cache.clear(); }
 
     /**
      * Workspace-wide statistics.
@@ -601,7 +601,7 @@ public class WorkspaceService {
             if (row.get("label") != null)
                 counts.put(row.get("label").toString(), ((Number) row.get("itemCount")).intValue());
         }
-        return statisticsResult(List.copyOf(recent.values()), (int) documentCount, (int) savedCount, itemCounts, coverage, layerLabels, keywords);
+        return statisticsResult(List.copyOf(recent.values()), (int) documentCount, (int) savedCount, (int) countQuery(DocumentQueries.ANNOTATED_COUNT + scope), itemCounts, coverage, layerLabels, keywords);
     }
 
     private long countQuery(String sql) {
@@ -609,13 +609,13 @@ public class WorkspaceService {
         return value == null ? 0 : value;
     }
 
-    private static Map<String, Object> statisticsResult(List<Map<String,Integer>> recent, int documentCount, int savedCount,
+    private static Map<String, Object> statisticsResult(List<Map<String,Integer>> recent, int documentCount, int savedCount, int annotatedCount,
             Map<String, Integer> itemCounts, Map<String, Integer> coverage,
             Map<String, Map<String, Integer>> layerLabels, Map<String, Integer> keywords) {
         List<Map<String, Object>> topKeywords = keywords.entrySet().stream()
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
                 .limit(220).map(entry -> Map.<String, Object>of("itemText", entry.getKey(), "count", entry.getValue())).toList();
-        return Map.of("recentEntities",recent,"documentCount", documentCount, "savedCount", savedCount, "itemCounts", itemCounts,
+        return Map.of("recentEntities",recent,"documentCount", documentCount, "savedCount", savedCount, "annotatedCount", annotatedCount, "itemCounts", itemCounts,
                 "coverage", coverage, "layerLabels", layerLabels, "entityLabels", layerLabels.getOrDefault("ner", Map.of()),
                 "posLabels", layerLabels.getOrDefault("pos", Map.of()), "keywords", topKeywords);
     }
@@ -652,6 +652,6 @@ public class WorkspaceService {
                 }
             }
         }
-        return statisticsResult(recent,rows.size(), savedCount, itemCounts, coverage, layerLabels, keywords);
+        return statisticsResult(recent,rows.size(), savedCount, (int) countQuery(DocumentQueries.ANNOTATED_COUNT + scope()), itemCounts, coverage, layerLabels, keywords);
     }
 }

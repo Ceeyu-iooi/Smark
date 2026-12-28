@@ -225,5 +225,9 @@ public class WorkspaceController {
         return Map.of("provider",stored.path("provider").asText(),"providers",providers);
     }
     @PutMapping("/settings/model") public Object updateModelSettings(@RequestBody JsonNode body) { collaboration.current(); return modelSettings.save(body); }
+    @GetMapping("/activity/hours") public Object activityHours() {
+        collaboration.current(); return modelLogs.activityHours();
+    }
+
     @GetMapping("/model-logs") public Object modelLogs(@RequestParam(defaultValue="") String dataset,@RequestParam(defaultValue="") String from,@RequestParam(defaultValue="") String until,@RequestParam(defaultValue="") String provider,@RequestParam(defaultValue="") String model,@RequestParam(defaultValue="") String state,@RequestParam(defaultValue="") String cache,@RequestParam(defaultValue="") String query,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="30") int size,@RequestParam(defaultValue="time") String sort) { collaboration.current(); return modelLogs.list(provider,model,state,cache,query,page,size,sort,dataset,from,until); }
 }
