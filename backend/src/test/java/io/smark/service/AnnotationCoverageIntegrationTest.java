@@ -42,16 +42,19 @@ class AnnotationCoverageIntegrationTest {
         String configuredPort = System.getenv("SMARK_STAT_FIXTURE_MYSQL_PORT");
         int port = configuredPort == null || configuredPort.isBlank() ? 19374 : Integer.parseInt(configuredPort);
         assertTrue(port >= 1024 && port <= 65535, "Only an explicit loopback test port is permitted");
-        var ds = new DriverManagerDataSource("jdbc:mysql://127.0.0.1:"+port+"/smark_coverage_fixture_dec28?allowPublicKeyRetrieval=true&sslMode=DISABLED",
+        // #117: JSON_SEARCH on a nonempty candidate with the deployed connection collation
+        // raised MySQL 1270/HY000 ("Illegal mix of collations ... for operation 'like'").
+        var ds = new DriverManagerDataSource("jdbc:mysql://127.0.0.1:"+port+"/smark_coverage_fixture_dec28?allowPublicKeyRetrieval=true&sslMode=DISABLED&useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_0900_bin&serverTimezone=UTC",
                 "coverage_fixture", password);
         JdbcTemplate db = new JdbcTemplate(ds);
+        assertEquals("utf8mb4_0900_bin", db.queryForObject("SELECT @@collation_connection", String.class));
         assertEquals("smark_coverage_fixture_dec28", db.queryForObject("SELECT DATABASE()", String.class));
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()", Integer.class),
                 "This test will only initialize an empty isolated fixture database");
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(ds);
         // Four active covered documents; two may be fully saved, two may await publication.
         var included = Set.of("current-success","current-partial","saved","saved-and-retried");
-        var excluded = Set.of("old-job","old-snapshot","all-failed","queued","running","empty-partial","invalid-success","new");
+        var excluded = Set.of("old-job","old-snapshot","all-failed","queued","running","empty-partial","invalid-success","upper-status","nested-status","null-response","new");
         for (String id : included) document(db,id,false);
         for (String id : excluded) document(db,id,false);
         document(db,"archived-job",true);
@@ -69,6 +72,9 @@ class AnnotationCoverageIntegrationTest {
         job(db,"running","running-r2","running",null,"one");
         job(db,"empty-partial","empty-partial-r2","partialFailure",INVALID,"one");
         job(db,"invalid-success","invalid-success-r2","success",EMPTY,"one");
+        job(db,"upper-status","upper-status-r2","success",VALID.replace("success","SUCCESS"),"one");
+        job(db,"nested-status","nested-status-r2","success","{\"layers\":{\"ner\":{\"status\":[\"success\"]}}}","one");
+        job(db,"null-response","null-response-r2","success",null,"one");
         job(db,"archived-job","archived-job-r2","success",VALID,"one");
         snapshot(db,"archived-saved","archived-saved-r2");
         var mapper = new ObjectMapper();
@@ -76,7 +82,7 @@ class AnnotationCoverageIntegrationTest {
         var metrics = new SnapshotMetricsStore(db, mapper);
         var workspace = new WorkspaceService(repository,null,new DataSourceTransactionManager(ds),metrics);
         var jsonStats = workspace.statisticsFromJson();
-        assertEquals(12, jsonStats.get("documentCount"));
+        assertEquals(included.size()+excluded.size(), jsonStats.get("documentCount"));
         assertEquals(4, jsonStats.get("annotatedCount"));
         assertEquals(2, jsonStats.get("savedCount"));
         metrics.backfill();
@@ -91,7 +97,7 @@ class AnnotationCoverageIntegrationTest {
         // A saved candidate is counted once and archiving it immediately removes one item and one covered document.
         db.update("UPDATE textDocument SET archived=TRUE WHERE id='saved-and-retried'");
         var afterArchive=workspace.statistics();
-        assertEquals(11,afterArchive.get("documentCount"));
+        assertEquals(included.size()+excluded.size()-1,afterArchive.get("documentCount"));
         assertEquals(3,afterArchive.get("annotatedCount"));
         assertEquals(1,afterArchive.get("savedCount"));
         System.out.printf("MySQL %s: total=%s, annotated=%s, saved=%s, pending=%d; after archiving total=%s, annotated=%s%n",
