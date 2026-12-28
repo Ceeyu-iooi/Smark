@@ -71,7 +71,10 @@ function directLoopback(url,{method,headers,body,signal}) {
     const pending=httpRequest({
       hostname:"127.0.0.1",port:8089,path:"/v1/hints",method,agent:false,signal,
       headers:{...headers,"content-length":Buffer.byteLength(body)},
-    },incoming=>resolve({status:incoming.statusCode,ok:incoming.statusCode===200,body:Readable.toWeb(incoming)}));
+    }, incoming => resolve({
+      status: incoming.statusCode, ok: incoming.statusCode === 200,
+      contentEncoding: incoming.headers["content-encoding"], body: Readable.toWeb(incoming),
+    }));
     pending.once("error",reject);
     pending.end(body);
   });
@@ -134,12 +137,20 @@ export async function localAnalysis(text,kind,fetcher=directLoopback) {
 
 async function fetchWindow(text,fetcher,signal,diagnose,headers={}) {
   const reply=await fetcher(uieEndpoint,{
-    method:"POST",headers:{"content-type":"application/json",...headers},body:JSON.stringify({text}),
+    method:"POST",headers:{"content-type":"application/json","accept-encoding":"identity",...headers},body:JSON.stringify({text}),
     redirect:"error",signal,
   });
   if (!reply.ok || !reply.body) {
     diagnose(Number.isInteger(reply.status) ? `http-${reply.status}` : "http-unavailable");
     await reply.body?.cancel(); return null;
+  }
+  // The loopback worker serves plain UTF-8. A contradictory encoding can
+  // otherwise pass JSON validation when the received bytes happen to parse.
+  const encoding = reply.contentEncoding ?? reply.headers?.get?.("content-encoding");
+  if (encoding != null && encoding.trim().toLowerCase() !== "identity") {
+    diagnose("unsupported-encoding");
+    await reply.body.cancel();
+    return null;
   }
   const reader=reply.body.getReader(), chunks=[];
   let bytes=0;
