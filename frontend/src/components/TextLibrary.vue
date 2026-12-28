@@ -1,6 +1,6 @@
 <script setup>
 // Papilot LibraryPanel row, work header and two-pane composition ported to Vue.
-import { computed, ref, watch } from "vue";
+import { nextTick, computed, ref, watch } from "vue";
 import { sessionUser } from "../session.js";
 import { request, send } from "../api.js";
 import SnapshotCover from "./SnapshotCover.vue";
@@ -141,8 +141,9 @@ async function prepare(rows, purge=false) {
   problem.value=recipient.value="";
   reviewer.value=sessionUser.value.id;
   members.value=[];
+  await nextTick();
   operation.value.showModal();
-  if (purge) return;
+  if (purge) { operation.value.querySelector("[data-dismiss]")?.focus({preventScroll:true}); return; }
   if(rows.length>100) { problem.value="每批最多分配 100 份文本，请减少选择。"; return; }
   waiting.value=true;
   try {
@@ -387,17 +388,29 @@ async function commit() {
       </section>
     </div>
   </div>
-  <dialog ref="operation" class="flow-operation" @cancel="waiting && $event.preventDefault()">
-      <h2>{{deleting?'彻底删除文本？':'分配文本 · '+targets.length+' 份'}}</h2>
-      <p v-if="deleting">将永久删除选中的 {{targets.length}} 份文本及其修订和标注快照，无法恢复。相关任务和协作历史也会删除。若文本已恢复或版本发生变化，本批不会删除。<br>{{targets.slice(0,3).map(row=>row.title).join("、")}}{{targets.length>3?" 等":""}}</p>
+  <dialog ref="operation" class="flow-operation" :class="{'trash-confirm':deleting}" aria-labelledby="operation-title"
+    :aria-describedby="deleting ? 'trash-impact trash-protection' : undefined" @cancel="waiting && $event.preventDefault()">
+      <template v-if="deleting">
+        <div class="trash-heading"><span class="trash-icon" aria-hidden="true"><AppIcon name="trash" :size="20"/></span>
+          <h2 id="operation-title">永久删除 <strong>{{ targets.length }}</strong> 份文本</h2></div>
+        <ul class="trash-impact" id="trash-impact">
+          <li><strong>永久删除，无法恢复。</strong></li><li>同时删除修订、标注快照及相关协作任务与历史。</li>
+        </ul>
+        <ul class="trash-files" aria-label="将删除的文件">
+          <li v-for="row in targets.slice(0,3)" :key="row.id"><AppIcon name="file" :size="16"/><span :title="row.title">{{row.title}}</span></li>
+          <li v-if="targets.length>3" class="trash-more">另有 {{targets.length-3}} 份</li>
+        </ul>
+        <p id="trash-protection" class="trash-protection">如有文本已恢复或版本变化，整批不删除。</p>
+      </template>
       <template v-else>
+        <h2 id="operation-title">分配文本 · {{targets.length}} 份</h2>
         <label>标注成员<select v-model="recipient" class="form-select"><option value="">请选择成员</option><option v-for="m in members" :value="m.id">{{m.username}}</option></select></label>
         <label>验收成员<select v-model="reviewer" class="form-select"><option v-for="m in members" :disabled="m.id===recipient" :value="m.id">{{m.username}}</option></select></label>
         <p v-if="recipient===reviewer">请由另一位成员验收。</p>
       </template>
-      <p role="alert" class="text-danger">{{problem}}</p>
-      <footer><button class="button secondary" :disabled="waiting" @click="operation.close()">取消</button>
-      <button class="btn btn-primary" :disabled="waiting||(!deleting&&(!recipient||recipient===reviewer||!members.length))" @click="commit">{{deleting?'确认彻底删除':'确认分配'}}</button></footer>
+      <p v-if="problem" role="alert" class="text-danger operation-error">{{problem}}</p>
+      <footer :class="{'trash-footer':deleting}"><button data-dismiss class="button secondary" :disabled="waiting" @click="operation.close()">取消</button>
+      <button class="btn" :class="deleting ? 'btn-danger trash-submit' : 'btn-primary'" :disabled="waiting||(!deleting&&(!recipient||recipient===reviewer||!members.length))" @click="commit">{{deleting?'确认彻底删除':'确认分配'}}</button></footer>
     </dialog>
 </template>
 
@@ -405,4 +418,20 @@ async function commit() {
 .list-controls{flex-wrap:wrap;row-gap:6px}
 .list-controls>.switcher:first-child{display:flex;overflow:auto;max-width:100%;min-width:0}
 .list-controls>.switcher:first-child button{white-space:nowrap;flex-shrink:0}
+dialog.trash-confirm{width:min(430px,calc(100vw - 28px));max-height:calc(100dvh - 32px);overflow:auto;overscroll-behavior:contain}
+.trash-heading{display:flex;align-items:center;gap:12px;margin:0 0 14px}
+.trash-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;color:var(--bs-danger-text-emphasis,#852a32);background:color-mix(in srgb,var(--bs-danger,#cc3244) 11%,var(--raised,white));flex:none}
+.trash-heading h2{margin:0;font-size:clamp(19px,3vw,23px);letter-spacing:-.035em;line-height:1.3;color:var(--text);font-weight:650}
+.trash-heading strong{color:var(--red,#b72938);font-variant-numeric:tabular-nums}
+.trash-impact{margin:0 0 17px;padding-inline-start:18px;font-size:13px;line-height:1.65;color:var(--text-2);list-style:disc}
+.trash-impact li::marker{color:var(--text-3,#7c8592)}.trash-impact strong{font-weight:600;color:var(--text)}
+.trash-files{display:grid;list-style:none;margin:0;padding:6px 12px;border:1px solid var(--line);border-radius:var(--r,10px)}
+.trash-files li{display:flex;min-width:0;align-items:center;gap:8px;padding:5px 0;color:var(--text);font-size:13px;line-height:1.4}
+.trash-files li svg{flex:none;color:var(--text-2)}.trash-files li span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.trash-files .trash-more,.trash-protection{color:var(--text-2);font-size:12px}.trash-files .trash-more{padding-left:24px}
+.trash-protection{margin:10px 0 0;line-height:1.5}.operation-error{margin:10px 0 0;font-size:13px;line-height:1.5}
+dialog.trash-confirm footer.trash-footer{margin:18px 0 0;padding:0;gap:8px;background:transparent;border:0;box-shadow:none}
+.trash-footer .trash-submit{background:var(--bs-danger,#bd2a3b);color:white;border-color:var(--bs-danger,#bd2a3b);font-weight:600}
+.trash-footer .trash-submit:hover{filter:brightness(.94)}.trash-footer button{min-height:38px}
+@media(max-width:420px){dialog.trash-confirm{padding:18px}.trash-files{padding:5px 10px}.trash-impact{margin-bottom:12px}}
 </style>
