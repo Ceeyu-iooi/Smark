@@ -56,6 +56,7 @@ import "./styles/smark.css";
 import "./styles/materials.css";
 import "./styles/team-studio.css";
 import "./styles/workbench.css";
+import "./styles/team-progress.css";
 import { initMaterial } from "./material.js";
 initMaterial();
 // Measure the selected control after layout, including font or viewport changes.

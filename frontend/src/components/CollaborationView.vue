@@ -1,5 +1,6 @@
 <script setup>
-import AnimatedNumber from "./AnimatedNumber.vue";
+import TeamSummary from "./TeamSummary.vue";
+import {adminFirst, readTeamSummary} from "../teamProgress.js";
 import {useWorkspaceTable} from "../workspaceTable.js";
 import SortHeader from "./SortHeader.vue";
 
@@ -10,7 +11,8 @@ import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from "vue"
 import { request, send } from "../api.js";
 import { sessionUser } from "../session.js";
 import { avatarSrc } from "../avatars.js";
-defineProps({ manage:Boolean });
+const props=defineProps({ manage:Boolean });
+const summary=ref(null), summaryError=ref(false), memberSortChanged=ref(false);
 const memberDialog=ref(null), submission=ref([]);
 const statusLabels={assigned:states.assigned,saved:"已保存",submitted:states.submitted,returned:states.returned,accepted:states.accepted};
 const draft=ref(null), picked=ref([]), limit=ref(25);
@@ -18,7 +20,7 @@ const scope=ref("mine"), status=ref(""), search=ref(""), reviewing=ref("");
 const visibleTasks=computed(()=>orderedTasks.value.filter(task=>{
   const id=sessionUser.value.id;
   return taskScope(task,scope.value,id) && (!status.value || presentationState(task)===status.value) &&
-    [task.title,task.assigneeName,task.reviewerName].some(value=>value.toLowerCase().includes(search.value.trim().toLowerCase()));
+    [task.title,task.assigneeName,task.reviewerName].some(value=>String(value??"").toLowerCase().includes(search.value.trim().toLowerCase()));
 }));
 const todo=computed(()=>assignments.value.filter(task=>taskScope(task,"todo",sessionUser.value.id)).length);
 const ready=computed(()=>visibleTasks.value.filter(canSubmit));
@@ -55,7 +57,7 @@ const memberData = computed(() => {
   const byUser = new Map(users.value.map(user => [user.id,{...user,tasks:[]}]));
   for (const task of orderedTasks.value) {
     byUser.get(task.assigneeId)?.tasks.push(task);
-    byUser.get(task.reviewerId)?.tasks.push(task);
+    if (task.reviewerId !== task.assigneeId) byUser.get(task.reviewerId)?.tasks.push(task);
   }
   return [...byUser.values()].map(user => {
     const total = user.tasks.length;
@@ -63,8 +65,10 @@ const memberData = computed(() => {
     return {...user,total,done,left:total-done,percent:total ? Math.round(done/total*100) : 0};
   });
 });
-const {rows:members,columns:memberColumns,order:memberOrder}=useWorkspaceTable(memberData,
+const {rows:sortedMembers,columns:memberColumns,order:memberOrder}=useWorkspaceTable(memberData,
   {username:"成员",total:"参与",done:"已通过",left:"剩余",percent:"验收进度"},"left");
+const members=computed(()=>memberSortChanged.value ? sortedMembers.value : adminFirst(sortedMembers.value));
+function sortMembers(column) { memberSortChanged.value=true; column.toggleSorting(); }
 const snapshotNames={unsaved:"未保存",saved:"已有快照",same:"与提交版一致",changed:"与提交版不同"};
 function responsibleName(task) {
   return task.responsibleId===task.reviewerId ? task.reviewerName : task.assigneeName;
@@ -106,9 +110,19 @@ async function toggleAllocation() {
 }
 const roles = { admin: "管理员", member:"普通成员" };
 let loadSequence=0,initial=true;
+async function loadSummary(generation) {
+  if (props.manage) return;
+  try {
+    const data=readTeamSummary(await request("/assignments/summary"));
+    if(generation===loadSequence){summary.value=data; summaryError.value=false;}
+  } catch {
+    if(generation===loadSequence){summary.value=null; summaryError.value=true;}
+  }
+}
 async function load() {
   const generation=++loadSequence;
   loading.value = true;
+  void loadSummary(generation);
   try {
     const [tasks, members] = await Promise.all([request("/assignments"), request(admin.value ? "/users" : "/team")]);
     if(generation!==loadSequence)return;
@@ -159,12 +173,13 @@ function resume() {
   if(!busy.value && !loading.value && !draft.value && !management.value)load();
 }
 onMounted(()=>{load();window.addEventListener("focus",resume);});
-onBeforeUnmount(()=>window.removeEventListener("focus",resume));
+onBeforeUnmount(()=>{loadSequence++;window.removeEventListener("focus",resume);});
+watch(()=>props.manage,()=>load());
 watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.reviewerId=""; });
 </script>
 <template>
   <section class="collaboration-view">
-    <header class="section-header"><div><h1>{{manage?'用户管理':'团队进度'}}</h1><p>{{ sessionUser.username }} · {{ roles[sessionUser.role] }}</p></div>
+    <header class="section-header"><div><h1>{{manage?'用户管理':'团队进度'}}</h1><p v-if="manage">{{ sessionUser.username }} · {{ roles[sessionUser.role] }}</p></div>
       <div class="d-flex flex-wrap gap-2 align-items-center">
         <button v-if="admin && sessionUser.authEnabled" class="btn btn-primary" :disabled="busy||loading" :aria-expanded="management === 'assign'" @click="toggleAllocation">分配文本</button>
         <button v-if="manage && admin && sessionUser.authEnabled" class="btn btn-outline-secondary" aria-haspopup="dialog" :disabled="busy||loading" @click="memberDialog.open()">添加成员</button>
@@ -184,7 +199,7 @@ watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.r
         <p v-else-if="!availableDocuments.length">没有匹配的可分配文本。<button type="button" class="text-action" @click="emit('manage-documents')">前往文本库新建或导入</button></p>
         <div class="batch-catalog">
           <table class="table"><thead><tr><th>已选 {{picked.length}}</th><th>文本</th><th>状态</th></tr></thead>
-          <tbody><tr v-for="item in availableDocuments.slice(0,limit)" :key="item.id">
+          <tbody><tr v-for="item in availableDocuments.slice(0,limit)" :key="item.id" :class="{'is-row-selected':picked.includes(item.id)}">
           <td><input type="checkbox" v-model="picked" :aria-label="item.title" :value="item.id" :disabled="busy || (picked.length>=100&&!picked.includes(item.id))"/></td>
           <td>{{item.title}}</td><td><span data-state="assigned">待分配</span></td></tr></tbody></table>
           <button type="button" class="text-action" v-if="limit<availableDocuments.length" @click="limit+=25">显示更多</button>
@@ -211,22 +226,23 @@ watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.r
       </div>
     </section>
     <template v-else>
-    <div class="team-counts" aria-label="全团队任务统计">
-      <article v-for="(label,key) in statusLabels" :key="key" :data-state="key">
-        <button class="count-filter" :aria-pressed="scope==='team'&&status===key" @click="scope='team'; status=key; search=''">{{label}}<strong><AnimatedNumber :value="assignments.filter(row=>presentationState(row)===key).length"/></strong></button>
-      </article>
-    </div>
+    <TeamSummary :summary="summary" :failed="summaryError" @retry="load"/>
 
     <section v-if="users.length" class="member-table member-progress" aria-labelledby="member-progress-title">
       <h2 id="member-progress-title">成员进度 · {{users.length}} 人</h2>
-      <div class="member-columns">
-        <button v-for="column in memberColumns" :key="column.id" @click="column.toggleSorting()">
+      <div class="member-progress-scroll" tabindex="0" role="region" aria-labelledby="member-progress-title">
+      <div class="member-columns member-progress-head">
+        <button v-for="column in memberColumns" :key="column.id" @click="sortMembers(column)">
           {{column.columnDef.header}} {{memberOrder(column)==="ascending"?"↑":memberOrder(column)==="descending"?"↓":"↕"}}
         </button>
       </div>
       <details v-for="member in members" :key="member.id">
         <summary class="member-columns">
-          <span><img class="member-avatar" :src="avatarSrc(member)" alt=""/> {{member.username}}</span>
+          <span class="member-identity"><img class="member-avatar" :src="avatarSrc(member)" alt=""/>
+            <b class="member-name" :title="member.username">{{member.username}}</b>
+            <em v-if="member.role==='admin'" class="member-label member-admin">管理员</em>
+            <em v-if="member.id===sessionUser.id" class="member-label member-self">我</em>
+          </span>
           <span>{{member.total}}</span><span>{{member.done}}</span><span>{{member.left}}</span>
           <span><progress :max="100" :value="member.percent"></progress>{{member.total ? member.percent+'%' : '—'}}</span>
         </summary>
@@ -239,6 +255,7 @@ watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.r
           </button>
         </div>
       </details>
+      </div>
     </section>
 
     <div class="task-filter">
@@ -259,12 +276,12 @@ watch(()=>allocation.assigneeId,id=>{ if(allocation.reviewerId===id)allocation.r
     </div>
     <p v-if="!visibleTasks.length" class="dashboard-empty">当前范围没有任务</p>
     <div v-else class="table-responsive task-scroll" :inert="busy||loading" :aria-busy="busy||loading"><table class="table align-middle collaboration-table"><thead><tr><SortHeader :columns="columns" :order="columnOrder"/><th>处理</th></tr></thead><tbody>
-      <tr v-for="task in visibleTasks" :key="task.id"><td><label v-if="scope==='todo' && canSubmit(task)" class="task-check"><input type="checkbox" :aria-label="'选择提交：'+task.title" :checked="chosenIds.has(task.id)" :disabled="!chosenIds.has(task.id)&&chosenIds.size>=100" @change="chooseTask(task,$event.target.checked)"></label><button class="text-action" @click="emit('open-document', task.documentId)">{{ task.title }}</button><p v-if="task.reviewNote" class="task-review-note">{{ task.reviewNote }}</p>
+      <tr v-for="task in visibleTasks" :key="task.id" :class="{'is-row-selected':chosenIds.has(task.id)||selected?.id===task.id||reviewing===task.id}"><td><label v-if="scope==='todo' && canSubmit(task)" class="task-check"><input type="checkbox" :aria-label="'选择提交：'+task.title" :checked="chosenIds.has(task.id)" :disabled="!chosenIds.has(task.id)&&chosenIds.size>=100" @change="chooseTask(task,$event.target.checked)"></label><button class="text-action task-document-link" @click="emit('open-document', task.documentId)"><i class="sheet-icon" aria-hidden="true"></i><span>{{ task.title }}</span></button><p v-if="task.reviewNote" class="task-review-note">{{ task.reviewNote }}</p>
         <small v-if="task.archived">已归档</small>
         <small v-else class="snapshot-caption">{{snapshotNames[task.snapshotState]}}</small>
         </td><td>{{new Date(task.updatedAt).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}}</td>
         <td><span class="actor" :class="{participant:task.participation==='assignee'}" :title="task.assigneeName"><img :src="avatar(task.assigneeId)" alt="">{{ task.assigneeName }}</span></td>
-        <td><span class="actor" :class="{participant:task.participation==='reviewer'}" :title="task.reviewerName"><img :src="avatar(task.reviewerId)" alt="">{{ task.reviewerName }}</span></td><td><span :data-state="presentationState(task)">{{ statusLabels[presentationState(task)] }}</span></td><td><div class="task-actions task-row-actions">
+        <td><span class="actor" :class="{participant:task.participation==='reviewer'}" :title="task.reviewerName"><img v-if="task.reviewerId" :src="avatar(task.reviewerId)" alt="">{{ task.reviewerName }}</span></td><td><span :data-state="presentationState(task)">{{ statusLabels[presentationState(task)] }}</span></td><td><div class="task-actions task-row-actions">
         <button v-if="task.nextAction==='submit'" class="btn btn-primary" :disabled="busy||!task.currentSnapshotId" @click="transition(task,'submit')">{{task.currentSnapshotId?'提交验收':'请先保存标注'}}</button>
         <button v-if="task.nextAction==='restore'" class="btn btn-primary" @click="emit('open-document',task.documentId)">去恢复</button>
         <button v-if="task.nextAction==='annotate'" class="btn btn-primary" @click="emit('open-document',task.documentId)">去标注</button>
