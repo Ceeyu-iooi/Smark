@@ -375,9 +375,10 @@ export function indexDocumentStatus(rows, jobs) {
 }
 
 export function documentStatus(doc, jobs) {
-  if (doc.currentSnapshotId) return "已保存";
+  if (doc.annotationState === "candidate") return "候选待保存";
+  if (doc.annotationState === "saved" || doc.currentSnapshotId) return "已保存";
   const job = chooseCandidate(doc, jobs);
-  if (!job) return "待标注";
+  if (!job || (doc.annotationState === "pending" && !["queued","running"].includes(job.state))) return "待标注";
   return ["queued", "running"].includes(job.state) ? "标注中" : "候选待保存";
 }
 

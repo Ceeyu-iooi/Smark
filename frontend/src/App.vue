@@ -397,7 +397,8 @@ function viewFrequencies(task) {
   reportTask.value = task;
   navigate("insights");
 }
-function navigate(destination) {
+const libraryEntry = ref("all");
+function navigate(destination, libraryFilter = "all") {
   if (destination !== "insights") reportTask.value = null;
   if(["insights","workspace"].includes(destination) && page.value==="library" && preview.value) {
     openDocument(preview.value.id,destination==="workspace",null,destination,preview.value);
@@ -411,6 +412,7 @@ function navigate(destination) {
   editing.value = false;
   sourceEditing.value = false;
   preview.value=null;
+  libraryEntry.value = libraryFilter === "unassigned" ? "unassigned" : "all";
   page.value = destination;
   actionError.value = "";
   if (destination === "statistics") refresh();
@@ -2063,7 +2065,7 @@ async function applySuggestion({task,items,additional=[]},done){
               @open-document="(id) => openDocument(id)"
               @open-snapshot="openSubmittedSnapshot"
               @open-queue="navigate('jobs')"
-              @manage-documents="navigate('library')"
+              @manage-documents="navigate('library', 'unassigned')"
             />
             <div v-if="loadError" role="alert" class="feedback error-feedback">
               <span>{{ loadError }}</span
@@ -2110,9 +2112,8 @@ async function applySuggestion({task,items,additional=[]},done){
               @drop="dropImportFiles"
             >
 
-              <TextLibrary @team="navigate('collaboration')" @purged="onPurged" @notice="notice=$event" @select="selectPreview"
+              <TextLibrary :initial-filter="libraryEntry" @purged="onPurged" @notice="notice=$event" @select="selectPreview"
                 :jobs="jobs"
-                :pending-count="Math.max(0, activeCount - (statistics?.savedCount || 0))"
                 :archived-batch="archivedBatch" :removed-row="removedRow"
                 :documents="documents"
                 :busy="importBusy || archiveBusy"

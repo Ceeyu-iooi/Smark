@@ -24,7 +24,6 @@
 .summary-block .save-track{height:6px;width:100%;margin-top:12px;border-radius:9px;background:var(--bg-muted);overflow:hidden}
 .save-track i{display:block;height:100%;background:linear-gradient(90deg,#149d96,#528de6);border-radius:inherit}
 .collaboration-table .participant{color:var(--accent);font-weight:600}
-.collaboration-table .snapshot-caption{display:block;color:var(--text-2);font-size:12px;margin-top:4px}
 .animated-number{font-variant-numeric:tabular-nums}
 .dashboard-recent .panel-heading{flex-wrap:wrap;gap:10px}
 .dashboard-recent .panel-heading .activity-filter{flex:1 1 110px;max-width:210px}
@@ -105,14 +104,14 @@
  #app .task-scroll .collaboration-table thead{display:none}
  #app .task-scroll tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;padding:16px 0;gap:8px 12px;border-bottom:1px solid var(--line)}
  #app .task-scroll .collaboration-table tbody td{max-width:none;padding:0;min-width:0;border:0}
- #app .task-scroll .collaboration-table tbody td:nth-child(1){grid-column:1/-1;grid-row:1;padding-right:80px}
+ #app .task-scroll .collaboration-table tbody td:nth-child(1){grid-column:1/-1;grid-row:1;padding-right:0}
  .task-scroll td:first-child .text-action{text-align:left;white-space:normal;overflow-wrap:anywhere;min-height:30px}
  .task-scroll td:nth-child(2){grid-column:1/-1;grid-row:2}
  .task-scroll td:nth-child(3),.task-scroll td:nth-child(4){display:flex;gap:6px;align-items:center}
  .task-scroll td:nth-child(3)::before,.task-scroll td:nth-child(4)::before{font-size:12px;color:var(--text-2)}
  .task-scroll td:nth-child(3)::before{content:"标注"}
  .task-scroll td:nth-child(4)::before{content:"验收"}
- .task-scroll td:nth-child(5){grid-column:2;grid-row:1;justify-self:end;align-self:start;text-align:right}
+ .task-scroll td:nth-child(5){grid-column:1/-1;grid-row:4}
  .task-scroll td:last-child{grid-column:1/-1}
  .task-scroll td .actor{max-width:13ch}
  .task-scroll .review-editor,.task-scroll .review-note-field{min-width:0;flex-wrap:wrap}

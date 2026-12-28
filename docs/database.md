@@ -1,6 +1,6 @@
 # 文本标注系统数据库逻辑设计
 
-首标认领沿用 `annotationAssignment.documentId` 的唯一键和 `assignmentEvent`，不复制一套归属状态。主动派发仍需不同的标注员与验收员；自认领的 `reviewerId` 在提交时确定，提交前允许 NULL。升级仅放宽这一列的约束；MySQL 8.4 使用在线 `ALGORITHM=INPLACE, LOCK=NONE`，需 ALTER 权限。表结构、规则及接口见[协作契约](collaboration-contract.md)。
+首标认领沿用 `annotationAssignment.documentId` 的唯一键和 `assignmentEvent`，不复制一套归属状态。主动派发仍需不同的标注员与验收员；自认领默认验收员为不同于标注员的 admin 或其他活跃成员，无候选时提交前允许 NULL。新增 `annotationJobAuthor(jobId, userId)` 记录作业提交者，并结合现有版本作者证据在升级时幂等补齐归属；保留已有任务和未知作者。不改变原任务唯一约束，既有库仍允许 NULL；MySQL 8.4 使用在线 `ALGORITHM=INPLACE, LOCK=NONE`，需 ALTER 权限。表结构、规则及接口见[协作契约](collaboration-contract.md)。
 
 
 2026-12-10 当前增补：物理结构以 `backend/src/main/resources/schema.sql` 为准，新增用户、会话、任务分配与流转事件表。字段与状态约束见 [多用户协作契约](collaboration-contract.md)，服务器存储及恢复见 [部署说明](server-deployment.md)。下文阶段描述保留其历史身份。
@@ -488,4 +488,4 @@ D03、剩余 D13/D14 和其他 P04 决策仍未冻结；不从 Python 智能体�
 
 ## 团队查询
 
-SchemaIndexes 按名称幂等增加 assignmentEvent 的 recentActivity (createdAt DESC, id DESC) 和 annotationAssignment 的 recentAssignments (updatedAt DESC, id)，供最近动态和任务列表使用。索引缺失不改变查询结果。升级前按部署手册备份，旧版可保留这两个索引，不需要回填业务状态。任务处理人、分工和快照对照仅在读取时计算，见[协作契约](collaboration-contract.md)。
+SchemaIndexes 按名称幂等增加 assignmentEvent 的 recentActivity (createdAt DESC, id DESC) 和 annotationAssignment 的 recentAssignments (updatedAt DESC, id)，供最近动态和任务列表使用。索引缺失不改变查询结果。升级前按部署手册备份，旧版可保留这两个索引。标注覆盖和任务归属分别计算，无法识别作者的已标注文本不进入待分配。任务处理人、分工和快照对照仅在读取时计算，见[协作契约](collaboration-contract.md)。

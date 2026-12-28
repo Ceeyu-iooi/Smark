@@ -183,3 +183,10 @@ CREATE TABLE IF NOT EXISTS recycledAssignment (
 CREATE TABLE IF NOT EXISTS versionAuthorIdentity (
   versionId CHAR(36) PRIMARY KEY, userId VARCHAR(36) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- Record the authenticated submitting account separately from the model request.
+CREATE TABLE IF NOT EXISTS annotationJobAuthor (
+  jobId CHAR(36) PRIMARY KEY, userId CHAR(36) NOT NULL,
+  FOREIGN KEY (jobId) REFERENCES annotationJob(id) ON DELETE CASCADE,
+  FOREIGN KEY (userId) REFERENCES workspaceUser(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

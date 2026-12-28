@@ -160,13 +160,14 @@ const displayedRows = computed(() => activeRange.value ? savedRows.value.slice(0
 }
 @media(prefers-reduced-motion:no-preference) {
   html:not([data-motion=reduced]) .ring-value { animation:coverage-entry .68s cubic-bezier(.18,.78,.23,1) both; }
-  html:not([data-motion=reduced]) .entity-composition.reveal-visible :deep(.lingxi-chart-host) {
-    animation:entity-chart-entry .55s cubic-bezier(.2,.75,.25,1) backwards;
+  /* Keep the animation alive after v-reveal removes its temporary classes. */
+  html:not([data-motion=reduced]) .entity-composition:not(.reveal-pending:not(.reveal-visible)) :deep(.usage-donut svg) {
+    animation:entity-chart-entry .78s cubic-bezier(.18,.78,.23,1) backwards;
     transform-origin:center;
   }
 }
 @keyframes coverage-entry { from { stroke-dasharray:0 100; } to { stroke-dasharray:var(--coverage-progress); } }
-@keyframes entity-chart-entry { from { opacity:0; transform:translateY(7px) scale(.98); } to { opacity:1; transform:none; } }
+@keyframes entity-chart-entry { from { opacity:0; transform:rotate(-55deg) scale(.82); } to { opacity:1; transform:none; } }
 @media (forced-colors:active) {
   .ring-track { stroke:GrayText; }
   .ring-value { stroke:Highlight; }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {nextQuestions,firstQuestion,usageSummary} from "../src/chatActions.js";
-import {myTurn, taskScope, canSubmit, presentationState, submitTicket, validTickets, activityAction} from "../src/assignment.js";
+import {myTurn, taskScope, canSubmit, annotationState, matchesStatus, defaultReviewer, submitTicket, validTickets, activityAction} from "../src/assignment.js";
 
 test("conversation usage counts only reported remote receipts and preserves zero",()=>{
   const messages=[
@@ -39,8 +39,8 @@ test("assigned responsibility is distinct from whose turn it is",()=>{
 test("batch submission pins visible revisions and never follows a changed snapshot",()=>{
   const base={id:"one",rowVersion:2,currentSnapshotId:"s1",state:"assigned",nextAction:"submit"};
   const chosen=[submitTicket(base)];
-  assert.equal(presentationState(base),"saved");
-  assert.equal(presentationState({...base,state:"returned"}),"returned");
+  assert.equal(annotationState(base),"saved");
+  assert.equal(matchesStatus({...base,state:"returned"},"returned"),true);
   assert.equal(canSubmit({...base,nextAction:"wait"}),false);
   assert.deepEqual(validTickets(chosen,[base]),chosen);
   for(const changed of [{rowVersion:3},{currentSnapshotId:"s2"},{archived:true},{nextAction:"review"}])
@@ -54,4 +54,24 @@ test("自动认领与管理员派发到达同一状态但使用不同动作名�
   assert.equal(activityAction({toState:"assigned"}),"派发");
   assert.equal(activityAction({toState:"submitted",autoClaim:true}),"提交");
   assert.equal(activityAction({toState:"accepted",autoClaim:false}),"通过");
+});
+
+test("任务流转与当前标注进度分别筛选",()=>{
+  for(const state of ["assigned","submitted","returned","accepted"]) {
+    for(const annotation of ["pending","candidate","saved"]) {
+      const row={state,annotationState:annotation};
+      assert.equal(annotationState(row),annotation);
+      assert.ok(matchesStatus(row,annotation));
+      assert.ok(matchesStatus(row,state));
+      assert.ok(matchesStatus(row,""));
+      assert.equal(matchesStatus(row,annotation==="saved"?"candidate":"saved"),false);
+    }
+  }
+});
+test("先选 admin 验收，避开标注员和停用账号",()=>{
+  const users=[{id:"a",username:"other",role:"admin"},{id:"b",username:"admin",role:"admin"},{id:"c",username:"member",role:"member"}];
+  assert.equal(defaultReviewer(users,"c"),"b");
+  assert.equal(defaultReviewer(users,"b"),"a");
+  assert.equal(defaultReviewer([{...users[1],active:false},users[2]],"b"),"c");
+  assert.equal(defaultReviewer([users[1]],"b"),"");
 });

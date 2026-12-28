@@ -18,7 +18,7 @@ async function call(cookie,path,body,method=body===undefined?"GET":"POST",expect
 }
 async function login(username,secret){return (await call(null,"/auth/login",{username,password:secret})).cookie;}
 const admin=await login("admin",password);
-const noticeId="0.1.3.1-11";
+const noticeId="0.1.3.1-12";
 const adminAccount=(await call(admin,"/auth/me")).payload;
 await call(admin,"/auth/notices/"+noticeId,{userId:adminAccount.id});
 await call(admin,"/auth/notices/"+noticeId,{userId:adminAccount.id});

@@ -108,8 +108,8 @@ public class WorkspaceService {
         }
         DocumentQueries.Filters filters = new DocumentQueries.Filters(query.archived(), query.source(),
                 query.query(), DocumentQuery.likePattern(query.query()), pending, annotated, assignment, assigneeId);
-        if (selection) return repository.jdbc().queryForList(DocumentQueries.selectionSql(filters, scope()),
-                DocumentQueries.countParameters(filters));
+        if (selection) return statusRows(repository.jdbc().queryForList(DocumentQueries.selectionSql(filters, scope()),
+                DocumentQueries.countParameters(filters)));
         if (query.wantsFull()) return listRows(filters, true);
         long total = countDocuments(filters);
         long offset = (long) (query.page() - 1) * query.size();
@@ -167,6 +167,12 @@ public class WorkspaceService {
             if (source.isObject()) ((com.fasterxml.jackson.databind.node.ObjectNode) source).remove("occurrences");
             row.put("source", source);
         }
+        return statusRows(rows);
+    }
+
+    private static List<Map<String,Object>> statusRows(List<Map<String,Object>> rows) {
+        for (var row : rows)
+            if (row.get("assignable") instanceof Number flag) row.put("assignable",flag.intValue()!=0);
         return rows;
     }
 

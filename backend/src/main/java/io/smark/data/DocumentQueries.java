@@ -27,6 +27,23 @@ import java.util.List;
 public final class DocumentQueries {
     private DocumentQueries() {}
 
+    /** Count documents, not jobs or snapshots. A current candidate needs at least one validated
+     * successful layer; failed/queued jobs and superseded revisions are not annotations. */
+    public static final String HAS_SNAPSHOT =
+            "EXISTS (SELECT 1 FROM annotationSnapshot a WHERE a.id=d.currentSnapshotId"
+                    + " AND a.documentId=d.id AND a.revisionId=d.currentRevisionId)";
+    public static final String HAS_CANDIDATE = "EXISTS (SELECT 1 FROM annotationJob j WHERE j.documentId=d.id"
+                    + " AND j.revisionId=d.currentRevisionId AND j.state IN ('success','partialFailure')"
+                    // Compare JSON scalars: JSON_SEARCH uses LIKE and can mix connection/JSON collations.
+                    + " AND 'success' MEMBER OF (JSON_EXTRACT(j.responseJson,'$.layers.*.status')))";
+
+    public static final String ANNOTATED_CURRENT = HAS_SNAPSHOT + " OR " + HAS_CANDIDATE;
+    public static final String STATE_SQL = "CASE WHEN " + HAS_SNAPSHOT + " THEN 'saved' WHEN "
+            + HAS_CANDIDATE + " THEN 'candidate' ELSE 'pending' END";
+    public static final String AVAILABLE = "d.archived=FALSE AND NOT EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id)"
+            + " AND NOT (" + ANNOTATED_CURRENT + ")";
+    private static final String STATE_COLUMNS = "," + STATE_SQL + " AS annotationState,(" + AVAILABLE + ") AS assignable";
+
     /**
      * Columns for the paged list. {@code preview} and {@code textLength} are computed by SQL so no
      * full text crosses the JDBC boundary:
@@ -45,7 +62,7 @@ public final class DocumentQueries {
                     + "d.sourceJson,d.createdAt,d.updatedAt,"
                     + "r.revisionNumber,r.textHash,"
                     + "CHAR_LENGTH(r.textBody) AS textLength,"
-                    + "LEFT(r.textBody,90) AS preview";
+                    + "LEFT(r.textBody,90) AS preview" + STATE_COLUMNS;
 
     /** Same columns plus the full text, only for the legacy {@code fields=full} array response. */
     private static final String FULL_COLUMNS = LIST_COLUMNS + ",r.textBody";
@@ -78,7 +95,7 @@ public final class DocumentQueries {
         if ("mine".equals(filters.assignment()))
             sql.append(" AND d.archived=FALSE AND EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id AND a.assigneeId=?)");
         else if ("unassigned".equals(filters.assignment()))
-            sql.append(" AND d.archived=FALSE AND NOT EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id)");
+            sql.append(" AND ").append(AVAILABLE);
         if (filters.archived() != null) sql.append(" AND d.archived=?");
         if (!"all".equals(filters.source())) {
             // sourceJson->>'$.kind' is 'corpus', 'import' or 'manual'.
@@ -99,7 +116,7 @@ public final class DocumentQueries {
 
     /** Freeze matching identities for selection without transmitting any source text. */
     public static String selectionSql(Filters filters, String scope) {
-        return "SELECT d.id,d.rowVersion,d.currentRevisionId,d.title FROM textDocument d"
+        return "SELECT d.id,d.rowVersion,d.currentRevisionId,d.title" + STATE_COLUMNS + " FROM textDocument d"
                 + (filters.hasKeyword() ? " JOIN textRevision r ON r.id=d.currentRevisionId" : "")
                 + where(filters, scope) + " ORDER BY d.updatedAt DESC,d.id";
     }
@@ -185,14 +202,5 @@ public final class DocumentQueries {
     public static final String SAVED_COUNT =
             "SELECT COUNT(*) FROM textDocument d JOIN annotationSnapshot s ON s.id=d.currentSnapshotId"
                     + " AND s.revisionId=d.currentRevisionId WHERE d.archived=FALSE AND ";
-    /** Count documents, not jobs or snapshots. A current candidate needs at least one validated
-     * successful layer; failed/queued jobs and superseded revisions are not annotations. */
-    public static final String ANNOTATED_CURRENT =
-            "EXISTS (SELECT 1 FROM annotationSnapshot a WHERE a.id=d.currentSnapshotId"
-                    + " AND a.documentId=d.id AND a.revisionId=d.currentRevisionId)"
-                    + " OR EXISTS (SELECT 1 FROM annotationJob j WHERE j.documentId=d.id"
-                    + " AND j.revisionId=d.currentRevisionId AND j.state IN ('success','partialFailure')"
-                    // Compare JSON scalars: JSON_SEARCH uses LIKE and can mix connection/JSON collations.
-                    + " AND 'success' MEMBER OF (JSON_EXTRACT(j.responseJson,'$.layers.*.status')))";
     public static final String ANNOTATED_COUNT = DOCUMENT_COUNT + "(" + ANNOTATED_CURRENT + ") AND ";
 }
