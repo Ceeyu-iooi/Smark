@@ -16,7 +16,10 @@ MINI_DIGESTS = {
     "special_tokens_map.json": "303df45a03609e4ead04bc3dc1536d0ab19b5358db685b6f3da123d05ec200e3",
     "tokenizer_config.json": "514e28fd3eac186a14b3a79589565670073c72ab6a513632c494dfe394980cac",
 }
-MAX_BODY, MAX_TEXT = 8192, 1280 if os.getenv("SEMANOTE_DUAL_NLP") == "1" else 480
+def smark_env(name):
+    return os.getenv('SMARK_' + name, os.getenv('SEMANOTE_' + name))
+
+MAX_BODY, MAX_TEXT = 8192, 1280 if smark_env("DUAL_NLP") == "1" else 480
 
 
 def local_model(model_dir):
@@ -91,7 +94,7 @@ def main():
         print(json.dumps(candidates(local_model(args.model_dir.resolve(strict=True)),text),ensure_ascii=False))
         return
 
-    if os.getenv("SEMANOTE_DUAL_NLP") == "1":
+    if smark_env("DUAL_NLP") == "1":
         from dual import Dual
         spelling = None
         if os.getenv("SMARK_CSC_DIR"):
@@ -110,7 +113,7 @@ def main():
     executor.submit(candidates, model, "9月3日的安排。").result()
     gate=Lock()
     keyword_server = None
-    if os.getenv("SEMANOTE_KEYWORDS_SHARED") == "1":
+    if smark_env("KEYWORDS_SHARED") == "1":
         from threading import Thread
         from keyword_worker import open_worker
         keyword_server = open_worker(model.han,model.han_lock,args.keyword_model_dir.resolve(strict=True))

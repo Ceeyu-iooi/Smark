@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="frontend/src/assets/semanote-logo.png" width="100" height="100" alt="Smark 标识">
+  <img src="frontend/src/assets/smark-logo.png" width="100" height="100" alt="Smark 标识">
   <h1>Smark</h1>
   <p>中文文本标注工作台 · 协作标注，核对原文，导出 JSON 或 CSV</p>
   <a href="https://github.com/Ceeyu-iooi/Smark/releases/latest"><img src="https://img.shields.io/badge/release-0.1.3.1-087970?style=flat-square" alt="发布版本 0.1.3.1"></a>

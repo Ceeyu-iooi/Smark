@@ -28,7 +28,7 @@ public class SessionFilter extends OncePerRequestFilter {
     private final Map<String, RateWindow> loginWindows = new ConcurrentHashMap<>();
 
     public SessionFilter(CollaborationService collaboration,
-                         @Value("${semanote.managed-token:}") String managedToken) {
+                         @Value("${smark.managed-token:}") String managedToken) {
         this.collaboration = collaboration;
         this.managedToken = managedToken == null ? "" : managedToken;
     }

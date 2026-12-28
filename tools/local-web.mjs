@@ -99,7 +99,7 @@ async function launchManaged(command, args, logName, env = process.env, cwd = pr
 const mysqlDriveRecord = resolve(runtimeRoot, "mysql-drive.json");
 async function driveState(letter) {
   const result = await powershell(
-    `Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class SemanoteDrive { [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern uint QueryDosDevice(string name, StringBuilder target, int max); }'; $b=[Text.StringBuilder]::new(2048); $n=[SemanoteDrive]::QueryDosDevice($env:SEMANOTE_DRIVE,$b,$b.Capacity); if (!$n) { 'free' } elseif ($b.ToString().Equals(('\\??\\'+$env:SEMANOTE_TARGET),[StringComparison]::OrdinalIgnoreCase)) { 'match' } else { 'occupied' }`,
+    `Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class SmarkDrive { [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern uint QueryDosDevice(string name, StringBuilder target, int max); }'; $b=[Text.StringBuilder]::new(2048); $n=[SmarkDrive]::QueryDosDevice($env:SEMANOTE_DRIVE,$b,$b.Capacity); if (!$n) { 'free' } elseif ($b.ToString().Equals(('\\??\\'+$env:SEMANOTE_TARGET),[StringComparison]::OrdinalIgnoreCase)) { 'match' } else { 'occupied' }`,
     { env: { ...process.env, SEMANOTE_DRIVE: `${letter}:`, SEMANOTE_TARGET: projectRoot } },
   );
   return result.stdout.toString("utf8").trim();
@@ -275,7 +275,7 @@ const previousNodeEntry = resolve(projectRoot, "backend/server.mjs");
 export async function releaseArtifact() {
   const version = (await readFile(resolve(projectRoot, "VERSION"), "utf8")).trim();
   if (!/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version)) throw new Error("Invalid release version");
-  return resolve(projectRoot, "backend/target/semanote-web-" + version + ".jar");
+  return resolve(projectRoot, "backend/target/smark-web-" + version + ".jar");
 }
 // Windows' Java launcher can lose non-ANSI characters in command-line paths.
 // Keep the JAR relative to the project cwd and bind its identity to this checkout.
@@ -309,8 +309,8 @@ export async function startBackend(port = releasePort) {
   const record = await readJson(backendRecord, null);
   const artifact = await releaseArtifact();
   if (record && ownedBackend(record, await activeProcess(record))) {
-    if (record.artifact !== artifact) throw new Error("Stop the previous Semanote backend before upgrading");
-    if (record.port !== port) throw new Error("Stop the existing Semanote backend before switching modes");
+    if (record.artifact !== artifact) throw new Error("Stop the previous Smark backend before upgrading");
+    if (record.port !== port) throw new Error("Stop the existing Smark backend before switching modes");
     // Spring can outlive its managed database. Reconnect only to an existing
     // installation; do not initialize a replacement beneath a live backend.
     if (await exists(resolve(runtimeRoot, "mysql-pid.json")) &&
@@ -328,7 +328,7 @@ export async function startBackend(port = releasePort) {
   }
   for (const candidate of [releasePort, developmentPort]) {
     const health = await getJson(healthUrl(candidate)).catch(() => null);
-    if (health?.status === "ready") throw new Error("A Semanote process already uses port " + candidate);
+    if (health?.status === "ready") throw new Error("A Smark process already uses port " + candidate);
   }
   if (!(await exists(resolve(projectRoot, "frontend/dist/index.html"))) ||
       !(await exists(artifact)))

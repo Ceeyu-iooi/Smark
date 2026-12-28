@@ -65,7 +65,7 @@ public class ModelLogService {
         }
         return new LogSnapshot(rows, unreadable);
     }
-    public ModelLogService(ObjectMapper mapper,@Value("${semanote.project-root}") String root){this.mapper=mapper;directory=Path.of(root).resolve(System.getenv().getOrDefault("SEMANOTE_RUNTIME_ROOT", "profile/runtime")).resolve("model-logs");}
+    public ModelLogService(ObjectMapper mapper,@Value("${smark.project-root}") String root){this.mapper=mapper;directory=Path.of(root).resolve(System.getenv().getOrDefault("SMARK_RUNTIME_ROOT", System.getenv().getOrDefault("SEMANOTE_RUNTIME_ROOT", "profile/runtime"))).resolve("model-logs");}
     // MySQL JSON strings use utf8mb4_bin, while the connection uses utf8mb4_0900_bin.
     // Classify the extracted fields here so no implicit collation comparison is needed.
     static String datasetKey(String batchId, String kind) {

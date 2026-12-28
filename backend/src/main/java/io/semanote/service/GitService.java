@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
 public class GitService {
     private static final ExecutorService IO_POOL = Executors.newVirtualThreadPerTaskExecutor();
     private final Path root;
-    public GitService(@Value("${semanote.project-root}") String root) { this.root = Path.of(root).toAbsolutePath().normalize(); }
+    public GitService(@Value("${smark.project-root}") String root) { this.root = Path.of(root).toAbsolutePath().normalize(); }
 
     private record GitOutput(String text, boolean truncated) {}
 

@@ -1,4 +1,4 @@
-package io.semanote.agent;
+package io.smark.agent;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;

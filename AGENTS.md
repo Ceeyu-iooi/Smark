@@ -1,4 +1,4 @@
-# Semanote-Agent 工作规范
+# Smark 工作规范
 
 ## 入口与适用范围
 
@@ -45,7 +45,7 @@
 
 ## GitFlow 与版本
 
-公开远程为 `Ceeyu-iooi/Semanote-Agent`；main 是发布基线、develop 是集成分支。功能从 develop 建 `feature/<英文短名>` 并通过 PR 合回；release 同步 main/develop，hotfix 从 main 开始并同步两者。遵循 docs/git-workflow.md，不直接向长期分支提交功能，不强推、重写历史或移动已发布标签。
+公开远程为 `Ceeyu-iooi/Smark`；main 是发布基线、develop 是集成分支。功能从 develop 建 `feature/<英文短名>` 并通过 PR 合回；release 同步 main/develop，hotfix 从 main 开始并同步两者。遵循 docs/git-workflow.md，不直接向长期分支提交功能，不强推、重写历史或移动已发布标签。
 
 公开推送前使用明确文件白名单，检查暂存差异与已跟踪内容，不能仅依赖忽略规则。保留用户已有改动；冲突先调查，不擅自清除或回滚。创建 PR 后附加到当前聊天。版本只表达实际发布事实，不提前标记未来里程碑；当前初始化标签继续保留。
 

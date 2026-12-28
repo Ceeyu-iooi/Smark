@@ -1,4 +1,4 @@
-/* Semanote workspace surfaces. Preserve Papilot's compact rows and Lingxi plot geometry. */
+/* Smark workspace surfaces. Preserve Papilot's compact rows and Lingxi plot geometry. */
 .workspace-app, .settings-dialog, .session-page {
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;

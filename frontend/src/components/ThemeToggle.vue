@@ -4,8 +4,8 @@ import AppIcon from "./AppIcon.vue";
 defineProps({ previews: Boolean });
 const system = matchMedia("(prefers-color-scheme: dark)");
 const mode = ref(
-  localStorage.getItem("semanote.themeMode") ||
-    localStorage.getItem("semanote.theme") ||
+  localStorage.getItem("smark.themeMode") ||
+    localStorage.getItem("smark.theme") ||
     "light",
 );
 const dark = ref(document.documentElement.dataset.theme === "dark");
@@ -17,24 +17,24 @@ function applySystem() {
   if (mode.value === "system") {
     dark.value = system.matches;
     document.documentElement.dataset.theme = dark.value ? "dark" : "light";
-    localStorage.setItem('semanote.theme',document.documentElement.dataset.theme);
-    localStorage.setItem("semanote.themeMode", "system");
+    localStorage.setItem('smark.theme',document.documentElement.dataset.theme);
+    localStorage.setItem("smark.themeMode", "system");
   }
 }
 
 function choose(next, event) {
   mode.value = next ? "dark" : "light";
-  localStorage.setItem("semanote.themeMode", mode.value);
+  localStorage.setItem("smark.themeMode", mode.value);
   dark.value = document.documentElement.dataset.theme === "dark";
   if (next === dark.value) {
-    localStorage.setItem('semanote.theme',next ? 'dark' : 'light');
+    localStorage.setItem('smark.theme',next ? 'dark' : 'light');
     return;
   }
   const root = document.documentElement;
   const apply = () => {
     dark.value = next;
     root.dataset.theme = next ? "dark" : "light";
-    localStorage.setItem("semanote.theme", root.dataset.theme);
+    localStorage.setItem("smark.theme", root.dataset.theme);
   };
   if (
     !document.startViewTransition ||

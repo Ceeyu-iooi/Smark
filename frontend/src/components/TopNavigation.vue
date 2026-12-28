@@ -11,7 +11,7 @@ import AppIcon from "./AppIcon.vue";
 import { sessionUser } from "../session.js";
 import { indexDocumentStatus } from "../annotationPresentation.js";
 import { avatars } from "../avatars.js";
-import logo from "../assets/semanote-logo.png";
+import logo from "../assets/smark-logo.png";
 const props = defineProps({
   canAssist:Boolean, providers: Array, submission:Object, recentImports:Array,
   jobs: { type: Array, default: () => [] },
@@ -32,7 +32,7 @@ const emit = defineEmits([
   "archive",
   "rename",
 ]);
-const collapsed = ref(localStorage.getItem("semanote.sidebar") === "collapsed");
+const collapsed = ref(localStorage.getItem("smark.sidebar") === "collapsed");
 // Keep the preview, navigation and document grid aligned with the same bounded width.
 const width = ref(240), maximum = ref(392);
 let resizeOrigin=null;
@@ -40,10 +40,10 @@ function resizeSidebar(value,persist=false) {
   maximum.value=Math.max(216,Math.min(392,Math.floor(innerWidth*.32)));
   width.value=Math.round(Math.min(maximum.value,Math.max(216,value||240)));
   document.querySelector(".workspace-app")?.style.setProperty("--rail-width",width.value+"px");
-  if(persist)try { localStorage.setItem("semanote.sidebarWidth",String(width.value)); } catch {}
+  if(persist)try { localStorage.setItem("smark.sidebarWidth",String(width.value)); } catch {}
 }
 function fitRail(){
-  resizeSidebar(Number(localStorage.getItem("semanote.sidebarWidth")));
+  resizeSidebar(Number(localStorage.getItem("smark.sidebarWidth")));
 }
 function grabRail(event){
   if(!event.isPrimary||event.button!==0)return;
@@ -64,7 +64,7 @@ onMounted(()=>{fitRail();window.addEventListener("resize",fitRail);});
 onUnmounted(()=>window.removeEventListener("resize",fitRail));
 let rememberedPins = [];
 try {
-  const stored = JSON.parse(localStorage.getItem("semanote.pinned") || "[]");
+  const stored = JSON.parse(localStorage.getItem("smark.pinned") || "[]");
   if (Array.isArray(stored)) rememberedPins = stored;
 } catch {}
 const pinned = ref(rememberedPins.filter(value => typeof value === "string").slice(0, 16));
@@ -88,7 +88,7 @@ watch(() => props.page, async () => {
 function toggleSidebar() {
   collapsed.value = !collapsed.value;
   localStorage.setItem(
-    "semanote.sidebar",
+    "smark.sidebar",
     collapsed.value ? "collapsed" : "open",
   );
   document
@@ -127,7 +127,7 @@ function pin(item) {
   pinned.value = pinned.value.includes(item.id)
     ? pinned.value.filter((id) => id !== item.id)
     : [item.id, ...pinned.value].slice(0, 16);
-  localStorage.setItem("semanote.pinned", JSON.stringify(pinned.value));
+  localStorage.setItem("smark.pinned", JSON.stringify(pinned.value));
 }
 onMounted(() =>
   document

@@ -76,4 +76,4 @@ Java离线构建通过：15源码、34个原JAR运行依赖重新核对摘要。
 
 最终README使用GitHub Markdown API的GFM渲染结果和临时本地样式核对：900px浅色/深色、360×818窄屏均无整页横向溢出，图片以已核验文件摘要加载。临时预览与其样式、格式化工具、20份研究原文副本及frontend/node_modules已清理；保留来源身份、提炼文档、锁文件、许可证、成品、真实数据/付费缓存和验证回执。恢复开发使用npm ci --prefix frontend。
 
-当前待审阅PR为 https://github.com/Ceeyu-iooi/Semanote-Agent/pull/7 ，未合并、未发布新版本。用户明确授权的历史替换仅作用于这条功能分支，main/develop与发布标签已前后比对不变。GitHub支持请求草稿仅存本机profile，未代用户发送。
+当前待审阅PR为 https://github.com/Ceeyu-iooi/Smark/pull/7 ，未合并、未发布新版本。用户明确授权的历史替换仅作用于这条功能分支，main/develop与发布标签已前后比对不变。GitHub支持请求草稿仅存本机profile，未代用户发送。

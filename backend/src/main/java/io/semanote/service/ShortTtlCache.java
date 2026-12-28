@@ -28,7 +28,7 @@ public class ShortTtlCache {
     private final AtomicLong generation = new AtomicLong();
     private final long ttlMillis;
 
-    public ShortTtlCache(@Value("${semanote.cache-ttl-ms:10000}") long ttlMillis) {
+    public ShortTtlCache(@Value("${smark.cache-ttl-ms:10000}") long ttlMillis) {
         this.ttlMillis = Math.max(0, ttlMillis);
     }
 

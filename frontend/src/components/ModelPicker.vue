@@ -9,7 +9,7 @@ const emit = defineEmits(["configure"]);
 const id = useId();
 const trigger = ref(), menu = ref(), search = ref(), query = ref(""), open = ref(false);
 const current = computed(() => props.providers.find(item => item.id === provider.value));
-const key = "semanote.recent-models";
+const key = "smark.recent-models";
 function readRecent() {
   try {
     const value = JSON.parse(localStorage.getItem(key) || "[]");

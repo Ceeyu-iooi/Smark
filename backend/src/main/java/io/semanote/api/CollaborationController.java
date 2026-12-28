@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.*;
 public class CollaborationController {
     private final CollaborationService collaboration;
     private final boolean secure;
-    public CollaborationController(CollaborationService collaboration,@Value("${semanote.secure-cookie:true}") boolean secure) {this.collaboration=collaboration;this.secure=secure;}
+    public CollaborationController(CollaborationService collaboration,@Value("${smark.secure-cookie:true}") boolean secure) {this.collaboration=collaboration;this.secure=secure;}
     @GetMapping("/auth/me") public Object me() {return collaboration.profile();}
     @PostMapping("/auth/notices/{edition}")
     public Object acknowledge(@PathVariable String edition, @RequestBody JsonNode body) {

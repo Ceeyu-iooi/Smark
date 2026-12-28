@@ -1,3 +1,4 @@
+import { smarkEnv } from "./env.js";
 import { convertItems, positions, requireValue, toRaw } from "./contract.js";
 import { maskedPeople } from "./entityEvidence.js";
 import { clauseActors, scopedEventMatches, clearlyConditionalAssertion, clearlyDocumentOnlyPayment, clearlyNegatedAssertion } from "./grounding.js";
@@ -68,7 +69,7 @@ function orderRoles(item, row, people) {
  * occurrences from different clauses. Leave unproven, cross-sentence and
  * multi-position/multi-actor references exactly as before; never relocate. */
 function verifyRoleCoordinateEvidence(item, text) {
-  if (process.env.SEMANOTE_ROLE_POSITION_CHECK === "0") return;
+  if (smarkEnv("ROLE_POSITION_CHECK") === "0") return;
   const [evidence] = item.spans;
   const occurrence = positions(text,item.itemText).indexOf(evidence.start);
   if (occurrence < 0) return;

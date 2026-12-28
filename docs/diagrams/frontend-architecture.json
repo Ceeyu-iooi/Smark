@@ -2,12 +2,12 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Semanote · Vue 前端框架",
+    "title": "Smark · Vue 前端框架",
     "locale": "zh-CN",
     "output": "docs/diagrams/frontend-architecture.html",
     "quality_profile": "showcase",
     "repository": {
-      "url": "https://github.com/Ceeyu-iooi/Semanote-Agent.git",
+      "url": "https://github.com/Ceeyu-iooi/Smark.git",
       "revision": "5ec94e4e1823d0fe644782f613682ecf0d5099fa",
       "link_mode": "local-only"
     }

@@ -1,5 +1,5 @@
 /* Papilot 8a4c12f: action-menu.tsx/style.css and settings.css,
-   adapted for Vue/Web and the Semanote shared tokens. MIT. */
+   adapted for Vue/Web and the Smark shared tokens. MIT. */
 .visually-hidden, .sr-only { left:0; top:0; }
 .pagination-bar { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:12px; padding:16px 0 0; border-top:1px solid var(--line); margin-top:12px; }
 .pagination-bar > span:first-child { margin-right:auto; color:var(--text-2); }

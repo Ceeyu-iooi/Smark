@@ -1,4 +1,4 @@
-# Semanote 设计规范
+# Smark 设计规范
 
 [唯一现行规范：DESIGN.md](DESIGN.md) 记录 2026-12-12 Papilot 源码移植后的 Vue 工作面与 Lingxi 交互图表。用户明确授权覆盖旧设计；Apple、紫色仪表盘以及此前按日期追加的视觉说明不再作为当前规范。
 

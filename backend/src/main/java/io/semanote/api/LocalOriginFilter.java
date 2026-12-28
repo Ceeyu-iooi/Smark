@@ -24,9 +24,9 @@ public class LocalOriginFilter extends OncePerRequestFilter {
     private final Set<String> allowedHosts = new HashSet<>(Set.of("127.0.0.1", "localhost"));
     private final Map<String, String> publicAuthorities = new HashMap<>();
 
-    public LocalOriginFilter(@Value("${semanote.lan-hosts:}") String lanHosts,
-                             @Value("${semanote.public-origin:}") String publicOrigin,
-                             @Value("${semanote.canonical-origin:}") String canonicalOrigin) {
+    public LocalOriginFilter(@Value("${smark.lan-hosts:}") String lanHosts,
+                             @Value("${smark.public-origin:}") String publicOrigin,
+                             @Value("${smark.canonical-origin:}") String canonicalOrigin) {
         addPublicOrigin(publicOrigin);
         addPublicOrigin(canonicalOrigin);
         for (String value : lanHosts.split(",")) {

@@ -4,7 +4,7 @@ import GitTimeline from "./GitTimeline.vue";
 import ModelLogs from "./ModelLogs.vue";
 import ArchitectureExplorer from "./ArchitectureExplorer.vue";
 
-import logo from "../assets/semanote-logo.png";
+import logo from "../assets/smark-logo.png";
 const DesignStudio = defineAsyncComponent(() => import("./DesignStudio.vue"));
 const Measures = defineAsyncComponent(() => import("../field/Measures.vue"));
 const Relations = defineAsyncComponent(() => import("../field/Relations.vue"));

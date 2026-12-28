@@ -29,7 +29,7 @@ public class JobService {
     private final Map<Attempt, JsonNode> progress = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicInteger scheduled = new java.util.concurrent.atomic.AtomicInteger();
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(500));
-    @org.springframework.beans.factory.annotation.Value("${semanote.job-workers:1}") private int workers = 1;
+    @org.springframework.beans.factory.annotation.Value("${smark.job-workers:1}") private int workers = 1;
 
     public JobService(WorkspaceRepository repository, WorkspaceService workspace, AgentBridge bridge, ModelSettingsService modelSettings) {
         this.repository = repository; this.workspace = workspace; this.bridge = bridge; this.modelSettings=modelSettings;

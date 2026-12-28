@@ -105,7 +105,7 @@ mysql 从 profile/runtime/mysql-client.cnf 读取凭据，密码不放命令行�
 profile/tools/mysql/bin/mysql.exe --defaults-file=profile/runtime/mysql-client.cnf --database=your_verified_empty_database --execute="source profile/backups/your-verified-backup.sql"
 ```
 
-隔离备份/恢复验证见 tools/verify-web.mjs。自定义数据库通过 SEMANOTE_DB_URL、SEMANOTE_DB_USER 和 SEMANOTE_DB_PASSWORD 配置后在项目根目录执行 `java -jar backend/target/semanote-web-<版本>.jar`。local-web.mjs 只负责项目管理的默认本地 MySQL 实例。
+隔离备份/恢复验证见 tools/verify-web.mjs。自定义数据库通过 SEMANOTE_DB_URL、SEMANOTE_DB_USER 和 SEMANOTE_DB_PASSWORD 配置后在项目根目录执行 `java -jar backend/target/smark-web-<版本>.jar`。local-web.mjs 只负责项目管理的默认本地 MySQL 实例。
 
 ## 检查与保留
 

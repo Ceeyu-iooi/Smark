@@ -77,7 +77,7 @@ final class LocalMentions {
         com.hankcs.hanlp.utility.Predefine.logger.setLevel(java.util.logging.Level.OFF);
         var keywords = local.putArray("keywords");
         HanLP.extractKeyword(text, 15).forEach(keywords::add);
-        if ("1".equals(System.getenv("SEMANOTE_LOCAL_KEYWORD_RANKER")) &&
+        if ("1".equals(System.getenv().getOrDefault("SMARK_LOCAL_KEYWORD_RANKER", System.getenv("SEMANOTE_LOCAL_KEYWORD_RANKER"))) &&
                 text.codePointCount(0, text.length()) <= 1280) {
             // Phrases are lexical voting evidence only; they must not replace
             // the classic fallback if the optional extractor fails.

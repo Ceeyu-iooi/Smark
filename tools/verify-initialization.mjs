@@ -106,6 +106,9 @@ async function verifyGit(expectGit) {
       "README.md",
       "AGENTS.md",
       "CHANGELOG.md",
+      // Existing tracked desktop/container launchers and project design contracts.
+      "DESIGN.md", "PRODUCT.md", "start.bat", ".impeccable/design.json",
+      "deploy/Dockerfile", "deploy/compose.yaml", "tools/uie/serve.py",
       "VERSION",
       "LICENSE",
       ".gitignore",
@@ -131,7 +134,7 @@ async function verifyGit(expectGit) {
       "assets/readme/annotation-demo.png",
       "assets/readme/archify-system.png",
       "assets/readme/system-framework.svg",
-      "frontend/src/assets/semanote-logo.png",
+      "frontend/src/assets/smark-logo.png",
       "frontend/src/assets/smark-particles.png",
       "frontend/src/assets/chat-preview.png",
       ...["png","jpg","png","jpg","png","png","png","jpg"].map((ext,i) => "frontend/public/avatars/"+i+"."+ext),
@@ -203,8 +206,7 @@ async function verifyGit(expectGit) {
     throw new Error("Private ignore rules missing");
   if (expectGit) {
     if (
-      (await git("remote", "get-url", "origin")) !==
-      "https://github.com/Ceeyu-iooi/Semanote-Agent.git"
+      !/^https:\/\/github\.com\/Ceeyu-iooi\/(?:Smark|Semanote-Agent)(?:\.git)?\/?$/i.test(await git("remote", "get-url", "origin"))
     )
       throw new Error("Unexpected remote");
     for (const branch of ["main", "develop"])

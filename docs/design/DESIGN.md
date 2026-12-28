@@ -1,5 +1,5 @@
 ---
-name: Semanote Papilot Workspace
+name: Smark Papilot Workspace
 description: Papilot 工作面、Vue 业务组件与 Lingxi 交互图表的实际设计系统
 colors:
   primary: "#0875ca"
@@ -136,7 +136,7 @@ components:
     padding: "0 20px"
 ---
 
-# Design System: Semanote
+# Design System: Smark
 
 ## Overview
 

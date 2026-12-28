@@ -15,9 +15,9 @@ import org.springframework.stereotype.Service;
 public class ModelSettingsService {
     private final ObjectMapper mapper;
     private final Path file;
-    public ModelSettingsService(ObjectMapper mapper,@Value("${semanote.project-root}") String root) {
+    public ModelSettingsService(ObjectMapper mapper,@Value("${smark.project-root}") String root) {
         this.mapper=mapper;
-        String runtime=System.getenv("SEMANOTE_RUNTIME_ROOT");
+        String runtime=System.getenv().getOrDefault("SMARK_RUNTIME_ROOT", System.getenv("SEMANOTE_RUNTIME_ROOT"));
         Path runtimeDir=Path.of(root).resolve(runtime==null||runtime.isBlank()?"profile/runtime":runtime);
         this.file=runtimeDir.resolve("model-providers.json");
     }

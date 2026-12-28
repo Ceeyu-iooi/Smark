@@ -2,12 +2,12 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Semanote · 浏览器与服务器全流程",
+    "title": "Smark · 浏览器与服务器全流程",
     "locale": "zh-CN",
     "output": "docs/diagrams/system-architecture.html",
     "quality_profile": "showcase",
     "repository": {
-      "url": "https://github.com/Ceeyu-iooi/Semanote-Agent.git",
+      "url": "https://github.com/Ceeyu-iooi/Smark.git",
       "revision": "0502a84058f16481dd53dbf917179d193ca9911a",
       "link_mode": "local-only"
     }

@@ -24,8 +24,8 @@ public class AgentBridge {
     private final Path projectRoot;
     private final String node;
 
-    public AgentBridge(ObjectMapper mapper, @Value("${semanote.project-root}") String projectRoot,
-                       @Value("${semanote.node:node}") String node) {
+    public AgentBridge(ObjectMapper mapper, @Value("${smark.project-root}") String projectRoot,
+                       @Value("${smark.node:node}") String node) {
         this.mapper = mapper;
         this.projectRoot = Path.of(projectRoot).toAbsolutePath().normalize();
         this.node = node;

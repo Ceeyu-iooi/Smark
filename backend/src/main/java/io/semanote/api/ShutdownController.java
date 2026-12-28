@@ -36,9 +36,9 @@ public class ShutdownController {
 
     public ShutdownController(Gate gate, JobService jobs, CollaborationService collaboration,
                               ConfigurableApplicationContext application,
-                              @Value("${semanote.managed-token}") String token,
-                              @Value("${semanote.node}") String node,
-                              @Value("${semanote.project-root}") String root) {
+                              @Value("${smark.managed-token}") String token,
+                              @Value("${smark.node}") String node,
+                              @Value("${smark.project-root}") String root) {
         this.gate = gate;
         this.jobs = jobs;
         this.collaboration = collaboration;

@@ -25,7 +25,7 @@ public class CorpusSeedService {
     private final TransactionTemplate transaction;
     private final Path root;
     private final boolean enabled;
-    public CorpusSeedService(WorkspaceRepository repository, PlatformTransactionManager manager, @Value("${semanote.project-root}") String root, @Value("${semanote.seed-corpus:true}") boolean enabled) {
+    public CorpusSeedService(WorkspaceRepository repository, PlatformTransactionManager manager, @Value("${smark.project-root}") String root, @Value("${smark.seed-corpus:true}") boolean enabled) {
         this.repository=repository; this.transaction=new TransactionTemplate(manager); this.root=Path.of(root); this.enabled=enabled;
     }
     @PostConstruct

@@ -1,3 +1,4 @@
+import { smarkEnv } from "./env.js";
 import {enrichEntities} from "./taxonomy.js";
 import { firstSourceGraphemes } from "./modelGraphemeHints.js";
 import { readModelPos, modelPosSurfaceCompatible } from "./modelPosEvidence.js";
@@ -529,7 +530,7 @@ function assertionReviewFromCitation(task,raw,item,text) {
 /** Optional exact-source positions for a rejected literal role. Nothing
  * returned here is an assertion or used to choose a role. */
 function roleOccurrenceDraft(task,raw,text,sentences,hints,reason) {
-  if(process.env.SEMANOTE_ROLE_POSITION_REVIEW==="0" || !raw || !roleReviewReasons.has(reason))return;
+  if(smarkEnv("ROLE_POSITION_REVIEW")==="0" || !raw || !roleReviewReasons.has(reason))return;
   try {
     const label=assertionLabel(raw.label), chars=Array.from(text);
     if(chars.length>2000 || typeof raw.itemText!=="string" || Array.from(raw.itemText).length>650)return;
@@ -850,7 +851,7 @@ export async function annotate(
     useCache = true,
     autoRepair = false,
     retryAutoRepair = false,
-    concurrency = Number(process.env.SEMANOTE_CHUNK_CONCURRENCY || 2),
+    concurrency = Number(smarkEnv("CHUNK_CONCURRENCY") || 2),
   } = {},
 ) {
   requireValue(["local", "hybrid", "model"].includes(mode), "invalidAnnotationMode");
@@ -1079,7 +1080,7 @@ export async function annotate(
   // the exact independent local-only result BEFORE any remote/cache work.
   // It remains in this invocation, not in business layers or provider cache,
   // until every observed initial/repair NER attempt proves wholly absent.
-  const trackNerEvidence = process.env.SEMANOTE_HYBRID_NER_RECOVERY !== "0" &&
+  const trackNerEvidence = smarkEnv("HYBRID_NER_RECOVERY") !== "0" &&
     mode==="hybrid" && request.mode==="hybrid" && !previousResponse &&
     remoteTasks.includes("ner") && !judgment && request.text.length<=4096;
   let preRemoteLocalNer=null;
@@ -1700,7 +1701,7 @@ export async function annotate(
               rows.push(offsetAssertionReviewRow(row,start));
             }
           }
-          if(process.env.SEMANOTE_ROLE_POSITION_REVIEW!=="0" && notes.roleOptions?.length &&
+          if(smarkEnv("ROLE_POSITION_REVIEW")!=="0" && notes.roleOptions?.length &&
               ["model","hybrid"].includes(request.mode)) {
             const rows=readonlyRoleOptions[task]??=[];
             for(const start of result.starts)for(const row of notes.roleOptions){

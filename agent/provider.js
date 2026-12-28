@@ -1,3 +1,4 @@
+import { smarkEnv } from "./env.js";
 import { readFile, mkdir, writeFile, rename, unlink } from "node:fs/promises";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -15,7 +16,7 @@ import { readAnnotationCompletion } from "./providerCompletion.js";
 import { readCompletion } from "./chatStream.js";
 
 export const runtimeRoot = resolve(
-  process.env.SEMANOTE_RUNTIME_ROOT || "profile/runtime",
+  smarkEnv("RUNTIME_ROOT") || "profile/runtime",
 );
 export async function readJson(path, fallback) {
   try {

@@ -26,11 +26,11 @@ public class CollaborationService {
     private final TransactionTemplate transaction;
     public final boolean enabled;
     private final String bootstrapPassword;
-    @Value("${semanote.demo-member-password:}") private String demoMemberPassword = "";
+    @Value("${smark.demo-member-password:}") private String demoMemberPassword = "";
     private final SecureRandom random = new SecureRandom();
     public CollaborationService(WorkspaceRepository repository, PlatformTransactionManager manager,
-            @Value("${semanote.auth-enabled:true}") boolean enabled,
-            @Value("${semanote.bootstrap-password:}") String bootstrapPassword) {
+            @Value("${smark.auth-enabled:true}") boolean enabled,
+            @Value("${smark.bootstrap-password:}") String bootstrapPassword) {
         this.repository=repository; this.transaction=new TransactionTemplate(manager);
         this.enabled=enabled; this.bootstrapPassword=bootstrapPassword;
     }
