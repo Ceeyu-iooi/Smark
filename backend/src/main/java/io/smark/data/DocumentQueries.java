@@ -37,11 +37,20 @@ public final class DocumentQueries {
                     // Compare JSON scalars: JSON_SEARCH uses LIKE and can mix connection/JSON collations.
                     + " AND 'success' MEMBER OF (JSON_EXTRACT(j.responseJson,'$.layers.*.status')))";
 
-    public static final String ANNOTATED_CURRENT = HAS_SNAPSHOT + " OR " + HAS_CANDIDATE;
+    // A review-only save is real collaboration work, but not a strictly
+    // validated annotation. Preserve the teammate's saved-state and assignment
+    // protections, while keeping pure review drafts out of technical coverage.
+    private static final String HAS_VALIDATED_SNAPSHOT =
+            "EXISTS (SELECT 1 FROM annotationSnapshot a WHERE a.id=d.currentSnapshotId"
+                    + " AND a.documentId=d.id AND a.revisionId=d.currentRevisionId"
+                    + " AND (JSON_EXTRACT(a.layersJson,'$._smarkReviewState') IS NULL"
+                    + " OR 'success' MEMBER OF (JSON_EXTRACT(a.layersJson,'$.*.status'))))";
+    public static final String HAS_ANNOTATION_WORK = HAS_SNAPSHOT + " OR " + HAS_CANDIDATE;
+    public static final String ANNOTATED_CURRENT = HAS_VALIDATED_SNAPSHOT + " OR " + HAS_CANDIDATE;
     public static final String STATE_SQL = "CASE WHEN " + HAS_SNAPSHOT + " THEN 'saved' WHEN "
             + HAS_CANDIDATE + " THEN 'candidate' ELSE 'pending' END";
     public static final String AVAILABLE = "d.archived=FALSE AND NOT EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id)"
-            + " AND NOT (" + ANNOTATED_CURRENT + ")";
+            + " AND NOT (" + HAS_ANNOTATION_WORK + ")";
     private static final String STATE_COLUMNS = "," + STATE_SQL + " AS annotationState,(" + AVAILABLE + ") AS assignable";
 
     /**

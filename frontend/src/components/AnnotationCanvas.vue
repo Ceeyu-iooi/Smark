@@ -26,12 +26,15 @@ const props = defineProps({
   preferences: Object,
   revealKey: String,
   breaks: { type: Array, default: () => [] },
+  uncertaintyRanges:{type:Array,default:()=>[]},
+  reviewScope:Boolean,
 });
-const emit = defineEmits(["add","relabel","select", "focus", "point"]);
+const emit = defineEmits(["add","relabel","select", "focus", "point","reviewPoint"]);
 const canvas = ref(null),
   tip = ref(null);
 const segments = computed(() => buildSegments(props.text, props.items, props.breaks,
-  [props.focusRange, props.picked].filter(Boolean).flatMap(r => [r.start, r.end])));
+  [props.focusRange, props.picked,...props.uncertaintyRanges].filter(Boolean).flatMap(r => [r.start, r.end])));
+const uncertainSegment=segment=>props.uncertaintyRanges.some(r=>r.start<segment.end&&segment.start<r.end);
 const windowSelection=()=>!window.getSelection()?.isCollapsed;
 let reviewPinFrame = 0;
 function pinAnnotation(segment,event) {
@@ -137,7 +140,7 @@ onUnmounted(() => {
   <div
     ref="canvas"
     class="annotation-canvas"
-    :class="{ 'annotation-reveal': revealKey }"
+    :class="{ 'annotation-reveal': revealKey, 'review-scope':reviewScope }"
     :style="{
       fontFamily: preferences?.fontFamily,
       fontSize: `${preferences?.fontSize || 19}px`,
@@ -156,6 +159,7 @@ onUnmounted(() => {
       :class="[
         segment.classes, entityClass(segment),
         {
+          'uncertain-review-mark': uncertainSegment(segment),
           'speech-review-mark': segment.matches.some(item => item.reviewOnly),
           'semantic-break': segment.breakBefore,
           'studio-picked': picked && segment.start >= picked.start && segment.end <= picked.end,
@@ -172,7 +176,7 @@ onUnmounted(() => {
         '--reveal-delay': `${(index / Math.max(1, segments.length)) * Math.min(1600, segments.length * 18)}ms`,
       }"
       :tabindex="
-        segment.matches.length && segment.firstCharacter !== false
+        (segment.matches.length || uncertainSegment(segment)) && segment.firstCharacter !== false
           ? 0
           : undefined
       "
@@ -184,12 +188,13 @@ onUnmounted(() => {
                   `${item.reviewOnly ? '待核对候选 ' : ''}${taskNames[item.task]} ${entityNames[item.label] || labelNames[item.label] || item.label || ''}`,
               )
               .join('；')
-          : undefined
+          : uncertainSegment(segment) ? '待核对原文' : undefined
       "
       @pointerenter="tip?.show(segment, $event)" @pointerleave="tip?.leave()" @pointerup="pinAnnotation(segment,$event)"
       @focus="tip?.show(segment, $event)"
       @blur="tip?.leave()"
       @click="
+        uncertainSegment(segment) && !windowSelection() && emit('reviewPoint',{start:segment.start,end:segment.end});
         !pointMode && segment.matches.length &&
         emit(
           'focus',
@@ -197,6 +202,7 @@ onUnmounted(() => {
         )
       "
       @keydown.enter="
+        uncertainSegment(segment) && emit('reviewPoint',{start:segment.start,end:segment.end});
         emit(
           'focus',
           segment.matches.map((item) => item.itemId),
@@ -211,6 +217,8 @@ onUnmounted(() => {
 
 <style scoped>
 .annotation-canvas{position:relative}
+.annotation-canvas.review-scope > span:not(.uncertain-review-mark) { background-color:transparent!important; color:inherit!important; box-shadow:none!important; text-decoration:none!important; }
+.annotation-canvas .uncertain-review-mark { background:#f7d57775!important; box-shadow:inset 0 -2px #a66b12; cursor:pointer; }
 .annotation-canvas .speech-review-mark { text-decoration:underline dashed currentColor; text-underline-offset:.22em; }
 .glyph-highlight{position:absolute;pointer-events:none;user-select:none;background:#21adae33;border-radius:2px}
 @media(forced-colors:none){.annotation-canvas::selection,.annotation-canvas span[data-start]::selection{background:transparent!important;color:inherit}}

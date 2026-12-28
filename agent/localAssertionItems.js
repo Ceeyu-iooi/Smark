@@ -1,7 +1,7 @@
 import { hanlpRows } from "./localEvidence.js";
 import { convertAssertions } from "./assertionEvidence.js";
 import { positions, requireValue } from "./contract.js";
-import { sourceSentences } from "./grounding.js";
+import { sourceSentences, sourceSentenceRanges } from "./grounding.js";
 import { moneyEvidence } from "./moneyEvidence.js";
 import { timeEvidence } from "./timeEvidence.js";
 import { sentenceLabel } from "./localSentiment.js";
@@ -187,4 +187,22 @@ export function localAssertionItems(task, text, nlp) {
   const {items} = convertAssertions(task, rows, text);
   requireValue(items.length === rows.length && items.length > 0, insufficient);
   return items;
+}
+
+// Draft-only pass over independent full statements. Retain the exact same
+// original-document binder; never detach an attributed or conditional clause,
+// a quoted narrative, a question, or a neighbor needed for its role proof.
+export function localPartialAssertions(task,text,nlp){
+  if(!["relations","events"].includes(task)||typeof text!=="string"||text.length>32768||
+    !text.isWellFormed()||/[“”‘’「」『』"《》：:，,；;]|举例|假如|假设|如果|倘若|若是|据说|传闻|谣言|否认|虚构|编造|不实|并非|未曾|没有|不是|并未|否定|反例|样例|示例|例如|演练|模拟|练习|测试|假装|计划|条件|可能|声称|表示|原告|被告|法院|小说|剧本|童话|寓言|故事|情节/u.test(text))return [];
+  const names=new Set();
+  for(const row of hanlpRows(nlp)??[])if(Array.isArray(row)&&["PERSON","ORGANIZATION"].includes(row[2]))names.add(row[0]+":"+row[1]);
+  const rows=[];
+  for(const unit of sourceSentenceRanges(text).slice(0,128)){
+    if(/[？?！!]$/u.test(unit.itemText)||length(unit.itemText)>128)continue;
+    const occurrence=positions(text,unit.itemText).indexOf(unit.start);
+    if(occurrence<0)continue;
+    try{rows.push(bind(task,text,{itemText:unit.itemText,occurrence},names,undefined).row);}catch{/* unsupported independent sentence */}
+  }
+  return rows.length?convertAssertions(task,rows,text).items:[];
 }

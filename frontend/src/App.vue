@@ -16,6 +16,8 @@ import {
 import AnnotationCanvas from "./components/AnnotationCanvas.vue";
 import { rawFromLayers, captureEdit, restoreEdit, sourceDraftChanged } from "./manualDraft.js";
 import { partialSpeechReviews, partialDraftBase, speechDraftItems, speechDraftCoverage, speechLabels } from "./partialSpeech.js";
+import { draftFromReceipt, reviewFromSnapshot, mergeCandidateDraft, publishableLayers, issueNames, layerLabels } from "./editableReview.js";
+import LayerReviewEditor from "./components/LayerReviewEditor.vue";
 import AppIcon from "./components/AppIcon.vue";
 import Hint from "./components/Hint.vue";
 const StatisticsView = defineAsyncComponent(() => import("./components/StatisticsView.vue"));
@@ -319,15 +321,15 @@ const currentState = computed(() =>
   sourceEditing.value
     ? "原文草稿 · 未保存"
     : editing.value
-      ? "人工草稿 · 未保存"
+      ? (reviewDraft.value ? "生成完成 · 可编辑草稿" : "人工草稿 · 未保存")
       : historicalSnapshot.value
         ? historicalSnapshot.value.id
           ? "历史快照 · 只读"
           : "历史原文 · 无标注"
         : candidate.value
-          ? `自动候选 · ${stateNames[candidate.value.state] || candidate.value.state}`
+          ? (draftFromReceipt(current.value,candidate.value)? "生成完成 · 待复核" : `自动候选 · ${stateNames[candidate.value.state] || candidate.value.state}`)
           : current.value?.snapshot
-            ? "已保存快照"
+            ? (pendingReviewCount.value ? `已保存快照 · ${pendingReviewCount.value} 处待核对` : "已保存快照")
             : "尚未标注",
 );
 
@@ -428,6 +430,8 @@ function displayDocument(document, restored = null, destination = "workspace") {
   conflictPending.value = false;
   conflictReviewed.value = true;
   allowPartial.value = false;
+  editorLayerOpen.value=null;
+  pickedReviewIssue.value=null;
   inspectLayer("ner");
   segmented.value = false;
   page.value = destination;
@@ -478,7 +482,7 @@ async function openDocument(id, recover = true, preferredJob = null,destination=
       if (newest?.state === "failed") {
         const detail = await request("/jobs/" + newest.id).catch(() => null);
         if (sequence !== documentSequence || session !== editSession) return false;
-        if (detail?.id === newest.id && Object.keys(partialSpeechReviews(document, detail, {historical: false, canAnnotate: true})).length)
+        if (detail?.id === newest.id && detail.documentId===document.id && detail.revisionId===document.currentRevisionId && detail.request?.text===document.revision?.textBody)
           restored = detail;
       }
     }
@@ -1001,20 +1005,84 @@ async function locateRoleOccurrence(row, role, option) {
   revealAnnotation(row.task, null, range.start);
   notice.value = "已定位角色在原文中的位置，未添加或保存标注。";
 }
+const reviewDraft = ref(null), pickedReviewIssue = shallowRef(null);
+const reviewState = computed(()=>{
+  if(sourceEditing.value) return null;
+  if(editing.value) return reviewDraft.value;
+  if(isHistorical.value){
+    const snapshot=historicalSnapshot.value;
+    return snapshot?.revision ? reviewFromSnapshot({...current.value,revision:snapshot.revision},snapshot) : null;
+  }
+  return reviewFromSnapshot(current.value);
+});
+const pendingReviewCount=computed(()=>Object.values(reviewState.value?.tasks||{}).reduce((count,entry)=>count+entry.issues.filter(i=>!i.reviewed).length,0));
+const activeReviewIssues=computed(()=>reviewState.value?.tasks?.[activeLayer.value]?.issues||[]);
+const uncertainRanges=computed(()=>activeReviewIssues.value.filter(i=>!i.reviewed));
+const editorLayerOpen=ref(null);
+const activeManualEditor=computed(()=>activeLayer.value && !sourceEditing.value && !processing.value &&
+  (activeReviewIssues.value.length || editorLayerOpen.value===activeLayer.value));
+function openManualLayer(task){
+  if(!canAnnotate.value || isHistorical.value || current.value?.archived || saving.value || processing.value || sourceEditing.value || !Object.hasOwn(taskNames,task))return;
+  if(!editing.value)beginEditing(task);
+  if(!editing.value)return;
+  editorLayerOpen.value=task;
+  inspectLayer(task);
+}
+function selectWorkbenchLayer(task){
+  inspectLayer(task);
+  if(task&&candidate.value?.response?.layers?.[task]?.status==="failed"&&!speechReviews.value[task]&&!editing.value&&!isHistorical.value&&canAnnotate.value)openManualLayer(task);
+}
+function resolveEditedRange(start,end){
+  for(const issue of reviewDraft.value?.tasks?.[activeLayer.value]?.issues||[])
+    if(issue.start===start&&issue.end===end)issue.reviewed=true;
+}
+function replaceLayerRows(rows,range=null){
+  const task=activeLayer.value;
+  if(!editing.value||saving.value||!Array.isArray(rows)||!Object.hasOwn(taskNames,task))return;
+  remember(task);
+  draftLayers.value[task]=JSON.parse(JSON.stringify(rows));
+  if(task==="segmentation")delete draftLayers.value.pos;
+  if(range)resolveEditedRange(range.start,range.end);
+  clearSelection();
+}
+function confirmReviewIssue({issue,reviewed}){
+  const task=activeLayer.value;
+  if(saving.value||isHistorical.value||!canAnnotate.value)return;
+  if(!editing.value)beginEditing(task);
+  const match=reviewDraft.value?.tasks?.[task]?.issues.find(i=>i.start===issue.start&&i.end===issue.end&&i.reason===issue.reason);
+  if(!match||!editing.value)return;
+  remember(task);
+  match.reviewed=reviewed===true;
+  pickedReviewIssue.value=null;
+  // Confirmation is a human review action, not a fabricated semantic label.
+}
+async function locateReviewRange(range){
+  if(!range||!Number.isSafeInteger(range.start)||!Number.isSafeInteger(range.end))return;
+  searchRange.value={start:range.start,end:range.end,text:Array.from(displayText.value).slice(range.start,range.end).join("")};
+  await nextTick();revealAnnotation(activeLayer.value,null,range.start);
+}
+function reviewPoint({start,end}){
+  const issue=uncertainRanges.value.find(i=>i.start<end&&start<i.end);
+  if(!issue)return;
+  if(canAnnotate.value&&!isHistorical.value&&!current.value?.archived) {
+    openManualLayer(activeLayer.value);
+    pickedReviewIssue.value={...issue};
+  }
+}
 const speechReviews = computed(() => partialSpeechReviews(current.value, candidate.value, {
   historical: isHistorical.value, canAnnotate: canAnnotate.value,
 }));
 const importedSpeech = ref({});
 const speechCards = computed(() => {
-  if (sourceEditing.value || processing.value) return {};
+  if (sourceEditing.value || processing.value || reviewState.value) return {};
   const cards = {};
   for (const [task, review] of Object.entries(speechReviews.value)) {
-    const hasDraft = editing.value && Object.hasOwn(draftLayers.value, task);
+    const hasDraft = editing.value && task in draftLayers.value;
     if (hasDraft && !importedSpeech.value[task]) continue;
     cards[task] = hasDraft
       ? {...speechDraftCoverage(review, draftLayers.value[task]), inDraft: true}
       : {...review, importable: !saving.value && (editing.value
-        ? Object.keys(importedSpeech.value).length > 0 && current.value.snapshot?.layers?.[task]?.status !== "success"
+        ? current.value.snapshot?.layers?.[task]?.status !== "success"
         : partialDraftBase(current.value, candidate.value, task) !== null)};
   }
   return cards;
@@ -1112,6 +1180,8 @@ function beginEditing(task = "ner", {preferSavedSnapshot=false} = {}) {
     return;
   resetHistory();
   importedSpeech.value = {};
+  editorLayerOpen.value=null;
+  pickedReviewIssue.value=null;
   activeLayer.value = task;
   focusedIds.value = [];
   editSession++;
@@ -1119,9 +1189,14 @@ function beginEditing(task = "ner", {preferSavedSnapshot=false} = {}) {
   conflictReviewed.value = true;
   draftBaseSnapshotId.value = current.value.currentSnapshotId;
   const saved = current.value.snapshot;
-  const draft = rawFromLayers(preferSavedSnapshot && saved ? saved.layers : visibleLayers.value, displayText.value);
-  savedDraft = saved && (preferSavedSnapshot || !candidate.value || candidate.value.id === saved.jobId)
-    ? draftSignature(draft) : null;
+  const receipt = !preferSavedSnapshot && draftFromReceipt(current.value,candidate.value,{historical:isHistorical.value,canAnnotate:canAnnotate.value});
+  const restoredReview=reviewFromSnapshot(current.value);
+  const useSaved = !!saved && (preferSavedSnapshot || restoredReview?.sourceJobId===candidate.value?.id);
+  const draft = receipt ? mergeCandidateDraft(current.value,candidate.value,receipt)
+    : rawFromLayers(useSaved ? saved.layers : visibleLayers.value, displayText.value);
+  reviewDraft.value=receipt?.reviewState || restoredReview;
+  savedDraft = saved && (useSaved || !candidate.value || candidate.value.id === saved.jobId)
+    ? draftSignature({layers:draft,review:reviewDraft.value}) : null;
   draftLayers.value = draft;
   editing.value = true;
   actionError.value = "";
@@ -1196,7 +1271,7 @@ function resetHistory() {
   future.value = [];
 }
 function remember(task,group) {
-  past.value.push(captureEdit(draftLayers.value, task,group));
+  past.value.push({...captureEdit(draftLayers.value, task,group),review:reviewDraft.value?JSON.stringify(reviewDraft.value):null});
   if (past.value.length > 30) past.value.shift();
   future.value = [];
   actionError.value = "";
@@ -1214,7 +1289,8 @@ function travelHistory(redo) {
   if (!editing.value || historyLocked.value) return;
   const edit = (redo ? future : past).value.pop();
   if (!edit) return;
-  (redo ? past : future).value.push(restoreEdit(draftLayers.value, edit));
+  (redo ? past : future).value.push({...restoreEdit(draftLayers.value, edit),review:reviewDraft.value?JSON.stringify(reviewDraft.value):null});
+  if(Object.hasOwn(edit,"review"))reviewDraft.value=edit.review?JSON.parse(edit.review):null;
   activeLayer.value = edit.task;
 
   focusedIds.value = [];
@@ -1259,6 +1335,8 @@ function changeLabel(task, index, label) {
   }
   remember(task);
   item.label = label;
+  const span=draftItems(task)[index]?.spans?.[0];
+  if(span)resolveEditedRange(span.start,span.end);
   return true;
 }
 function cancelDraft() {
@@ -1276,14 +1354,12 @@ async function saveAnnotation(automatic = false) {
     const staleSpeech = Object.entries(importedSpeech.value).some(([task, origin]) => Object.hasOwn(draftLayers.value, task) &&
       (origin.revisionId !== current.value.currentRevisionId || origin.textHash !== current.value.revision?.textHash || !speechCards.value[task]?.inDraft));
     if (staleSpeech) { actionError.value = "原文或候选已变化，请重新核对逐句草稿。"; return; }
-    const incomplete = Object.values(speechCards.value).find(card => card.inDraft && card.missing);
-    if (incomplete) {
-      inspectLayer(incomplete.task);
-      actionError.value = taskNames[incomplete.task] + "还有 " + incomplete.missing + " 句待补标，请在右侧逐句选择标签后保存。";
-      return;
+    if(reviewDraft.value&&(reviewDraft.value.revisionId!==current.value.currentRevisionId||
+        reviewDraft.value.textHash!==current.value.revision?.textHash)){
+      actionError.value="原文已修改，请重新生成候选后核对新版本。";return;
     }
   }
-  if (!automatic && draftLayers.value.pos?.some(item => !item.label)) {
+  if (!automatic && !reviewDraft.value && draftLayers.value.pos?.some(item => !item.label)) {
     actionError.value = "请补全词性，或撤销建立词性的操作。";
     activeLayer.value = "pos";
     return;
@@ -1292,13 +1368,15 @@ async function saveAnnotation(automatic = false) {
     actionError.value = "请先核对最新原文及各层草稿，再确认保存。";
     return;
   }
-  if (!automatic && savedDraft !== null && draftSignature(draftLayers.value) === savedDraft) {
+  if (!automatic && savedDraft !== null && draftSignature({layers:draftLayers.value,review:reviewDraft.value}) === savedDraft) {
     notice.value = alreadySaved;
     return;
   }
-  const count = automatic ? completedLayers.value : draftLayerCount.value;
-  if (count < Object.keys(taskNames).length && !allowPartial.value) {
-    if (!window.confirm(`本次有 ${count} 个有效图层。仅保存这些图层为新快照？已有版本仍可在历史中查看。`)) return;
+  const publication=automatic?null:publishableLayers(draftLayers.value,displayText.value,reviewDraft.value);
+  const count = automatic ? completedLayers.value : Object.keys(publication.layers).length;
+  if ((count < Object.keys(taskNames).length || pendingReviewCount.value>0) && !allowPartial.value) {
+    const suffix=publication?.omitted.length?"；未满足结构契约的层暂不提交："+publication.omitted.map(t=>taskNames[t]).join("、"):"";
+    if (!window.confirm(`本次保存 ${count} 个图层，仍有 ${pendingReviewCount.value} 处待核对${suffix}。保存现有结果和待核对记录为新快照？`)) return;
     allowPartial.value = true;
   }
   actionError.value = "";
@@ -1321,9 +1399,12 @@ async function saveAnnotation(automatic = false) {
     };
     if (automatic) body.candidateId = candidate.value.id;
     else {
-      body.layers = draftLayers.value;
+      body.layers = publication.layers;
       body.baseSnapshotId = draftBaseSnapshotId.value;
-      if (candidate.value) body.candidateJobId = candidate.value.id;
+      if (reviewDraft.value) {
+        body.reviewState=JSON.parse(JSON.stringify(reviewDraft.value));
+        if(candidate.value?.id===reviewDraft.value.sourceJobId)body.candidateJobId=candidate.value.id;
+      } else if (candidate.value) body.candidateJobId = candidate.value.id;
     }
     const published = await send(`/documents/${id}/snapshots`, body);
     const confirmed = published?.id === id && published.revision?.id === revisionId &&
@@ -1396,7 +1477,7 @@ async function reloadKeepingDraft() {
     if (current.value?.id !== id || session !== editSession) return;
     const changed = fresh.currentRevisionId !== current.value.currentRevisionId;
     savedDraft = fresh.snapshot
-      ? draftSignature(rawFromLayers(fresh.snapshot.layers, fresh.revision.textBody))
+      ? draftSignature({layers:rawFromLayers(fresh.snapshot.layers, fresh.revision.textBody),review:reviewFromSnapshot(fresh)})
       : null;
     current.value = fresh;
     actionError.value = "";
@@ -1405,6 +1486,7 @@ async function reloadKeepingDraft() {
       resetHistory();
       candidate.value = null;
       historicalSnapshot.value = null;
+      reviewDraft.value=null;
       draftBaseSnapshotId.value = null;
       conflictReviewed.value = false;
     }
@@ -1531,12 +1613,12 @@ const sourceEditing = ref(false),
   settingsBusy = ref(false),
   settingsLoading = ref(false);
 const overlayTasks = ['ner','pos','sentiment','intent','errors'];
-const inlineTasks=overlayTasks
+const inlineTasks=Object.keys(taskNames)
 const adding = ref(false);
 watch([displayRevisionId, current, sourceEditing, isHistorical], () => { adding.value=false; });
 function toggleAdding(){
   adding.value=!adding.value
-  if(adding.value && !inlineTasks.includes(activeLayer.value))inspectLayer('ner')
+  if(adding.value && !overlayTasks.includes(activeLayer.value)){adding.value=false;openManualLayer(activeLayer.value||"ner");}
 }
 function addInline(range,label){
   const task=activeLayer.value
@@ -1569,6 +1651,7 @@ function addInline(range,label){
     rows.push(item)
     if(task==='sentiment'||task==='intent')rows.sort((a,b)=>positions(displayText.value,a.itemText)[a.occurrence]-positions(displayText.value,b.itemText)[b.occurrence])
   }
+  resolveEditedRange(range.start,range.end);
   hiddenTags.value=[]
   clearSelection()
 }
@@ -1642,7 +1725,7 @@ const processing = computed(
   () =>
     candidate.value && ["queued", "running"].includes(candidate.value.state),
 );
-const draftLayerCount = computed(() => Object.keys(draftLayers.value).length);
+const draftLayerCount = computed(() => Math.max(Object.keys(draftLayers.value).length, reviewDraft.value ? 1 : 0));
 const completedLayers = computed(
   () =>
     Object.values(visibleLayers.value).filter(
@@ -1675,6 +1758,8 @@ const failedLayers = computed(() => Object.entries(candidate.value?.response?.la
   .map(([task, layer]) => {
     const modelPosReason = task === "pos" ? modelPosFailureReason(current.value, candidate.value, isHistorical.value) : null;
     if (modelPosReason !== null) return { task, reason: modelPosReason };
+    const issues=reviewState.value?.tasks?.[task]?.issues;
+    if(issues) return {task,reason:`已生成可编辑草稿 · ${issues.filter(i=>!i.reviewed).length} 处待核对`,speech:true};
     const speech = speechReviews.value[task];
     if (speech) return { task, reason: `部分候选·待核对：${speech.covered}/${speech.total} 句有候选，${speech.missing} 句未判定。`, speech: true };
     if (isLocalNoEvidence(layer)) return { task, reason: localNoEvidenceReason(task, layer) };
@@ -1707,7 +1792,7 @@ const insightLayers = computed(() =>
     ? Object.fromEntries(
         Object.keys(draftLayers.value).map((task) => [
           task,
-          { status: speechCards.value[task]?.inDraft && speechCards.value[task].missing ? "review" : "success", result: { items: draftItems(task) } },
+          { status: (reviewState.value?.tasks?.[task]?.issues.some(i=>!i.reviewed)||speechCards.value[task]?.inDraft && speechCards.value[task].missing) ? "review" : "success", result: { items: draftItems(task) } },
         ]),
       )
     : visibleLayers.value,
@@ -1754,6 +1839,9 @@ function revealAnnotation(task, itemId, start = null) {
       });
   });
 }
+const manualEditorItems=computed(()=>activeLayer.value ? (editing.value?draftItems(activeLayer.value):visibleLayers.value[activeLayer.value]?.result?.items||[]) : []);
+const manualEditorRaw=computed(()=>activeLayer.value ? (editing.value?draftLayers.value[activeLayer.value]||[]:rawFromLayers(visibleLayers.value,displayText.value)[activeLayer.value]||[]) : []);
+const manualEditorTokens=computed(()=>editing.value?draftLayers.value.segmentation||[]:rawFromLayers(visibleLayers.value,displayText.value).segmentation||[]);
 const sourceEvidence = computed(() => {
   if (overlayTasks.includes(activeLayer.value) && activeLayer.value !== "paragraphs") return null;
   return insightLayers.value[activeLayer.value]?.result?.items?.find((item) =>
@@ -1948,7 +2036,7 @@ const candidateLink = computed(() =>
 const saveEnabled = computed(() => {
   switch (primarySave.value.kind) {
     case "source": return editor.title.trim() !== editor.originalTitle || editor.text !== editor.originalText;
-    case "manual": return savedDraft === null || savedDraft !== draftSignature(draftLayers.value);
+    case "manual": return savedDraft === null || savedDraft !== draftSignature({layers:draftLayers.value,review:reviewDraft.value});
     case "candidate": return true;
     default: return false;
   }
@@ -2019,6 +2107,15 @@ async function applySuggestion({task,items,additional=[]},done){
   await saveAnnotation();
   done(current.value?.currentSnapshotId!==previous && !actionError.value,actionError.value);
 }
+watch([candidate,current],()=>{
+  if(page.value!=="workspace"||editing.value||sourceEditing.value||isHistorical.value||processing.value||saving.value)return;
+  const initial=draftFromReceipt(current.value,candidate.value,{canAnnotate:canAnnotate.value});
+  if(initial) {
+    const task=Object.keys(initial.reviewState.tasks)[0];
+    beginEditing(task);
+    if(editing.value)notice.value="候选已带入可编辑草稿，疑点可逐处核对或先保存现有结果。";
+  }
+},{flush:"post"});
 </script>
 
 <template>
@@ -2134,23 +2231,24 @@ async function applySuggestion({task,items,additional=[]},done){
                   <div class="workspace-meta">
                     <VersionDiff popup :job="!editing&&!isHistorical?candidate:null" :document-id="current.id" :snapshot="reportDocument.snapshot" :draft="editing || candidate && !isHistorical ? insightLayers : null"/>
                     <span>{{ Array.from((sourceEditing ? editor.text : displayText) || "").length }} 字符</span>
-                    <small v-if="isHistorical || editing || sourceEditing" class="draft-pill">{{isHistorical ? currentState : sourceEditing ? '编辑原文' : '人工校对'}}</small>
+                    <small v-if="isHistorical || editing || sourceEditing" class="draft-pill">{{isHistorical ? currentState : sourceEditing ? '编辑原文' : reviewDraft ? '生成完成 · 待复核' : '人工校对'}}</small>
 
                   </div>
                 </div>
                 <div class="button-row">
-                  <HoverCard v-if="candidate && !processing && !isHistorical && !sourceEditing && !editing &&
+                  <HoverCard v-if="candidate && !processing && !isHistorical && !sourceEditing &&
                     ['failed','partialFailure','interrupted'].includes(candidate.state)" :key="candidate.id" center label="查看标注失败">
                     <template #trigger><AppIcon name="errors" :size="19"/></template>
                     <template #default="{close}">
                       <div class="failure-panel">
-                        <strong>{{ Object.keys(speechReviews).length ? "部分候选待核对" : "标注未完成" }}</strong>
-                        <button v-if="canAnnotate && !current.archived" class="btn btn-primary" @click="close();showModel([current],candidate)">重试失败层</button>
+                        <strong>{{ reviewState ? "生成完成 · 待复核" : Object.keys(speechReviews).length ? "部分候选待核对" : "标注未完成" }}</strong>
+                        <button v-if="canAnnotate && !current.archived" class="btn btn-primary" @click="close(); if (!editing || leaveDraft()) { editing=false;showModel([current],candidate); }">重试失败层</button>
                         <div v-for="{task,reason,speech} in failedLayers" :key="task" class="failure-row">
                           <b>{{ speech ? '·' : '×' }}</b><strong>{{ taskNames[task] }}</strong><span>{{ reason }}
-                            <button v-if="speech" type="button" class="text-action" @click="close();inspectLayer(task)">逐句查看</button>
+                            <button v-if="speech" type="button" class="text-action" @click="close();selectWorkbenchLayer(task)">逐句查看</button>
                           </span>
                         </div>
+                        <p v-if="reviewState" class="caption">候选已可编辑，自动严格校验未通过的原始状态仍保留，可核对或补跑。</p>
                         <p v-if="!failedLayers.length">{{ jobFailureSummary(candidate) }}</p>
                         <details v-if="entityReview || independentLocalReview || localBlockEntities.length || modelAssertionDrafts.length || localSentimentReview || roleOccurrenceDrafts.length">
                           <summary>核对候选</summary>
@@ -2340,10 +2438,10 @@ async function applySuggestion({task,items,additional=[]},done){
                       <div v-if="editing || (candidate && (saving || primarySave.kind === 'candidate'))"
                         class="save-context">
 
-                        <label v-if="(editing ? draftLayerCount : completedLayers) < Object.keys(taskNames).length"
+                        <label v-if="pendingReviewCount || (editing ? draftLayerCount : completedLayers) < Object.keys(taskNames).length"
                           class="caption checkbox-label">
                           <input v-model="allowPartial" type="checkbox" :disabled="saving" />
-                          {{ editing ? "仅保存已有图层" : "保存成功层" }}
+                          {{ editing ? "保存现有标注和待核对记录" : "保存成功层" }}
                         </label>
                         <label v-if="editing && !conflictReviewed" class="caption checkbox-label">
                           <input v-model="conflictReviewed" type="checkbox" />已核对最新原文
@@ -2402,13 +2500,14 @@ async function applySuggestion({task,items,additional=[]},done){
                       <span class="loading-indicator"></span>正在分析 ·
                       已返回图层实时呈现
                     </div>
-                    <p v-if="reviewOverlay" class="caption">部分候选·待核对：虚线标出 {{ reviewOverlay.covered }} 句有候选的位置，未标出的句子不代表中性或无意图。</p>
+                    <p v-if="reviewState && activeReviewIssues.length" class="caption">待复核处以黄色标出，仅显示当前图层的疑点。{{ uncertainRanges.length }} 处待核对 · {{ activeReviewIssues.length-uncertainRanges.length }} 处已核对。</p>
+                    <p v-else-if="reviewOverlay" class="caption">部分候选·待核对：虚线标出 {{ reviewOverlay.covered }} 句有候选的位置，未标出的句子不代表中性或无意图。</p>
                     <AnnotationCanvas
                       :text="displayText"
                       :editable="!reviewOverlay && canAnnotate && !historyLocked && !isHistorical && !current.archived && !processing" @relabel="relabel"
-                      :items="combinedItems"
+                      :items="combinedItems" :review-scope="activeReviewIssues.length>0" :uncertainty-ranges="uncertainRanges" @review-point="reviewPoint"
                       :breaks="visualBreaks"
-                      :selectable="!reviewOverlay && adding && !!activeLayer && !saving" :task="activeLayer" @add="addInline"
+                      :selectable="!reviewOverlay && adding && overlayTasks.includes(activeLayer) && !saving" :task="activeLayer" @add="addInline"
                       :focused-item="focusedIds[0]"
                       :focus-range="searchRange || sourceEvidence"
                       :preferences="preferences"
@@ -2433,13 +2532,22 @@ async function applySuggestion({task,items,additional=[]},done){
                   :layers="insightLayers" :speech-cards="speechCards" @import-speech="importSpeechReview"
                   @locate-speech="locateSpeechRow" @label-gap="labelSpeechGap"
                   side="right"
-                  @activate="inspectLayer"
+                  @activate="selectWorkbenchLayer" @edit-layer="openManualLayer"
+                  :review-tasks="reviewState?.tasks" :editable="canAnnotate && !isHistorical && !current.archived && !processing && !sourceEditing"
                   :active-task="activeLayer"
                   :job-state="editing ? null : candidate?.state"
                   :selected-tasks="effectiveTasks"
                   :source="currentState"
                   @focus="focusInsight"
-                />
+                >
+                  <template #editor>
+                    <LayerReviewEditor v-if="activeManualEditor" :key="activeLayer" :task="activeLayer" :text="displayText"
+                      :items="manualEditorItems" :raw="manualEditorRaw" :segmentation="manualEditorTokens"
+                      :issues="activeReviewIssues" :picked-issue="pickedReviewIssue"
+                      :editable="canAnnotate && !isHistorical && !current.archived && !saving" :editing="editing"
+                      @edit="openManualLayer(activeLayer)" @replace="replaceLayerRows" @locate="locateReviewRange" @confirm="confirmReviewIssue"/>
+                  </template>
+                </ExtractionRail>
                 <DocumentInsights
                   :graph-focus="graphFocus"
                   v-if="!sourceEditing"

@@ -11,13 +11,15 @@ const props = defineProps({
   tasks: Array,
   layers: Object,
   speechCards: Object,
+  reviewTasks: Object,
+  editable:Boolean,
   side: String,
   activeTask: String,
   jobState: String,
   source: String,
   selectedTasks: Array,
 });
-const emit = defineEmits(["focus", "activate", "report", "locateSpeech", "importSpeech", "labelGap"]);
+const emit = defineEmits(["focus", "activate", "report", "locateSpeech", "importSpeech", "labelGap","editLayer"]);
 const opened = ref(
   props.tasks?.includes(props.activeTask) ? props.activeTask : null,
 );
@@ -44,15 +46,15 @@ watch([opened, () => props.layers?.[opened.value]?.result?.resultId], () => { li
 const cards = computed(() =>
   tasks.value.map((task, index) => {
     const layer = props.layers?.[task];
-    const speech = props.speechCards?.[task];
+    const speech = props.speechCards?.[task], issues=props.reviewTasks?.[task]?.issues;
     const { status, description } = extractionLayerState(layer, props.selectedTasks?.includes(task), props.jobState, task);
     return {
       task,
       index,
       items: status === "success" ? layer.result?.items || [] : [],
       status,
-      speech,
-      description: speech ? `${speech.inDraft ? "人工草稿" : "部分候选·待核对"}，${speech.covered}/${speech.total} 句有标签，${speech.missing} 句待补标` : description,
+      speech,issues,
+      description: issues ? `${issues.filter(i=>!i.reviewed).length} 处待核对` : speech ? `${speech.inDraft ? "人工草稿" : "部分候选·待核对"}，${speech.covered}/${speech.total} 句有标签，${speech.missing} 句待补标` : description,
       warning: ["failed","unavailable","noEvidence"].includes(status),
       key: layer?.result?.resultId || status,
     };
@@ -136,7 +138,7 @@ function caption(task,item,index) {
           <span class="extraction-kind-mark" :class="card.task"><AppIcon :name="card.task" /></span
           ><strong>{{ taskNames[card.task] }}</strong
           ><span class="extraction-count">{{
-            card.speech ? card.speech.covered + "/" + card.speech.total : card.status === "success"
+            card.issues ? card.issues.filter(i=>!i.reviewed).length+"处待核" : card.speech ? card.speech.covered + "/" + card.speech.total : card.status === "success"
               ? card.items.length
               : card.warning
                 ? "!"
@@ -155,6 +157,10 @@ function caption(task,item,index) {
       >
         <Transition name="extract" mode="out-in"
           ><div :key="card.key" class="extraction-card-content">
+            <template v-if="opened===card.task">
+              <button v-if="editable" type="button" class="text-action" @click="emit('editLayer',card.task)">人工编辑本层</button>
+              <slot name="editor"/>
+            </template>
             <section v-if="card.speech && opened === card.task" class="speech-review">
               <strong>{{ card.speech.inDraft ? '人工草稿·待核对' : '部分候选·待核对' }}</strong>
               <p class="caption">{{ card.speech.covered }}/{{ card.speech.total }} 句有{{ card.speech.inDraft ? '标签' : '候选' }}，{{ card.speech.missing }} 句待补标。{{ card.speech.inDraft ? '请核对后手动保存。' : '未自动保存；仍可补跑本层。' }}</p>
@@ -210,7 +216,7 @@ function caption(task,item,index) {
               </div>
 </template
             >
-            <p v-else-if="card.warning" class="extraction-error">{{ card.description }}</p>
+            <p v-else-if="card.warning && !card.issues" class="extraction-error">{{ card.description }}</p>
             <div v-else-if="card.status === 'waiting'" class="extraction-waiting">
               <span></span><span></span><small>{{ card.description }}</small>
             </div>
