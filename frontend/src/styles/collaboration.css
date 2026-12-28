@@ -32,12 +32,12 @@
 @media (max-width: 833px) { .collaboration-forms { grid-template-columns: 1fr; } .navigation-utilities button { min-height: 44px; min-width: 44px; } }
 
 /* One edge around the table, never boxes around its data cells. */
-.workspace-app .collaboration-view .task-scroll {
+#app .collaboration-view .task-scroll {
   border: 1px solid color-mix(in srgb,var(--accent) 21%,var(--line));
   border-radius: 16px;
   box-shadow: 0 2px 5px #18284608, 0 9px 26px #1828460c;
 }
-.workspace-app .collaboration-view .task-scroll:is(:hover,:focus-within) {
+#app .collaboration-view .task-scroll:is(:hover,:focus-within) {
   border-color:color-mix(in srgb,var(--accent) 40%,var(--line));
   box-shadow:0 0 0 1px var(--ring),0 10px 28px #18284615;
 }

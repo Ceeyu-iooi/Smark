@@ -166,7 +166,8 @@ public class CollaborationService {
     /** Preserve serialization with submission without limiting shared editing to assignees. */
     public void lockWrite(String documentId) {
         current();
-        repository.jdbc().queryForList("SELECT assigneeId,state FROM annotationAssignment WHERE documentId=? FOR UPDATE",documentId);
+        // All writes affecting annotation/assignment state acquire the document first.
+        repository.one("SELECT id FROM textDocument WHERE id=? FOR UPDATE",documentId);
     }
     public Object assignments() {
         var actor = current();
@@ -258,52 +259,91 @@ public class CollaborationService {
         var rows = body.path("tasks");
         if (!rows.isArray() || rows.isEmpty() || rows.size() > 100)
             throw new ApiFailure(400,"invalidBatch","每批请选择 1 至 100 个已保存任务。");
-        var ordered = new java.util.TreeMap<String, JsonNode>();
+        var selected = new LinkedHashMap<String, JsonNode>();
         for (var row : rows) {
             String id = WorkspaceService.requiredText(row, "id");
             WorkspaceService.requiredText(row, "expectedSnapshotId");
             WorkspaceService.expectedVersion(row);
-            if (ordered.putIfAbsent(id, row) != null)
+            if (selected.putIfAbsent(id, row) != null)
                 throw new ApiFailure(400,"invalidSelection","请不要重复选择同一任务。");
         }
+        var user=current(); if(user==null) denied();
+        String actor = user.get("id").toString();
         return transaction.execute(status -> {
-            for (var entry : ordered.entrySet()) {
-                var request = ((com.fasterxml.jackson.databind.node.ObjectNode) entry.getValue()).deepCopy();
-                request.put("action", "submit");
-                request.put("note", "");
-                transition(entry.getKey(), request);
+            lockTransitionActor(actor);
+            // The archive, save and assignment paths all serialize on document IDs.
+            // Resolve immutable assignment references before taking locks in document order.
+            var ordered = new TreeMap<String, String>();
+            selected.keySet().forEach(id -> ordered.put(assignmentDocument(id),id));
+            if(ordered.size()!=selected.size()) throw taskConflict();
+            for(var entry:ordered.entrySet()) {
+                String id=entry.getValue();
+                var row=selected.get(id);
+                var document=lockTransitionDocument(entry.getKey());
+                transitionLocked(actor,id,document,row,"submit","");
             }
-            return Map.of("submitted", ordered.size());
+            return Map.of("submitted", selected.size());
         });
+    }
+
+    private static ApiFailure taskConflict() {
+        return new ApiFailure(409,"versionConflict","任务已变化，请刷新后重试。");
+    }
+
+    private void lockTransitionActor(String actor) {
+        // Account edits serialize before document/assignment writes. Audit rows reference this actor.
+        if(repository.jdbc().queryForList("SELECT id FROM workspaceUser WHERE id=? AND active=TRUE FOR SHARE",actor).isEmpty()) denied();
+    }
+
+    private String assignmentDocument(String id) {
+        var rows=repository.jdbc().queryForList("SELECT documentId FROM annotationAssignment WHERE id=?",String.class,id);
+        if(rows.isEmpty()) throw taskConflict();
+        return rows.getFirst();
+    }
+
+    private Map<String,Object> lockTransitionDocument(String documentId) {
+        var rows=repository.jdbc().queryForList("SELECT * FROM textDocument WHERE id=? FOR UPDATE",documentId);
+        if(rows.isEmpty()) throw taskConflict();
+        var document=rows.getFirst();
+        if(Boolean.TRUE.equals(document.get("archived")) || Integer.valueOf(1).equals(document.get("archived")))
+            throw new ApiFailure(409,"archived","文本已进入回收站，任务不再有效，请刷新。");
+        return document;
     }
 
     public Object transition(String id, JsonNode body) {
         var user=current(); if(user==null) denied();
+        String actor=user.get("id").toString();
         String action=body.path("action").asText(""); String note=body.path("note").asText("").strip();
         ImportParser.validateUnicode(note);
         if(note.codePointCount(0,note.length())>1000) throw new ApiFailure(400,"invalidNote","验收意见不能超过 1000 个字符。");
-        return transaction.execute(status->{
-            var assignment=repository.one("SELECT * FROM annotationAssignment WHERE id=? FOR UPDATE",id);
-            if(((Number)assignment.get("rowVersion")).longValue()!=WorkspaceService.expectedVersion(body)) throw new ApiFailure(409,"versionConflict","任务已变化，请刷新后重试。");
-            String state=assignment.get("state").toString(); String next=AssignmentFlow.next(assignment,user.get("id").toString(),action);
-            String snapshotId=Objects.toString(assignment.get("snapshotId"),"");
-            if("submit".equals(action)) {
-                var document=repository.one("SELECT * FROM textDocument WHERE id=? FOR UPDATE",assignment.get("documentId"));
-                if(Boolean.TRUE.equals(document.get("archived")) || Integer.valueOf(1).equals(document.get("archived"))) throw new ApiFailure(409,"archived","请先恢复已归档文本。");
-                snapshotId=Objects.toString(document.get("currentSnapshotId"),"");
-                if (snapshotId.isEmpty()) throw new ApiFailure(409,"snapshotRequired","当前修订还没有快照，请先保存标注。");
-                if ("returned".equals(state) && snapshotId.equals(assignment.get("snapshotId")))
-                    throw new ApiFailure(409,"revisionRequired","请先按退回意见修改并保存新快照。");
-                if(body.has("expectedSnapshotId") && !snapshotId.equals(body.path("expectedSnapshotId").asText("")))
-                    throw new ApiFailure(409,"snapshotChanged","共享标注已变化，请刷新并核对最新版本。");
-                repository.one("SELECT id FROM annotationSnapshot WHERE id=? AND documentId=? AND revisionId=?",snapshotId,assignment.get("documentId"),document.get("currentRevisionId"));
-            } else {
-                if("return".equals(action) && note.isEmpty()) throw new ApiFailure(400,"noteRequired","退回时请填写修改意见。");
-            }
-            repository.jdbc().update("UPDATE annotationAssignment SET state=?,snapshotId=?,reviewNote=?,rowVersion=rowVersion+1,updatedAt=? WHERE id=?",next,snapshotId,note,WorkspaceService.now(),id);
-            repository.jdbc().update("INSERT INTO assignmentEvent(id,assignmentId,actorId,fromState,toState,snapshotId,note,createdAt) VALUES (?,?,?,?,?,?,?,?)",WorkspaceService.identity(),id,user.get("id"),state,next,snapshotId,note,WorkspaceService.now());
-            return Map.of("id",id,"state",next);
+        return transaction.execute(status -> {
+            lockTransitionActor(actor);
+            var document=lockTransitionDocument(assignmentDocument(id));
+            return transitionLocked(actor,id,document,body,action,note);
         });
+    }
+
+    private Object transitionLocked(String actor,String id,Map<String,Object> document,JsonNode body,String action,String note) {
+        var rows=repository.jdbc().queryForList("SELECT * FROM annotationAssignment WHERE id=? AND documentId=? FOR UPDATE",id,document.get("id"));
+        if(rows.isEmpty()) throw taskConflict();
+        var assignment=rows.getFirst();
+        if(((Number)assignment.get("rowVersion")).longValue()!=WorkspaceService.expectedVersion(body)) throw taskConflict();
+        String state=assignment.get("state").toString(); String next=AssignmentFlow.next(assignment,actor,action);
+        String snapshotId=Objects.toString(assignment.get("snapshotId"),"");
+        if("submit".equals(action)) {
+            snapshotId=Objects.toString(document.get("currentSnapshotId"),"");
+            if(snapshotId.isEmpty()) throw new ApiFailure(409,"snapshotRequired","当前修订还没有快照，请先保存标注。");
+            if("returned".equals(state) && snapshotId.equals(assignment.get("snapshotId")))
+                throw new ApiFailure(409,"revisionRequired","请先按退回意见修改并保存新快照。");
+            if(body.has("expectedSnapshotId") && !snapshotId.equals(body.path("expectedSnapshotId").asText("")))
+                throw new ApiFailure(409,"snapshotChanged","共享标注已变化，请刷新并核对最新版本。");
+            repository.one("SELECT id FROM annotationSnapshot WHERE id=? AND documentId=? AND revisionId=?",snapshotId,document.get("id"),document.get("currentRevisionId"));
+        } else if("return".equals(action) && note.isEmpty()) {
+            throw new ApiFailure(400,"noteRequired","退回时请填写修改意见。");
+        }
+        repository.jdbc().update("UPDATE annotationAssignment SET state=?,snapshotId=?,reviewNote=?,rowVersion=rowVersion+1,updatedAt=? WHERE id=?",next,snapshotId,note,WorkspaceService.now(),id);
+        repository.jdbc().update("INSERT INTO assignmentEvent(id,assignmentId,actorId,fromState,toState,snapshotId,note,createdAt) VALUES (?,?,?,?,?,?,?,?)",WorkspaceService.identity(),id,actor,state,next,snapshotId,note,WorkspaceService.now());
+        return Map.of("id",id,"state",next);
     }
     public Object events(String id) {
         var assignment=repository.one("SELECT documentId FROM annotationAssignment WHERE id=?",id); requireRead(assignment.get("documentId").toString());

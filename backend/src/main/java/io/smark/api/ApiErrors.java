@@ -30,6 +30,11 @@ public class ApiErrors {
         return known(new ApiFailure(400, "invalidRequest", "请求格式不正确，请检查输入。"));
     }
 
+    @ExceptionHandler(org.springframework.dao.PessimisticLockingFailureException.class)
+    public ResponseEntity<?> concurrentWrite() {
+        return known(new ApiFailure(409, "concurrentWrite", "其他协作操作正在处理，请刷新后重试。"));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<?> unexpected(Exception exception) {
         // Never expose SQL, source text, credentials, or arbitrary exception messages.
