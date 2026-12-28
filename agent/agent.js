@@ -50,8 +50,11 @@ import { judgmentReconciler, transactionActors } from "./judgmentEvidence.js";
 import { localItems, localTasks } from "./localAnnotation.js";
 import { alignCorrections, recordEntities, recordKeywords, recordSemantics, structuredRecord } from "./recordAlignment.js";
 import { hasLocalSixLayer, localSixItems, localSpeechPartial } from "./localSixLayers.js";
-import {partialSpeechTasks, modelPartialSpeech, assemblePartialSpeech} from "./partialSpeechReview.js";
+import {draftTransportFailures,speechEditableDraft, unresolvedDraft} from "./editableDraft.js";
+import {partialSpeechTasks, modelPartialSpeech, assemblePartialSpeech, sentenceRanges} from "./partialSpeechReview.js";
 import { nonFactualContext } from "./localStructure.js";
+import {assembleNonSpeechDraft,modelPartialSemantic,nonSpeechTasks} from "./partialNonSpeech.js";
+import {localPartialAssertions} from "./localAssertionItems.js";
 import { mentionGroups, expandRole, usesMentions, repairHybridEntityOrdinals } from "./hybrid.js";
 import { lockCache } from './cacheLock.js';
 
@@ -869,7 +872,21 @@ export async function annotate(
       (previousResponse.execution?.mode === undefined || previousResponse.execution.mode === previousMode),
       "incompatibleRetry");
   }
-  if (previousResponse) validateResponse(previousMode === undefined ? request : {...request, mode:previousMode}, previousResponse);
+  if (previousResponse) {
+    const oldRequest=previousMode===undefined?request:{...request,mode:previousMode};
+    // The Java job service always supplies the saved request mode. Only old
+    // direct callers lack it. In a legacy cross-mode call do not validate
+    // advisory drafts as if they came from the new mode, and never reuse
+    // them. All original result identities, labels and spans still undergo
+    // the normal validation. With an explicit previousMode there is no exception.
+    if(previousMode===undefined && previousResponse.execution?.mode!==undefined &&
+      previousResponse.execution.mode!==request.mode && previousResponse.editableDraft){
+      const candidate={...previousResponse};
+      delete candidate.editableDraft;
+      delete candidate.partialSpeechReview;
+      validateResponse(oldRequest,candidate);
+    }else validateResponse(oldRequest,previousResponse);
+  }
   const layers = Object.fromEntries(
     taskTypes.map((task) => [
       task,
@@ -1150,6 +1167,38 @@ export async function annotate(
         preRemoteLocalNer=structuredClone(layer);
     }catch{/* Preparation failure never permits a replacement. */}
   }
+  // A fresh mixed multi-layer job need not pay one more long model round
+  // merely to resolve one uncertain sentence among many editable candidates.
+  // This is a draft policy, not a success rule. Exact original sentence
+  // boundaries prevent a split source unit from justifying deferred repair.
+  let originalSpeechKeys;
+  const speechLocalChecks=new Map();
+  function enoughSpeechDraft(task,chunk,rows,code) {
+    if(mode!=="hybrid" || request.mode!=="hybrid" || previousResponse ||
+        !partialSpeechTasks.has(task) || !remoteTasks.some(t=>!partialSpeechTasks.has(t)) ||
+        !["incompleteSentenceLabels","invalidLabel","invalidAnnotation","incompleteLayer","missingLabel","invalidEvidenceReference"].includes(code) ||
+        !rows?.length) return false;
+    const draft=assemblePartialSpeech(task,chunk.text,rows,[]);
+    if(!draft || draft.items.length<2 || draft.missing.length!==1) return false;
+    originalSpeechKeys??=new Set(sentenceRanges(request.text).map(u=>u.start+":"+u.end));
+    if(!speechLocalChecks.has(task)){
+      const local=localSpeechPartial(task,request.text,{...localNlp,localOnly:true},judgment)?.items??[];
+      speechLocalChecks.set(task,new Map(local.map(row=>{
+        const {start,end}=row.spans[0];return [start+":"+end,row.label];
+      })));
+    }
+    const localTags=speechLocalChecks.get(task);
+    // Existing independently grounded local disagreements may make several
+    // units unreviewable, despite an apparently near-complete remote vector.
+    // Do not defer then; the user opted in to an additional repair opportunity.
+    return chunk.starts.every(base=>
+      [...draft.items.map(r=>r.spans[0]),...draft.missing].every(
+        ({start,end})=>originalSpeechKeys.has((base+start)+":"+(base+end))) &&
+      draft.items.every(row=>{
+        const {start,end}=row.spans[0],localTag=localTags.get((base+start)+":"+(base+end));
+        return !localTag || localTag===row.label;
+      }));
+  }
   let blockedProvider = null;
   const batches = await mapBounded(groups, concurrency, async chunk => {
     const sentences = remoteTasks.some(task => usesMentions(task) || ["intent", "sentiment"].includes(task))
@@ -1221,7 +1270,7 @@ export async function annotate(
     const semanticView = remoteTasks.includes("semantic") ? semanticSource(chunk.text) : null;
     let promote = false, review = null;
     const assertionChecks = {};
-    const partialSpeechRows = {};
+    const partialSpeechRows = {}, partialNonSpeechRows = {};
     const candidates = new Map();
     let cacheReadFailure=false;
     async function readEntry(path) {
@@ -1576,6 +1625,9 @@ export async function annotate(
                     "invalidOccurrence","invalidSentenceIndex","sourceMismatch"];
                   const stillUnresolved=repair && repairNerReferences &&
                     Object.keys(entities.issues).every(code=>positionErrors.includes(code));
+                  if(mode==="hybrid" && request.mode==="hybrid"){
+                    try{(partialNonSpeechRows.ner??=[]).push(...convertItems("ner",entities.raw,chunk.text));}catch{}
+                  }
                   failures.ner = stillUnresolved ? "conflictingEntityReference" : entities.error;
                   delete stored.ner;
                   continue;
@@ -1687,6 +1739,28 @@ export async function annotate(
                   if(rows.length)(partialSpeechRows[task]??=[]).push(...rows);
                 }catch{/* Draft-only recovery cannot change a failed receipt. */}
               }
+              if(mode==="hybrid" && request.mode==="hybrid" && nonSpeechTasks.has(task)){
+                // Preserve individually grounded candidates, never publish
+                // them as a complete layer and never write them to remote cache.
+                try{
+                  let rows=[];
+                  if(task==="semantic"){
+                    rows=modelPartialSemantic(reply.payload,chunk.text,semanticView?.segments);
+                  }else if(["relations","events","errors","keywords"].includes(task) && Array.isArray(reply.payload[task])){
+                    for(const row of reply.payload[task].slice(0,128)){
+                      try{
+                        let values=candidate(task,{...reply.payload,[task]:[row]},sentences,[],null,clauses,false);
+                        if(assertionTasks.has(task)){
+                          if(judgment && values.some(item=>reportedCondition(item.itemText)))continue;
+                          values=values.map(item=>groundRelation(item,chunk.text,sentences,hints,matchCanonical,judgment,Boolean(clauses && judgment),false));
+                        }
+                        rows.push(...convertAutomatic(task,values,chunk.text,chunkTokens).items);
+                      }catch{/* Failed row stays manual, not an asserted fact. */}
+                    }
+                  }
+                  if(rows.length)(partialNonSpeechRows[task]??=[]).push(...rows);
+                }catch{/* Review must not affect job integrity. */}
+              }
               if(assertionTasks.has(task)) {
                 const notes=assertionDiagnostics(task,reply.payload,chunk.text,sentences,hints,mode === "hybrid" && judgment,clauses,mode === "model");
                 if(notes) assertionChecks[task]=notes;
@@ -1737,7 +1811,7 @@ export async function annotate(
         break;
       }
       if (!repairBudget || blockedProvider) break;
-      const failed = attempted.filter(task => failures[task] && !valid[task]);
+      let failed = attempted.filter(task => failures[task] && !valid[task]);
       if (!failed.length) break;
       // Do not replay a transport error, rate limit, refusal or timeout. Entirely
       // malformed payloads are worth one more try only for a small task pack.
@@ -1754,6 +1828,19 @@ export async function annotate(
          !valid.segmentation && !valid.pos && await checkedLexicalPair()) {
         counters.skippedLexicalRepair=true;
         break;
+      }
+      // Keep these rows available to the current receipt even if a different
+      // genuinely missing layer needs the single authorized repair attempt.
+      // Deferred layers retain their original failure code and coverage gap.
+      const deferred = failed.filter(task=>{
+        try{return enoughSpeechDraft(task,chunk,partialSpeechRows[task],failures[task]);}
+        catch{return false;}
+      });
+      if(deferred.length) {
+        const counts=counters.deferredSpeechRepair??={};
+        for(const task of deferred)counts[task]=(counts[task]??0)+chunk.starts.length;
+        failed=failed.filter(task=>!deferred.includes(task));
+        if(!failed.length) break;
       }
       repairBudget--;
       repairNerReferences = mode==="hybrid" && request.mode==="hybrid" && failed.includes("ner") &&
@@ -1809,7 +1896,7 @@ export async function annotate(
       completedChunks: counters.chunks,
       totalChunks,
     });
-    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks, partialSpeechRows, ...((trackNerEvidence || trackNerReference) && {nerAttemptHistory}) };
+    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks, partialSpeechRows, partialNonSpeechRows, ...((trackNerEvidence || trackNerReference) && {nerAttemptHistory}) };
   }
   const conflicts = new Set();
   const scanFailures = new Set(), missingEntityRanges = [];
@@ -2452,9 +2539,41 @@ export async function annotate(
       .sort(compareRoleOccurrenceReview).filter((row,i,all)=>!i||compareRoleOccurrenceReview(all[i-1],row)!==0);
     return grounded.length?[[task,grounded]]:[];
   }));
+  const nonSpeechDraft = {};
+  if (["local","hybrid"].includes(mode) && request.mode===mode) {
+    for(const task of nonSpeechTasks) {
+      if(layers[task].status!=="failed" || !effectiveTasks.includes(task))continue;
+      const remote=[];
+      if(mode==="hybrid" && !["segmentation","pos","paragraphs"].includes(task)){
+        for(const block of completed)for(const start of block.starts){
+          try{remote.push(...mergeItems(task,[{start,items:[...(block.valid?.[task]??[]),...(block.partialNonSpeechRows?.[task]??[])]}],request.text));}catch{}
+        }
+      }
+      const tokens=layers.segmentation.result?.items??[];
+      let local=[];
+      try{
+        if(hasLocalSixLayer(task)){
+          const localJudgment=judgmentReconciler(request.text,"local");
+          try{local=localSixItems(task,request.text,{...localNlp,localOnly:true},localJudgment,true);}
+          catch{if(assertionTasks.has(task)&&!localJudgment)local=localPartialAssertions(task,request.text,localNlp);}
+        }else if(task==="ner"){
+          // The independent local-only taxonomy and source checks, without
+          // model relation/event enrichment or supplier-derived labels.
+          const localJudgment=judgmentReconciler(request.text,"local");
+          local=reconcileEntities(request.text,localItems(task,request.text,localNlp),[],[]);
+          if(localJudgment)local=localJudgment(task,local);
+          if(align)local=recordEntities(request.text,local);
+          local=finalizeLocalNer(enrichEntities(request.text,local));
+        }else if(localTasks.has(task))local=localItems(task,request.text,localNlp,tokens);
+      }catch{/* No local candidates. Manual entry must still be available. */}
+      const options={local,remote,tokens,reason:layers[task].error?.code,judgment};
+      try{nonSpeechDraft[task]=assembleNonSpeechDraft(task,request.text,options);}
+      catch{nonSpeechDraft[task]=assembleNonSpeechDraft(task,request.text,{reason:options.reason});}
+    }
+  }
   // Draft-only receipt for failed speech layers, partitioned by exact original
   // sentence. No extra model calls or mutation of failed/successful layers.
-  const partialSpeech = {};
+  const partialSpeech = {}, editableDraftTasks={};
   if (["local","hybrid"].includes(mode) && request.mode===mode) {
     for(const task of ["intent","sentiment"]){
       if(layers[task].status!=="failed" || !effectiveTasks.includes(task))continue;
@@ -2468,9 +2587,47 @@ export async function annotate(
       }
       let local=[];
       try{local=localSpeechPartial(task,request.text,{...localNlp,localOnly:true},judgment)?.items??[];}catch{/* Unknown sentences remain unknown. */}
-      try{const review=assemblePartialSpeech(task,request.text,remote,local);
+      const conflicts=new Set();
+      try{const review=assemblePartialSpeech(task,request.text,remote,local,conflicts);
         if(review)partialSpeech[task]=review;
+        editableDraftTasks[task]=speechEditableDraft(task,request.text,review,conflicts);
       }catch{/* Review must never turn an otherwise valid job into a failure. */}
+    }
+  }
+  Object.assign(editableDraftTasks,nonSpeechDraft);
+  // A usable manual draft does not turn an incomplete automatic layer into
+  // success. It is a separately validated candidate, including an empty
+  // manual entry when no trustworthy label or role could be recovered.
+  if(["local","hybrid"].includes(mode)&&request.mode===mode){
+    for(const task of effectiveTasks){
+      if(layers[task].status!=="failed")continue;
+      editableDraftTasks[task]??=unresolvedDraft(task,request.text,layers.segmentation.result?.items);
+    }
+  }
+  // A same-route retry was already checked against the exact source, and
+  // no fresh layer payload has reached any block in this attempt. Retain an
+  // older editable draft only for a pure transport/envelope failure; a
+  // semantic refusal, conflicting answer or usable fresh row takes priority.
+  // No historical candidate is copied into layers or the model cache.
+  if(mode==="hybrid"&&request.mode===mode&&previousResponse?.execution?.mode===mode&&
+      previousResponse.editableDraft&&completed.length&&completed.every(b=>!b.receivedPayload)){
+    for(const task of effectiveTasks){
+      const old=previousResponse.editableDraft.tasks[task],fresh=editableDraftTasks[task],
+        layer=layers[task],priorAttempt=previousResponse.layers[task]?.attempts?.at(-1);
+      if(!old?.items?.length||!fresh||fresh.items.length||layer.status!=="failed"||
+          !draftTransportFailures.has(layer.error?.code)||
+          priorAttempt?.provider!==config?.id||priorAttempt?.model!==config?.model||
+          conflicts.has(task)||disputedRanges[task]?.length||
+          !completed.every(b=>draftTransportFailures.has(b.failures[task])&&!b.valid?.[task]&&
+            !b.partialSpeechRows?.[task]?.length&&!b.partialNonSpeechRows?.[task]?.length))continue;
+      if(task==="pos"){
+        const tokens=layers.segmentation.result?.items??editableDraftTasks.segmentation?.items??[];
+        if(!sameTokenSpans(old.items,tokens)||!old.items.every((row,i)=>row.tokenItemId===tokens[i].itemId))continue;
+      }
+      editableDraftTasks[task]=structuredClone(old);
+      if(previousResponse.partialSpeechReview?.tasks?.[task])
+        partialSpeech[task]=structuredClone(previousResponse.partialSpeechReview.tasks[task]);
+      (counters.retainedEditableDraftLayers??=[]).push(task);
     }
   }
   const successful = effectiveTasks.filter(
@@ -2492,6 +2649,7 @@ export async function annotate(
           ? "partialFailure"
           : "failed",
     layers,
+    ...(Object.keys(editableDraftTasks).length && {editableDraft:{revisionId:request.revisionId,textHash:hash(request.text),tasks:editableDraftTasks}}),
     ...(Object.keys(partialSpeech).length && {partialSpeechReview:{revisionId:request.revisionId,textHash:hash(request.text),tasks:partialSpeech}}),
     ...(entityReview && { entityReview }),
     ...(independentLocalNer && {independentLocalNer}),

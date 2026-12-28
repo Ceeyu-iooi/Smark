@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { proposalDiff } from "./chatDiff.js";
 import { assist } from "./assistant.js";
 import { annotate, manual } from "./agent.js";
-import { validateResponse, requireValue } from "./contract.js";
+import { convertItems, validateResponse, requireValue } from "./contract.js";
 import { parseStrictJson } from "./json.js";
 import { runtimeRoot } from "./provider.js";
 import { enrichKeywordHints } from "./keywordHints.js";
@@ -11,6 +11,8 @@ import { enrichUieHints } from "./uieHints.js";
 import { enrichLocalStructure } from "./localStructure.js";
 import { enrichLocalOpinion } from "./localOpinion.js";
 import {localAnalysis} from "./uieHints.js";
+import {assemblePartialSpeech} from "./partialSpeechReview.js";
+import {speechEditableDraft} from "./editableDraft.js";
 import {makeLocalSentimentReview} from "./localSentimentReview.js";
 import { enrichSpelling } from "./localSpelling.js";
 
@@ -107,6 +109,20 @@ try {
         if(review){
           const candidate={...result,localSentimentReview:review};
           validateResponse(envelope.request,candidate);
+          // This legacy receipt can contain additional guarded UIE evidence.
+          // Reuse those rows without another inference; a disagreement leaves
+          // the sentence in review instead of arbitrarily preferring a label.
+          const base=result.editableDraft?.tasks?.sentiment;
+          if(base){
+            const text=envelope.request.text;
+            const extra=convertItems("sentiment",review.rows.filter(x=>x.label!==null)
+              .map(({itemText,occurrence,label})=>({itemText,occurrence,label})),text);
+            const conflicts=new Set();
+            const combined=assemblePartialSpeech("sentiment",text,[],[...base.items,...extra],conflicts);
+            candidate.editableDraft={...result.editableDraft,tasks:{...result.editableDraft.tasks,
+              sentiment:speechEditableDraft("sentiment",text,combined,conflicts)}};
+            validateResponse(envelope.request,candidate);
+          }
           result=candidate;
         }
       }catch{/* review is optional; existing results stay untouched */}

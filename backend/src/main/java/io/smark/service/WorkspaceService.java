@@ -60,7 +60,7 @@ public class WorkspaceService {
         if (value.isEmpty() || value.codePointCount(0, value.length()) > 200) throw new ApiFailure(400, "invalidTitle", "标题需为 1–200 个字符。");
         return value;
     }
-    private static String fingerprint(String text) {
+    static String fingerprint(String text) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))); }
         catch (Exception exception) { throw new IllegalStateException(exception); }
     }
@@ -512,10 +512,19 @@ public class WorkspaceService {
                 repository.one("SELECT id FROM annotationSnapshot WHERE id=? AND documentId=? AND revisionId=?", baseSnapshotId, documentId, revisionId);
             }
         }
+        JsonNode review = snapshotReview(documentId, revision, body, document, jobId, layers);
         int successfulCount = 0;
-        for (JsonNode layer : layers) if ("success".equals(layer.path("status").asText())) successfulCount++;
-        if (successfulCount == 0) throw new ApiFailure(400, "emptySnapshot", "至少需要一个有效标注层。");
-        if (successfulCount < TASKS.size() && !body.path("allowPartial").asBoolean(false)) throw new ApiFailure(409, "partialConfirmationRequired", "并非所有标注层全部成功；请明确选择保存部分结果。");
+        for (String task: TASKS)
+            if ("success".equals(layers.path(task).path("status").asText()) && SnapshotReviewState.pending(review,task)==0)
+                successfulCount++;
+        if (successfulCount == 0 && !SnapshotReviewState.hasIssues(review)
+                && !TASKS.stream().anyMatch(t -> "success".equals(layers.path(t).path("status").asText())))
+            throw new ApiFailure(400, "emptySnapshot", "至少需要一个有效标注层或真实待核对草稿。");
+        if (successfulCount < TASKS.size() && !body.path("allowPartial").asBoolean(false)) throw new ApiFailure(409, "partialConfirmationRequired", "并非所有标注层全部成功或已核对；请明确选择保存部分结果。");
+        // This metadata is not a layer; only the backend can populate it. This is
+        // backward-compatible with existing JSON task keys and avoids a destructive schema change.
+        var storedLayers = (com.fasterxml.jackson.databind.node.ObjectNode) layers.deepCopy();
+        if (review.isObject()) storedLayers.set(SnapshotReviewState.STORAGE_KEY, review);
         String snapshotId = identity(), finalJobId = jobId, finalBaseId = baseSnapshotId, finalKind = producerKind;
         JsonNode previous = document.get("snapshot") instanceof Map<?,?> prior
                 && revisionId.equals(prior.get("revisionId")) && prior.get("layers") instanceof JsonNode saved ? saved : null;
@@ -526,21 +535,91 @@ public class WorkspaceService {
             if (collaboration != null) collaboration.lockWrite(documentId);
             int changed = repository.jdbc().update("UPDATE textDocument SET currentSnapshotId=?,rowVersion=rowVersion+1,updatedAt=? WHERE id=? AND rowVersion=? AND currentRevisionId=? AND archived=FALSE", snapshotId, now(), documentId, rowVersion, revisionId);
             if (changed != 1) conflict();
-            repository.jdbc().update("INSERT INTO annotationSnapshot(id,documentId,revisionId,producerKind,baseSnapshotId,jobId,layersJson,createdAt) VALUES (?,?,?,?,?,?,?,?)", snapshotId, documentId, revisionId, finalKind, finalBaseId, finalJobId, repository.json(layers), now());
+            repository.jdbc().update("INSERT INTO annotationSnapshot(id,documentId,revisionId,producerKind,baseSnapshotId,jobId,layersJson,createdAt) VALUES (?,?,?,?,?,?,?,?)", snapshotId, documentId, revisionId, finalKind, finalBaseId, finalJobId, repository.json(storedLayers), now());
             recordAuthor(snapshotId);
             if (actor != null) collaboration.claimLocked(documentId, actor);
             // Same transaction: derived statistics counters never disagree with layersJson.
-            metrics.record(snapshotId, documentId, revisionId, layers);
+            metrics.record(snapshotId, documentId, revisionId, storedLayers);
         });
         invalidateCaches();
         return document(documentId);
+    }
+
+    private JsonNode snapshotReview(String documentId, JsonNode revision, JsonNode body, Map<String,Object> document, String candidateJobId, JsonNode layers) {
+        JsonNode candidate = candidateJobId == null ? null : receiptReview(documentId, revision, candidateJobId, body.has("reviewState"));
+        JsonNode currentReview = com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+        if (document.get("snapshot") instanceof Map<?,?> current && revision.path("id").asText().equals(current.get("revisionId"))
+                && current.get("reviewState") instanceof JsonNode state) currentReview = state;
+        if (body.path("baseSnapshotId").isTextual()) {
+            // Legacy clients can deliberately edit a historical base. Preserve its review
+            // provenance instead of silently mixing in the current snapshot's other source.
+            var base = snapshot(documentId,body.path("baseSnapshotId").asText());
+            if (revision.path("id").asText().equals(base.get("revisionId")))
+                currentReview = base.get("reviewState") instanceof JsonNode state ? state
+                        : com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+        }
+        if (body.has("reviewState")) {
+            JsonNode submitted = body.path("reviewState");
+            String sourceId = submitted.path("sourceJobId").asText("");
+            if (!sourceId.matches("[A-Za-z0-9_-]{1,36}"))
+                throw new ApiFailure(400,"invalidReviewState","无效的待核对来源。");
+            if (candidateJobId != null && !candidateJobId.equals(sourceId))
+                throw new ApiFailure(409,"reviewSourceChanged","待核对来源已改变，请重新打开原候选。");
+            var trusted = candidateJobId==null ? receiptReview(documentId, revision, sourceId, true)
+                    : (com.fasterxml.jackson.databind.node.ObjectNode)candidate;
+            String text=revision.path("textBody").asText();
+            return SnapshotReviewState.validate(submitted, trusted, text.codePointCount(0,text.length()));
+        }
+        if (candidate != null) {
+            if (currentReview.isObject() && currentReview.path("sourceJobId").asText().equals(candidateJobId)) return currentReview;
+            return candidate; // new source: all issues start pending
+        }
+        // An explicitly selected new strict automatic receipt may replace the
+        // older draft only when every old warning's task has genuinely passed.
+        // This is replacement, not an implicit user-reviewed decision; the
+        // original immutable snapshot retains its original issue register.
+        if (body.path("candidateId").isTextual() && SnapshotReviewState.coveredByReplacement(currentReview,layers))
+            return com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+        // Old clients may not know reviewState. Never silently erase checks when
+        // re-saving an existing snapshot. A different revision never inherits.
+        return currentReview;
+    }
+
+    private com.fasterxml.jackson.databind.node.ObjectNode receiptReview(String documentId, JsonNode revision, String sourceId, boolean explicitlySubmitted) {
+        var row = repository.one("SELECT * FROM annotationJob WHERE id=? AND documentId=? AND revisionId=?", sourceId, documentId, revision.path("id").asText());
+        JsonNode response = repository.parse(row.get("responseJson"));
+        boolean legacy = !response.has("editableDraft") && response.hasNonNull("partialSpeechReview");
+        if (!response.hasNonNull("editableDraft") && !legacy) return null;
+        if (!List.of("success","partialFailure","failed").contains(row.get("state")))
+            throw new ApiFailure(409,"candidateUnavailable","待核对草稿来自尚未结束的任务。");
+        JsonNode request = repository.parse(row.get("requestJson"));
+        if (legacy) {
+            // PR121 had trustworthy per-sentence coverage but no editableDraft.
+            // Reuse the Node contract's exact sentence/span/label checks, with no
+            // model dispatch. Do not let an invalid old hint block legacy manual saves.
+            try {
+                var validated = bridge.invoke(Map.of("action","validateAutomatic","request",request,"response",response),false);
+                for (String field:List.of("requestId","revisionId","textHash","partialSpeechReview"))
+                    if (!validated.path(field).equals(response.path(field)))
+                        throw new ApiFailure(400,"invalidReviewState","历史候选回执无法核对。");
+                response = SnapshotReviewState.legacyDraft(validated);
+            } catch (ApiFailure failure) {
+                if (explicitlySubmitted) throw failure;
+                return null;
+            }
+        }
+        return SnapshotReviewState.fromReceipt(sourceId, request,response,revision);
     }
 
     public Map<String, Object> snapshot(String documentId, String snapshotId) {
         if (collaboration != null) collaboration.requireRead(documentId);
         Map<String, Object> snapshot = repository.one("SELECT * FROM annotationSnapshot WHERE id=? AND documentId=?", snapshotId, documentId);
         JsonNode layers = repository.parse(snapshot.remove("layersJson"));
-        snapshot.put("layers", layers);
+        JsonNode review = SnapshotReviewState.metadata(layers);
+        var visibleLayers = layers.deepCopy();
+        if (visibleLayers instanceof com.fasterxml.jackson.databind.node.ObjectNode object) object.remove(SnapshotReviewState.STORAGE_KEY);
+        snapshot.put("layers", visibleLayers);
+        if (review.isObject()) snapshot.put("reviewState", review);
         snapshot.put("statistics", layerStatistics(layers));
         snapshot.put("revision", repository.one("SELECT * FROM textRevision WHERE id=? AND documentId=?", snapshot.get("revisionId"), documentId));
         return snapshot;
@@ -562,7 +641,15 @@ public class WorkspaceService {
             JsonNode layer = layers.path(task);
             Map<String, Object> metrics = new LinkedHashMap<>();
             String state = layer.path("status").asText("notRequested");
+            long pendingReview = SnapshotReviewState.pending(SnapshotReviewState.metadata(layers),task);
             metrics.put("status", state);
+            if (pendingReview>0) {
+                metrics.put("pendingReview",pendingReview);
+                metrics.put("reviewStatus","pending");
+            } else if (SnapshotReviewState.metadata(layers).path("tasks").has(task)) {
+                metrics.put("pendingReview",0);
+                metrics.put("reviewStatus","reviewed");
+            }
             if (state.equals("success")) {
                 JsonNode items = layer.path("result").path("items");
                 metrics.put("itemCount", items.size());
@@ -705,7 +792,7 @@ public class WorkspaceService {
             }
             for (String task : itemCounts.keySet()) {
                 JsonNode layer = layers.path(task);
-                if (!"success".equals(layer.path("status").asText())) continue;
+                if (!"success".equals(layer.path("status").asText()) || SnapshotReviewState.unresolved(layers,task)) continue;
                 coverage.merge(task, 1, Integer::sum);
                 JsonNode items = layer.path("result").path("items"); itemCounts.merge(task, items.size(), Integer::sum);
                 for (JsonNode item : items) {

@@ -2,6 +2,7 @@ package io.smark.data;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.smark.service.WorkspaceService;
+import io.smark.service.SnapshotReviewState;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -78,7 +79,7 @@ public class SnapshotMetricsStore {
         List<KeywordMetric> keywords = new ArrayList<>();
         for (String task : WorkspaceService.TASKS) {
             JsonNode layer = layers.path(task);
-            if (!"success".equals(layer.path("status").asText())) continue;
+            if (!"success".equals(layer.path("status").asText()) || SnapshotReviewState.unresolved(layers,task)) continue;
             JsonNode items = layer.path("result").path("items");
             layerMetrics.add(new LayerMetric(task, items.size()));
             Map<String, Integer> byLabel = new LinkedHashMap<>();

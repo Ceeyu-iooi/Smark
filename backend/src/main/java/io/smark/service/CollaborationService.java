@@ -272,7 +272,7 @@ public class CollaborationService {
                    (SELECT COUNT(*) FROM workspaceUser WHERE active=TRUE) AS members
               FROM textDocument d LEFT JOIN annotationAssignment a ON a.documentId=d.id
              WHERE d.archived=FALSE AND
-            """.formatted(DocumentQueries.ANNOTATED_CURRENT) + sharedScope);
+            """.formatted(DocumentQueries.HAS_ANNOTATION_WORK) + sharedScope);
     }
 
     // Preserve two-person acceptance for self-claimed work, including single-account installs.

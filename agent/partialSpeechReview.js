@@ -86,7 +86,7 @@ export function modelPartialSpeech(task,payload,text) {
  * exact whole-document source sentence is the only accepted unit; chunk edges
  * and repeated substrings are never automatically shifted to another sentence.
  * Conflicting labels across attempts or sources abstain for that sentence. */
-export function assemblePartialSpeech(task,text,remote,local) {
+export function assemblePartialSpeech(task,text,remote,local,conflicts) {
   const units=sentenceRanges(text),byRange=new Map(units.map(u=>[keyOf(u),u]));
   const map=new Map(),blocked=new Set();
   for(const [source,items] of [["model",remote],["local",local]]){
@@ -95,7 +95,7 @@ export function assemblePartialSpeech(task,text,remote,local) {
       if(!unit||unit.itemText!==item.itemText||span.surfaceText!==unit.itemText||!labels[task].includes(item.label))continue;
       const key=keyOf(span);if(blocked.has(key))continue;
       const old=map.get(key);
-      if(old&&old.label!==item.label){map.delete(key);blocked.add(key);continue;}
+      if(old&&old.label!==item.label){map.delete(key);blocked.add(key);conflicts?.add(key);continue;}
       if(old)old.sources.add(source);else map.set(key,{label:item.label,sources:new Set([source])});
     }
   }
