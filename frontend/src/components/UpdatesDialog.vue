@@ -9,11 +9,11 @@ const props = defineProps({ ready: Boolean });
 const emit = defineEmits(["explore"]);
 // Newest first. Editions are independent of the server's patch release number.
 const editions = [{
-  id:"0.1.3.1-12",tag:"Preview",
+  id:"0.1.4-0",tag:"0.1.4",
   cards:[
-    {title:"谁在标注",text:"首次标注的文本自动归入我的任务。已有候选的文本不再列入待分配。",target:"library",action:"打开文本库"},
-    {title:"分配与保存分开看",text:"团队进度同时显示谁负责、标到哪一步。管理员点分配文本即可挑选无人负责的文本。",target:"collaboration",action:"查看团队任务"},
-    {title:"从类别找到原文",text:"在统计概览看实体构成，在单篇文本统计里选择类别、核对原文位置。",target:"statistics",action:"查看统计"}
+    {title:"从统计回到原文",text:"逐篇比较实体分布，选择一个类别就能查看它在原文中的位置。",target:"statistics",action:"查看统计"},
+    {title:"在原文里校对",text:"完成自动标注后，直接在原文上改签。打开灵动球，逐条核对助手的修改建议。",target:"library",action:"打开文本库"},
+    {title:"谁在标注",text:"无人负责的文本首次产生有效标注后，自动归入标注员的任务。团队进度分开显示分配与保存状态。",target:"collaboration",action:"查看团队任务"}
   ]
 }, ...[
   ["0.1.3.1","你好，Smark","启用新的图标和字标，拖入多个文件即可开始导入。"],
@@ -61,7 +61,7 @@ defineExpose({ show });
     </nav>
     <div class="stories" :key="selected.id">
       <article v-for="(card,i) in selected.cards" :key="card.title">
-        <div v-if="selected.tag==='Preview'" class="new-poster" aria-hidden="true">
+        <div v-if="selected.id === editions[0].id" class="new-poster" aria-hidden="true">
           <svg v-if="i===0" viewBox="0 0 240 148">
             <rect x="26" y="20" width="188" height="108" rx="16" fill="white"/>
             <g v-for="row in 5" :key="row">

@@ -2,7 +2,7 @@
   <img src="frontend/src/assets/smark-logo.png" width="100" height="100" alt="Smark 标识">
   <h1>Smark</h1>
   <p>中文文本标注工作台 · 协作标注，核对原文，导出 JSON 或 CSV</p>
-  <a href="https://github.com/Ceeyu-iooi/Smark/releases/latest"><img src="https://img.shields.io/badge/release-0.1.3.1-087970?style=flat-square" alt="发布版本 0.1.3.1"></a>
+  <a href="https://github.com/Ceeyu-iooi/Smark/releases/latest"><img src="https://img.shields.io/badge/release-0.1.4-087970?style=flat-square" alt="发布版本 0.1.4"></a>
   <img src="https://img.shields.io/badge/local-Windows_x64-314761?style=flat-square" alt="本机运行 Windows x64">
   <img src="https://img.shields.io/badge/server-Docker_Compose-3675ad?style=flat-square" alt="服务器部署 Docker Compose">
   <img src="https://img.shields.io/badge/stack-Vue_·_Spring_Boot_·_MySQL-087970?style=flat-square" alt="Vue、Spring Boot 和 MySQL">

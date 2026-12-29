@@ -66,7 +66,7 @@ try {
       return route.fulfill({json:doc});
     }
     const statistics={documentCount:1,savedCount:doc.snapshot?1:0,itemCounts:{},entityLabels:{}};
-    const data={"/auth/me":{id:"demo",username:"demo",role:"member",authEnabled:true,seenEditions:["0.1.3.1-12"]},
+    const data={"/auth/me":{id:"demo",username:"demo",role:"member",authEnabled:true,seenEditions:["0.1.4-0"]},
       "/workspace":{documents:[doc],jobs:[job],statistics,meta:{}},"/jobs":[job],["/jobs/"+jobId]:job,
       "/meta":{},"/models":{providers:[]},"/statistics":statistics,"/documents":{rows:[doc],total:1,page:1,size:16},
       ["/documents/"+doc.id]:doc,["/documents/"+doc.id+"/revisions"]:{revisions:[doc.revision],snapshots:doc.snapshot?[doc.snapshot]:[]}};
