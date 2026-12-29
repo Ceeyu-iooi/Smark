@@ -12,7 +12,7 @@ const name=code=>entityNames[code]||labelNames[code]||code;
 const labelOptions=computed(()=>layerLabels[props.task]);
 const limit=ref(12),form=ref(null),formError=ref(""),partition=ref(""),partitionOpen=ref(false);
 const ordinary=()=>!["segmentation","paragraphs","pos"].includes(props.task);
-watch(()=>props.task,()=>{form.value=null;partitionOpen.value=false;limit.value=12;formError.value="";});
+watch([()=>props.task,()=>props.text],()=>{form.value=null;partitionOpen.value=false;limit.value=12;formError.value="";});
 function ensureEditing(){if(!props.editing)emit("edit");}
 function newForm(issue){
   if(!ordinary()) {
@@ -69,6 +69,7 @@ function submit(){
   if(task==="keywords"&&rows.length>=10&&f.index<0){formError.value="关键词最多 10 项。";return;}
   if(f.index<0)rows.push(row);else rows[f.index]=row;
   if(new Set(rows.map(r=>JSON.stringify(r))).size!==rows.length){formError.value="该标注已存在。";return;}
+  ensureEditing();
   emit("replace",rows,{start:f.start,end:f.end});form.value=null;
 }
 function remove(index){ensureEditing();const rows=[...(props.raw||[])];rows.splice(index,1);emit("replace",rows);}
@@ -83,16 +84,18 @@ function openPartition(){
 }
 function savePartition(){
   if(props.task==="segmentation"){
-    const parsed=parseWords(props.text,partition.value);if(parsed.error){formError.value=parsed.error;return;}emit("replace",parsed.words);
+    const parsed=parseWords(props.text,partition.value);if(parsed.error){formError.value=parsed.error;return;}
+    ensureEditing();emit("replace",parsed.words);
   }else{
     const starts=partition.value.split(/[,，\s]+/u).filter(Boolean).map(Number);
     if(!starts.length||starts[0]!==0||starts.some((start,i)=>!Number.isSafeInteger(start)||start<0||start>=chars.value.length||(i&&start<=starts[i-1]))){formError.value="起点应从 0 开始、按原文顺序严格递增。";return;}
+    ensureEditing();
     emit("replace",starts.map((start,i)=>({itemText:chars.value.slice(start,starts[i+1]??chars.value.length).join("")})));
   }
   formError.value="";partitionOpen.value=false;
 }
 function selectPos(index,label){
-  if(!labelOptions.value.includes(label))return;
+  if(label!==""&&!labelOptions.value.includes(label))return;
   ensureEditing();
   const rows=props.segmentation.map((_,i)=>({tokenIndex:i,label:props.raw?.[i]?.label||""}));
   rows[index].label=label;emit("replace",rows);

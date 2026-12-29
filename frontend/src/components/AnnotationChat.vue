@@ -348,7 +348,7 @@ async function copy(text){
         <p v-if="line.role==='user'" class="user"><small v-if="line.revision&&line.revision!==document.currentRevisionId">来自旧修订 · </small>{{line.text}}</p>
         <article v-else class="answer">
           <div class="byline">
-            <span class="assistant-orb"><OrbFace state="idle"/></span><strong>{{line.local?"本地整理":line.model}}</strong>
+            <span class="assistant-orb"><OrbFace state="idle" static/></span><strong>{{line.local?"本地整理":line.model}}</strong>
             <small v-if="line.elapsedMs!=null">{{seconds(line.elapsedMs)}}</small>
           </div>
           <details v-if="line.reasoning"><summary>已思考 {{line.thinkingMs!=null?seconds(line.thinkingMs):''}}</summary><p>{{line.reasoning}}</p></details>

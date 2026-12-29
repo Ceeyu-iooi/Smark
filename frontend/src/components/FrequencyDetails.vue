@@ -119,7 +119,7 @@ const legendColors = computed(() => new Map(
     <section v-if="selected" class="frequency-evidence">
       <header>
         <strong>{{ name(selected) }}</strong
-        ><span class="badge text-bg-light"
+        ><span class="badge evidence-count-badge"
           >{{ selected.count }} 次 · 原文证据</span
         >
       </header>
@@ -158,21 +158,27 @@ const legendColors = computed(() => new Map(
 .frequency-chart-column { display:grid; grid-template-rows:auto minmax(0,1fr); }
 .frequency-details .frequency-evidence {
   margin:8px 10px 14px;
-  background:#fff;
-  color:#172236;
-  border:1px solid #dae5ef;
+  background:var(--raised);
+  color:var(--text);
+  border:1px solid var(--line);
   border-radius:16px;
-  box-shadow:0 4px 14px #24426b0d;
+  box-shadow:var(--shadow-xs);
   transition:border-color .2s ease, box-shadow .2s ease;
 }
 .frequency-details .frequency-evidence:is(:hover,:focus-within) {
-  border-color:#88baff;
-  box-shadow:0 0 0 3px #408bff10,0 6px 14px #1b64cb19;
+  border-color:var(--accent-line);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 12%,transparent),var(--shadow-sm);
 }
-.frequency-evidence .evidence-occurrence { color:#25364d; }
-.frequency-evidence .evidence-occurrence small { color:#0065bf; }
-.frequency-evidence .caption { color:#566981; }
-.frequency-evidence .evidence-occurrence:hover { background:#eff7ff; }
+.frequency-evidence .evidence-count-badge {
+  background:var(--bg-muted);
+  color:var(--text-2);
+  border:1px solid var(--line);
+  font-weight:500;
+}
+.frequency-evidence .evidence-occurrence { color:var(--text); }
+.frequency-evidence .evidence-occurrence small { color:var(--accent); }
+.frequency-evidence .caption { color:var(--text-2); }
+.frequency-evidence .evidence-occurrence:hover { background:var(--accent-soft); }
 @media (prefers-reduced-motion:reduce) { .frequency-details .frequency-evidence {transition:none} }
 .frequency-donut-legend button { gap: .5rem; min-width: 0; }
 .frequency-donut-legend button > span { min-width: 0; overflow-wrap:anywhere; text-align:start; }

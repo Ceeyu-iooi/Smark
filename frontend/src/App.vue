@@ -148,7 +148,7 @@ async function switchAccount() {
 }
 function shortcut(event) {
   if (editing.value && !event.isComposing && !event.altKey &&
-      (event.ctrlKey || event.metaKey) && !document.querySelector("dialog[open]") &&
+      (event.ctrlKey || event.metaKey) && !document.querySelector("dialog:modal") &&
       !event.target.closest('input,textarea,select,[contenteditable="true"]') &&
       ["z", "y"].includes(event.key.toLowerCase())) {
     event.preventDefault();
@@ -156,7 +156,7 @@ function shortcut(event) {
     return;
   }
   if (
-    document.querySelector("dialog[open]") ||
+    document.querySelector("dialog:modal") ||
     !event.altKey ||
     event.ctrlKey ||
     event.metaKey ||
@@ -810,7 +810,7 @@ async function archiveDocument(document, archived) {
       }
       current.value = updated;
     }
-    if (archived) removedRow.value = {id: document.id};
+    removedRow.value = {id: document.id, archived, at: Date.now()};
     await refresh();
     notice.value = archived ? "文本已归档，可在归档列表恢复。" : "文本已恢复。";
   } catch (error) {
@@ -1223,6 +1223,11 @@ function draftItems(task) {
       if (text.slice(cursor, end).join("") === item.itemText)
         spans = [{ start: cursor, end, surfaceText: item.itemText }];
       cursor = end;
+    } else if (task === "paragraphs") {
+      const end = cursor + Array.from(item.itemText).length;
+      if (text.slice(cursor, end).join("") === item.itemText)
+        spans = [{ start: cursor, end, surfaceText: item.itemText }];
+      cursor = end;
     } else {
       let starts = positions(displayText.value, item.itemText);
       if (task !== "keywords")
@@ -1344,6 +1349,8 @@ function cancelDraft() {
   editing.value = false;
   conflictPending.value = false;
   conflictReviewed.value = true;
+  editorLayerOpen.value = null;
+  pickedReviewIssue.value = null;
   clearSelection();
   focusedIds.value = [];
   actionError.value = "";
@@ -2081,7 +2088,7 @@ const chatting=ref(false), chatLoaded=ref(false), overText=ref(false);
 watch(chatting,visible=>{if(visible)chatLoaded.value=true;});
 const assistantAvailable=computed(()=>page.value==="workspace" && current.value && canAnnotate.value &&
   !isHistorical.value && !sourceEditing.value && !processing.value &&
-  !current.value.archived && !conflictPending.value);
+  !current.value.archived && !conflictPending.value && conflictReviewed.value);
 const canAssist=computed(()=>assistantAvailable.value && !saving.value);
 const assistantLayers=computed(()=>editing.value?draftLayers.value:rawFromLayers(visibleLayers.value,displayText.value));
 watch([()=>current.value?.id,()=>current.value?.currentRevisionId,()=>page.value],()=>{
@@ -2090,10 +2097,20 @@ watch([()=>current.value?.id,()=>current.value?.currentRevisionId,()=>page.value
   overText.value=false;
 });
 async function applySuggestion({task,items,additional=[]},done){
-  if(!canAssist.value)return;
+  if(!canAssist.value){done?.(false,"当前状态暂不可直接保存，请在工作区核对。");return;}
   if(!editing.value)beginEditing(task);
-  if(!editing.value)return;
+  if(!editing.value){done?.(false,"请先在工作区进入编辑状态。");return;}
   const edits=[{task,items},...additional];
+  const candidateLayers=JSON.parse(JSON.stringify(draftLayers.value));
+  for (const edit of edits) {
+    candidateLayers[edit.task]=JSON.parse(JSON.stringify(edit.items));
+    if(edit.task==="segmentation")delete candidateLayers.pos;
+  }
+  if (savedDraft !== null && draftSignature({layers:candidateLayers,review:reviewDraft.value}) === savedDraft) {
+    notice.value = alreadySaved;
+    done?.(true, "");
+    return;
+  }
   remember(task,edits.map(edit=>edit.task));
   for (const edit of edits) {
     draftLayers.value[edit.task]=JSON.parse(JSON.stringify(edit.items));
@@ -2105,9 +2122,9 @@ async function applySuggestion({task,items,additional=[]},done){
   allowPartial.value=true;
   const previous=current.value.currentSnapshotId;
   await saveAnnotation();
-  done(current.value?.currentSnapshotId!==previous && !actionError.value,actionError.value);
+  done?.(current.value?.currentSnapshotId!==previous && !actionError.value,actionError.value);
 }
-watch([candidate,current],()=>{
+watch([candidate,current,page],()=>{
   if(page.value!=="workspace"||editing.value||sourceEditing.value||isHistorical.value||processing.value||saving.value)return;
   const initial=draftFromReceipt(current.value,candidate.value,{canAnnotate:canAnnotate.value});
   if(initial) {
@@ -2541,7 +2558,7 @@ watch([candidate,current],()=>{
                   @focus="focusInsight"
                 >
                   <template #editor>
-                    <LayerReviewEditor v-if="activeManualEditor" :key="activeLayer" :task="activeLayer" :text="displayText"
+                    <LayerReviewEditor v-if="activeManualEditor" :key="(current?.id||'')+':'+(current?.currentRevisionId||'')+':'+activeLayer" :task="activeLayer" :text="displayText"
                       :items="manualEditorItems" :raw="manualEditorRaw" :segmentation="manualEditorTokens"
                       :issues="activeReviewIssues" :picked-issue="pickedReviewIssue"
                       :editable="canAnnotate && !isHistorical && !current.archived && !saving" :editing="editing"

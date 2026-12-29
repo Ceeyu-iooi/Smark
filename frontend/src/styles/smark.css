@@ -11,7 +11,7 @@
 .workspace-app .extraction-groups .tag-group>button.utility-button{
  background:var(--wash,hsl(var(--hue) 76% 55%/.13));color:var(--tag,hsl(var(--hue) 66% 31%));border:0;box-shadow:none;min-width:0;padding:7px 2px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
 }
-[data-theme=dark] .workspace-app .extraction-groups .tag-group>button.utility-button{color:hsl(var(--hue) 76% 80%)}
+[data-theme=dark] .workspace-app .extraction-groups .tag-group>button.utility-button{color:var(--tag,hsl(var(--hue) 76% 80%))}
 #save-options button.danger-text{color:var(--bs-danger)}
 .history-flyout.speech{overflow:visible}
 .speech.above:before{top:auto;bottom:-8px;transform:translateX(-50%) rotate(225deg)}
