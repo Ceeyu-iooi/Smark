@@ -92,3 +92,49 @@ test("legacy direct cross-mode retry discards advisory draft but validates all s
  await assert.rejects(rerun(invalid,undefined),{code:"invalidSavedSpan"});
  assert.equal((await rerun(r,"local")).layers.intent.status,"success");
 });
+
+test("local speech ignores isolated dates and closing punctuation without inventing labels",async()=>{
+  const request=q("订单已经提交。2024年2月29日。）。订单已经提交。","local",["sentiment","intent"]);
+  const r=await run(request);
+  for(const task of request.tasks){
+    const items=r.layers[task].result.items;
+    assert.deepEqual(items.map(i=>i.spans[0].start),[0,20]);
+    assert.ok(!r.editableDraft?.tasks[task]);
+    const tampered=structuredClone(r);
+    tampered.layers[task].result.items.pop();
+    assert.throws(()=>validateResponse(request,tampered),{code:"incompleteLayer"});
+  }
+  assert.equal(r.execution.networkCalls,0);
+});
+test("real gaps stay reviewable alongside metadata, including after emoji",async()=>{
+  const request=q("🔥订单已经提交。2024年2月29日。）。体感有点玄。","local",["sentiment","intent"]);
+  const r=await run(request);
+  for(const task of request.tasks){
+    const draft=r.editableDraft.tasks[task];
+    assert.equal(draft.items.length,1);
+    assert.deepEqual(draft.issues,[{start:21,end:27,reason:"missingSentence"}]);
+  }
+});
+
+test("switching mode to retry another layer retains locally validated speech gaps",async()=>{
+  const request=q("订单已经提交。2024年2月29日。）。","local",["sentiment","intent","ner"]);
+  const old=await run(request);
+  assert.equal(old.layers.ner.status,"failed");
+  const retry={...request,mode:"model"};
+  const result=await annotate(retry,c,{mode:"model",previousMode:"local",previousResponse:old,
+    useCache:false,providerCall:async()=>({payload:{ner:[]},log:{}})});
+  validateResponse(retry,result);
+  for(const task of ["sentiment","intent"])assert.deepEqual(result.layers[task],old.layers[task]);
+});
+
+test("structural exemptions never certify empty layers or erase unresolved content",async()=>{
+  for(const text of ["2024年2月29日。）。","体感有点玄。2024年2月29日。）。"]){
+    const r=await run(q(text,"local",["sentiment","intent"]));
+    for(const task of ["sentiment","intent"]){
+      assert.equal(r.layers[task].status,"failed");
+      const {issues}=r.editableDraft.tasks[task];
+      assert.ok(issues.length);
+      if(text.startsWith("体感")) assert.deepEqual(issues,[{start:0,end:6,reason:"missingSentence"}]);
+    }
+  }
+});

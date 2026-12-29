@@ -1,3 +1,4 @@
+import { structuralSentence } from "./speechStructure.js";
 import { speechEvidence } from "./speechEvidence.js";
 import { contactReport, documentarySentences, isCaseRecord, recordAct } from "./localRecord.js";
 import { convertItems, requireValue, validateCoverage } from "./contract.js";
@@ -230,13 +231,14 @@ export function sentimentSentenceDecision(text,evidence,sentences) {
 }
 export function localSentimentItems(text,evidence) {
   const sentences=sourceSentences(text), decide=sentimentSentenceDecision(text,evidence,sentences);
-  const raw=sentences.map(sentence=>{
+  const raw=sentences.flatMap(sentence=>{
     const label=decide(sentence);
+    if (!label && evidence?.allowStructuralGaps && structuralSentence(sentence.itemText)) return [];
     requireValue(label, "localSentimentUncertain", "此句情感依据不足，请人工核对。");
     return {...sentence,label};
   });
   requireValue(raw.length, "localSentimentUncertain");
   const items = convertItems("sentiment", raw, text);
-  validateCoverage("sentiment", items, text);
+  validateCoverage("sentiment", items, text, evidence?.allowStructuralGaps);
   return items;
 }

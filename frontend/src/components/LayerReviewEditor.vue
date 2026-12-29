@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { issueNames, layerLabels, roleNames, sourceSelection } from "../editableReview.js";
 import { taskNames, entityNames, labelNames } from "../api.js";
 import { parseWords } from "../manualDraft.js";
@@ -13,6 +13,16 @@ const labelOptions=computed(()=>layerLabels[props.task]);
 const limit=ref(12),form=ref(null),formError=ref(""),partition=ref(""),partitionOpen=ref(false);
 const ordinary=()=>!["segmentation","paragraphs","pos"].includes(props.task);
 watch([()=>props.task,()=>props.text],()=>{form.value=null;partitionOpen.value=false;limit.value=12;formError.value="";});
+const rangeForm=ref(null);
+watch(form, async value=>{
+  if(!value)return;
+  await nextTick();
+  const node=rangeForm.value;
+  if(!node || value!==form.value)return;
+  const control=(value.start!=null && node.querySelector("select, input[aria-label='标注类别']")) || node.querySelector("input");
+  control?.focus({preventScroll:true});
+  node.scrollIntoView({block:node.offsetHeight>window.innerHeight/2 ? "start" : "center",behavior:"instant"});
+});
 function ensureEditing(){if(!props.editing)emit("edit");}
 function newForm(issue){
   if(!ordinary()) {
@@ -67,6 +77,10 @@ function submit(){
   }
   const rows=[...(props.raw||[])];
   if(task==="keywords"&&rows.length>=10&&f.index<0){formError.value="关键词最多 10 项。";return;}
+  if(["sentiment","intent","semantic"].includes(task) && props.items?.some((item,index)=>
+    index!==f.index && item.spans.some(s=>s.start<f.end && f.start<s.end))){
+    formError.value="范围与已有标注重叠，请调整位置或修改已有标注。";return;
+  }
   if(f.index<0)rows.push(row);else rows[f.index]=row;
   if(new Set(rows.map(r=>JSON.stringify(r))).size!==rows.length){formError.value="该标注已存在。";return;}
   ensureEditing();
@@ -107,8 +121,35 @@ const caption=item=>name(item.label)||"";
   <section class="layer-review-editor">
     <strong v-if="issues.length">{{ pending ? "生成完成 · 待复核" : "已人工核对" }}</strong>
     <strong v-else>{{ taskNames[task] }} · 人工标注</strong>
-    <p v-if="issues.length" class="caption">{{ issues.length-pending }} 处已核对 · {{ pending }} 处待复核。未核对不等于错误，可先保存现有结果。</p>
+    <p v-if="pending" class="caption">{{ issues.length-pending }} 处已核对 · {{ pending }} 处待复核。可先保存现有结果。</p>
+    <p v-else-if="issues.length" class="caption">共 {{ issues.length }} 处，均已核对。</p>
     <p v-else class="caption">选择原文位置或直接填写证据，编辑后由保存操作确认。</p>
+    <form v-if="editable && form" ref="rangeForm" class="manual-review-form" @submit.prevent="submit">
+      <p v-if="formError" role="alert" class="caption">{{ formError }}</p>
+      <p class="caption">原文位置（0 起始、含起点不含终点；emoji 为一个字符）</p>
+      <div class="manual-range"><label>起点<input v-model.number="form.start" type="number" min="0" :max="chars.length-1" class="form-control form-control-sm" required aria-label="原文起点"></label>
+        <label>终点<input v-model.number="form.end" type="number" :min="1" :max="chars.length" class="form-control form-control-sm" required aria-label="原文终点"></label></div>
+      <p class="caption range-preview">{{ rangeLabel(form.start,form.end) }}</p>
+      <label v-if="labelOptions">类别<select v-model="form.label" class="form-select form-select-sm" required aria-label="标注类别"><option value="">选择类别</option><option v-for="code in labelOptions" :key="code" :value="code">{{ name(code) }}</option></select></label>
+      <label v-else-if="['relations','events'].includes(task)">类别<input v-model="form.label" maxlength="80" class="form-control form-control-sm" required aria-label="标注类别"></label>
+      <template v-if="task==='errors'">
+        <label>修改建议<input v-model="form.suggestion" class="form-control form-control-sm" maxlength="1000" placeholder="留空表示删除"></label>
+        <label>说明<textarea v-model="form.explanation" class="form-control form-control-sm" maxlength="1000"/></label>
+      </template>
+      <template v-if="['relations','events'].includes(task)">
+        <div v-for="(role,i) in form.roles" :key="i" class="manual-range">
+          <label v-if="task==='events'">角色<select v-model="role.key" class="form-select form-select-sm"><option v-for="(title,key) in roleNames" :value="key">{{ title }}</option></select></label>
+          <span v-else>{{ roleNames[role.key] }}</span>
+          <label>起点<input v-model.number="role.start" class="form-control form-control-sm" type="number" min="0" required></label>
+          <label>终点<input v-model.number="role.end" class="form-control form-control-sm" type="number" min="1" required></label>
+          <button type="button" class="text-action" @click="form.roles.splice(i,1)">移除位置</button>
+        </div>
+        <button v-if="task==='events'" type="button" class="text-action" @click="form.roles.push({key:'subject',start:null,end:null})">添加角色</button>
+        <template v-else><button type="button" class="text-action" @click="form.roles.push({key:'subject',start:null,end:null})">添加主体位置</button>
+          <button type="button" class="text-action" @click="form.roles.push({key:'object',start:null,end:null})">添加客体位置</button></template>
+      </template>
+      <button class="text-action" type="submit">应用修改</button><button type="button" class="text-action" @click="form=null">取消</button>
+    </form>
     <section v-if="issues.length" class="review-issues">
       <article v-for="(issue,index) in issues.slice(0,limit)" :key="issue.start+':'+issue.end+':'+issue.reason" class="review-issue">
         <button type="button" class="evidence-entry" @click="emit('locate',issue)">
@@ -147,32 +188,7 @@ const caption=item=>name(item.label)||"";
         <label>{{ task==='segmentation'?'每行一个词（完整覆盖原文）':'各段起点（0 起始码点、用逗号分隔）' }}<textarea v-model="partition" class="form-control" rows="5"/></label>
         <button class="text-action" type="submit">应用修改</button><button class="text-action" type="button" @click="partitionOpen=false">取消</button>
       </form>
-      <form v-if="form" class="manual-review-form" @submit.prevent="submit">
-        <p class="caption">原文位置（0 起始、含起点不含终点；emoji 为一个字符）</p>
-        <div class="manual-range"><label>起点<input v-model.number="form.start" type="number" min="0" :max="chars.length-1" class="form-control form-control-sm" required aria-label="原文起点"></label>
-          <label>终点<input v-model.number="form.end" type="number" :min="1" :max="chars.length" class="form-control form-control-sm" required aria-label="原文终点"></label></div>
-        <p class="caption">{{ rangeLabel(form.start,form.end) }}</p>
-        <label v-if="labelOptions">类别<select v-model="form.label" class="form-select form-select-sm" required aria-label="标注类别"><option value="">选择类别</option><option v-for="code in labelOptions" :key="code" :value="code">{{ name(code) }}</option></select></label>
-        <label v-else-if="['relations','events'].includes(task)">类别<input v-model="form.label" maxlength="80" class="form-control form-control-sm" required aria-label="标注类别"></label>
-        <template v-if="task==='errors'">
-          <label>修改建议<input v-model="form.suggestion" class="form-control form-control-sm" maxlength="1000" placeholder="留空表示删除"></label>
-          <label>说明<textarea v-model="form.explanation" class="form-control form-control-sm" maxlength="1000"/></label>
-        </template>
-        <template v-if="['relations','events'].includes(task)">
-          <div v-for="(role,i) in form.roles" :key="i" class="manual-range">
-            <label v-if="task==='events'">角色<select v-model="role.key" class="form-select form-select-sm"><option v-for="(title,key) in roleNames" :value="key">{{ title }}</option></select></label>
-            <span v-else>{{ roleNames[role.key] }}</span>
-            <label>起点<input v-model.number="role.start" class="form-control form-control-sm" type="number" min="0" required></label>
-            <label>终点<input v-model.number="role.end" class="form-control form-control-sm" type="number" min="1" required></label>
-            <button type="button" class="text-action" @click="form.roles.splice(i,1)">移除位置</button>
-          </div>
-          <button v-if="task==='events'" type="button" class="text-action" @click="form.roles.push({key:'subject',start:null,end:null})">添加角色</button>
-          <template v-else><button type="button" class="text-action" @click="form.roles.push({key:'subject',start:null,end:null})">添加主体位置</button>
-            <button type="button" class="text-action" @click="form.roles.push({key:'object',start:null,end:null})">添加客体位置</button></template>
-        </template>
-        <button class="text-action" type="submit">应用修改</button><button type="button" class="text-action" @click="form=null">取消</button>
-      </form>
-      <p v-if="formError" role="alert" class="caption">{{ formError }}</p>
+      <p v-if="formError && !form" role="alert" class="caption">{{ formError }}</p>
     </template>
   </section>
 </template>
@@ -183,6 +199,7 @@ const caption=item=>name(item.label)||"";
 .evidence-entry span{overflow-wrap:anywhere;white-space:pre-wrap;max-height:4.4em;overflow:auto;}
 .review-actions{display:flex;gap:10px;flex-wrap:wrap;}
 .manual-review-form{display:grid;gap:8px;margin-top:8px;}
+.range-preview{max-height:6em;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;}
 .manual-review-form label{min-width:0;flex:1;font-size:12px;}
 .manual-range,.manual-pos-row{display:flex;gap:6px;align-items:center;}
 .manual-pos-row span{flex:1;min-width:0;overflow-wrap:anywhere;}

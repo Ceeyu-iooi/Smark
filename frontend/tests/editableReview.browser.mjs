@@ -92,6 +92,28 @@ try {
     await editor.getByText("生成完成 · 待复核",{exact:true}).waitFor();
     assert.equal(await editor.getByRole("button",{name:"带入人工草稿"}).count(),0);
     await marks.first().waitFor();assert.deepEqual(await marks.evaluateAll(els=>els.map(e=>Number(e.dataset.start))),[6]);
+    const category=editor.getByRole("combobox",{name:"标注类别"});
+    const checkForm=async()=>{
+      await category.waitFor();
+      await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="标注类别");
+      assert.equal(await editor.getByLabel("原文起点").inputValue(),"6");
+      assert.equal(await editor.getByLabel("原文终点").inputValue(),"12");
+      assert.ok(await category.evaluate(el=>el.getBoundingClientRect().top>=0 && el.getBoundingClientRect().bottom<=innerHeight));
+    };
+    await editor.getByRole("button",{name:"标注此处"}).first().click();
+    await checkForm();
+    await editor.getByText("取消",{exact:true}).click();
+    if(mode==="local"){
+      await page.locator('button[aria-label="新增标注"]').click();
+      await marks.first().scrollIntoViewIfNeeded();
+      const box=await marks.first().boundingBox();
+      await page.mouse.move(box.x+box.width*.67,box.y+box.height/2);
+      await page.mouse.down();
+      await page.mouse.move(box.x+box.width*.42,box.y+box.height/2,{steps:6});
+      await page.mouse.up();
+      await checkForm();
+      await editor.getByText("取消",{exact:true}).click();
+    }
     await marks.first().click();
     await editor.getByRole("combobox",{name:"标注类别"}).selectOption("NEUTRAL");
     await editor.getByRole("button",{name:"应用修改",exact:true}).click();
@@ -113,12 +135,32 @@ try {
     await activate("intent");
     await marks.first().waitFor();assert.deepEqual(await marks.evaluateAll(els=>els.map(e=>Number(e.dataset.start))),[6]);
     await activate("sentiment");await editor.getByText("已人工核对",{exact:true}).waitFor();assert.equal(await marks.count(),0);
+    assert.match(await page.locator("#rail-right-sentiment-heading").innerText(),/已核对/);
+    assert.doesNotMatch(await page.locator("body").innerText(),/0\s*处待(核|复核)/);
+    await editor.getByText("恢复待核对",{exact:true}).first().click();
+    await marks.first().waitFor();
+    await editor.getByText("确认无误",{exact:true}).first().click();
+    assert.equal(await marks.count(),0);
     if(!legacyOnly){
       await activate("relations");
       await rail("relations").getByRole("button",{name:"标注此处",exact:true}).first().click();
       await rail("relations").getByRole("button",{name:"应用修改",exact:true}).waitFor();
     }
     assert.equal(writes.length,1);
+    // Confirming without adding a label must also survive a second save.
+    await activate("intent");
+    await intent.getByText("确认无误",{exact:true}).first().click();
+    await save();
+    assert.equal(writes[1].body.layers.intent.length,2);
+    assert.ok(writes[1].body.reviewState.tasks.intent.issues.every(i=>i.reviewed));
+    await page.reload();
+    await page.getByRole("heading",{name:title,exact:true}).waitFor();
+    for(const task of ["sentiment","intent"]){
+      await activate(task);
+      assert.match(await page.locator("#rail-right-"+task+"-heading").innerText(),/已核对/);
+      assert.doesNotMatch(await rail(task).innerText(),/0\s*处待(核|复核)/);
+      assert.equal(await marks.count(),0);
+    }
   }
   assert.deepEqual(errors,[]);
   console.log(mode+": executable editable-review workflow passed; saved/reloaded issues and direct manual editing verified.");

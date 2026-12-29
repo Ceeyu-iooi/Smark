@@ -143,7 +143,7 @@ export function localSixItems(task, text, nlp, judgment = null, expand = false) 
     // localErrorsItems rejects uninspectable text before scanning. A completed
     // scan with no findings is meaningful only for this diagnostic layer.
     requireValue(task === "errors" || items.length > 0, "localNoEvidence");
-    validateCoverage(task, items, text);
+    validateCoverage(task, items, text, nlp?.allowStructuralGaps);
     return items;
   } catch (error) {
     if (insufficient.has(error.code)) requireValue(false, "localNoEvidence");
