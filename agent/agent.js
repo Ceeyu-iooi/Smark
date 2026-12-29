@@ -2248,7 +2248,7 @@ export async function annotate(
             request.text,
           );
         else if (mode === "local" && hasLocalSixLayer(task))
-          items = localSixItems(task, request.text, {...localNlp, localOnly:true}, judgment, true);
+          items = localSixItems(task, request.text, {...localNlp, localOnly:true, allowStructuralGaps:true}, judgment, true);
         else if (mode === "local") items = localItems(task, request.text, localNlp, layers.segmentation.result?.items);
         else items = mergeItems(task, parts[task], request.text);
         if (counters.discardedClauseCandidates?.[task]) requireValue(items.length, "invalidEvidenceReference");
@@ -2590,7 +2590,7 @@ export async function annotate(
       const conflicts=new Set();
       try{const review=assemblePartialSpeech(task,request.text,remote,local,conflicts);
         if(review)partialSpeech[task]=review;
-        editableDraftTasks[task]=speechEditableDraft(task,request.text,review,conflicts);
+        editableDraftTasks[task]=speechEditableDraft(task,request.text,review,conflicts,mode);
       }catch{/* Review must never turn an otherwise valid job into a failure. */}
     }
   }

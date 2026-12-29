@@ -1,3 +1,5 @@
+import { structuralSentence } from "./speechStructure.js";
+import { sourceSentenceRanges } from "./grounding.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {exactLocalSentimentReview} from "./localSentimentReview.js";
@@ -58,7 +60,7 @@ export const labels = {
 };
 export const hash = (value) => createHash("sha256").update(value).digest("hex");
 /** Sentence and semantic automatic layers must cover the source, not silently succeed empty. */
-export function validateCoverage(task, items, text) {
+export function validateCoverage(task, items, text, localSpeech = false) {
   if (!["sentiment", "intent", "semantic"].includes(task)) return;
   const chars = Array.from(text),
     covered = new Uint8Array(chars.length);
@@ -69,6 +71,12 @@ export function validateCoverage(task, items, text) {
       previousEnd = range.end;
       covered.fill(1, range.start, range.end);
     }
+  if (localSpeech && task !== "semantic" && items.length) {
+    for (const {start, end, itemText} of sourceSentenceRanges(text)) {
+      if (structuralSentence(itemText) && !covered.subarray(start, end).some(Boolean))
+        covered.fill(1, start, end);
+    }
+  }
   requireValue(
     chars.every((char, index) => /\s/u.test(char) || covered[index]),
     "incompleteLayer",
@@ -471,7 +479,11 @@ export function validateResponse(request, response) {
       request.text,
       tokens,
     );
-    validateCoverage(task, rebuilt, request.text);
+    // Cross-mode retries carry successful layers forward unchanged. Use
+    // their own provenance rather than the mode of the most recent retry.
+    const attempt = Array.isArray(layer.attempts) && layer.attempts.at(-1);
+    validateCoverage(task, rebuilt, request.text,
+      request.mode === "local" || (attempt?.provider === "local" && attempt.model === "localRules" && attempt.status === "success"));
     for (let i = 0; i < rebuilt.length; i++) {
       const item = result.items[i];
       requireValue(

@@ -47,14 +47,15 @@ const cards = computed(() =>
   tasks.value.map((task, index) => {
     const layer = props.layers?.[task];
     const speech = props.speechCards?.[task], issues=props.reviewTasks?.[task]?.issues;
+    const pending = issues?.filter(issue => !issue.reviewed).length;
     const { status, description } = extractionLayerState(layer, props.selectedTasks?.includes(task), props.jobState, task);
     return {
       task,
       index,
       items: status === "success" ? layer.result?.items || [] : [],
       status,
-      speech,issues,
-      description: issues ? `${issues.filter(i=>!i.reviewed).length} 处待核对` : speech ? `${speech.inDraft ? "人工草稿" : "部分候选·待核对"}，${speech.covered}/${speech.total} 句有标签，${speech.missing} 句待补标` : description,
+      speech,issues,pending,
+      description: issues ? (pending ? `${pending} 处待核对` : "已核对") : speech ? `${speech.inDraft ? "人工草稿" : "部分候选·待核对"}，${speech.covered}/${speech.total} 句有标签，${speech.missing} 句待补标` : description,
       warning: ["failed","unavailable","noEvidence"].includes(status),
       key: layer?.result?.resultId || status,
     };
@@ -138,7 +139,7 @@ function caption(task,item,index) {
           <span class="extraction-kind-mark" :class="card.task"><AppIcon :name="card.task" /></span
           ><strong>{{ taskNames[card.task] }}</strong
           ><span class="extraction-count">{{
-            card.issues ? card.issues.filter(i=>!i.reviewed).length+"处待核" : card.speech ? card.speech.covered + "/" + card.speech.total : card.status === "success"
+            card.issues ? (card.pending ? card.pending+"处待核" : "已核对") : card.speech ? card.speech.covered + "/" + card.speech.total : card.status === "success"
               ? card.items.length
               : card.warning
                 ? "!"
@@ -156,7 +157,7 @@ function caption(task,item,index) {
         :aria-labelledby="`rail-${side}-${card.task}-heading`"
       >
         <Transition name="extract" mode="out-in"
-          ><div :key="card.key" class="extraction-card-content">
+          ><div :key="card.issues ? card.task : card.key" class="extraction-card-content">
             <template v-if="opened===card.task">
               <button v-if="editable" type="button" class="text-action" @click="emit('editLayer',card.task)">人工编辑本层</button>
               <slot name="editor"/>

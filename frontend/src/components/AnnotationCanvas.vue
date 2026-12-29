@@ -35,10 +35,16 @@ const canvas = ref(null),
 const segments = computed(() => buildSegments(props.text, props.items, props.breaks,
   [props.focusRange, props.picked,...props.uncertaintyRanges].filter(Boolean).flatMap(r => [r.start, r.end])));
 const uncertainSegment=segment=>props.uncertaintyRanges.some(r=>r.start<segment.end&&segment.start<r.end);
+function reviewAt(target) {
+  const span=target.closest?.("[data-start]");
+  if(!span)return;
+  const offset=Number(span.dataset.start);
+  return props.uncertaintyRanges.find(r=>r.start<=offset && offset<r.end);
+}
 const windowSelection=()=>!window.getSelection()?.isCollapsed;
 let reviewPinFrame = 0;
 function pinAnnotation(segment,event) {
-  if (windowSelection()) return;
+  if (windowSelection() || uncertainSegment(segment)) return;
   if (!segment.matches.some(item => item.reviewOnly)) {
     tip.value?.show(segment,event,true);
     return;
@@ -72,20 +78,34 @@ function selectText() {
   const start = Array.from(prefix.toString()).length;
   const end = start + Array.from(text).length;
   if (props.picked?.start === start && props.picked?.end === end) return;
+  // Never overlay the sentence editor with a second, character-level menu.
+  if (props.uncertaintyRanges.some(r=>r.start<=start && end<=r.end)) return;
   if (!props.task || props.items.some(i=>i.spans.some(s=>s.start<end && start<s.end))) return;
   tip.value?.create({start,end,text,task:props.task},range.getBoundingClientRect());
 }
 let down = null;
 function startGesture(event) {
-  if (!props.selectable || event.button !== 0 || !event.isPrimary) return;
-  down = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  if ((!props.selectable && !props.uncertaintyRanges.length) || event.button !== 0 || !event.isPrimary) return;
+  const issue=reviewAt(event.target);
+  down = { x: event.clientX, y: event.clientY, id: event.pointerId, issue };
+  if(issue)tip.value?.hide();
   // A rapid second click must not trigger the browser's word selection.
   if (props.pointMode) window.getSelection()?.removeAllRanges();
 }
 function finishGesture(event) {
   if (!down || event.pointerId !== down.id) return;
   const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
+  const issue=down.issue;
   down = null;
+  // A drag inside one review mark targets its sentence, even when the
+  // browser selected just one glyph. Crossing its boundary stays a normal selection.
+  if (issue && props.editable && (moved >= 5 || windowSelection()) && canvas.value.contains(event.target)) {
+    if(reviewAt(event.target)===issue){
+      window.getSelection()?.removeAllRanges();
+      emit("reviewPoint",issue);
+      return;
+    }
+  }
   if (!props.selectable) return;
   if (props.pointMode && moved < 5 && canvas.value.contains(event.target)) {
     const index = hitCharacter(canvas.value, event);
@@ -218,7 +238,7 @@ onUnmounted(() => {
 <style scoped>
 .annotation-canvas{position:relative}
 .annotation-canvas.review-scope > span:not(.uncertain-review-mark) { background-color:transparent!important; color:inherit!important; box-shadow:none!important; text-decoration:none!important; }
-.annotation-canvas .uncertain-review-mark { background:#f7d57775!important; box-shadow:inset 0 -2px #a66b12; cursor:pointer; }
+.annotation-canvas .uncertain-review-mark { background:#f7d57775!important; box-shadow:inset 0 -2px #a66b12; cursor:text; }
 .annotation-canvas .speech-review-mark { text-decoration:underline dashed currentColor; text-underline-offset:.22em; }
 .glyph-highlight{position:absolute;pointer-events:none;user-select:none;background:#21adae33;border-radius:2px}
 @media(forced-colors:none){.annotation-canvas::selection,.annotation-canvas span[data-start]::selection{background:transparent!important;color:inherit}}

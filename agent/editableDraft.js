@@ -1,3 +1,4 @@
+import { structuralSentence } from "./speechStructure.js";
 import {isDeepStrictEqual} from "node:util";
 import {convertItems,hash,taskTypes,toRaw,validateRequest} from "./contract.js";
 import {sourceSentenceRanges} from "./grounding.js";
@@ -48,16 +49,21 @@ export function exactReviewIssues(rows,sentences) {
     known.has(key(r))&&reviewReasons.has(r.reason)&&(previous=r.end,true));
 }
 
-export function speechEditableDraft(task,text,review,conflicts) {
-  if(!review?.items?.length){
-    const empty=unresolvedDraft(task,text);
-    empty.issues=empty.issues.map(r=>conflicts?.has(key(r))?{...r,reason:"conflictingLabels"}:r);
-    return empty;
+export function speechEditableDraft(task,text,review,conflicts,mode) {
+  const draft=review?.items?.length
+    ? {items:structuredClone(review.items),source:review.source,issues:review.missing}
+    : unresolvedDraft(task,text);
+  const issues=draft.issues.map(({start,end})=>({start,end,reason:
+    conflicts?.has(key({start,end}))?"conflictingLabels":"missingSentence"}));
+  // Keep legacy receipts exhaustive. Trim only the actionable local register,
+  // never conflicts or the last review path for a rejected whole layer.
+  if(mode==="local" && issues.length){
+    const chars=Array.from(text);
+    const required=issues.filter(i=>i.reason!=="missingSentence" ||
+      !structuralSentence(chars.slice(i.start,i.end).join("")));
+    if(required.length)return {...draft,issues:required};
   }
-  const issues=review.missing.map(r=>({...r,reason:conflicts?.has(key(r))?"conflictingLabels":"missingSentence"}));
-  // If every individual row was recoverable but the whole-output contract was
-  // rejected, preserve editable text without silently certifying that layer.
-  return {items:structuredClone(review.items),source:review.source,issues:issues.length?issues:
+  return {...draft,issues:issues.length?issues:
     sourceSentenceRanges(text).map(({start,end})=>({start,end,reason:"unverifiedCandidate"}))};
 }
 
@@ -67,9 +73,13 @@ function validTaskDraft(task,part,text,sentences,tokens,mode,ids){
       mode==="local"&&!["manual","local"].includes(part.source)||
       (part.source==="manual")!==(part.items.length===0)||!part.issues.length||
       !exactReviewIssues(part.issues,sentences))return false;
-  if(!part.items.length)
-    return part.issues.length===sentences.length &&
+  const optional = new Set(mode==="local" && speech.has(task)
+    ? sentences.filter(s=>structuralSentence(s.itemText)).map(key) : []);
+  if(!part.items.length){
+    const reported=new Set(part.issues.map(key));
+    return sentences.every(s=>reported.has(key(s))||optional.has(key(s))) &&
       (!speech.has(task)||part.issues.every(x=>["missingSentence","conflictingLabels"].includes(x.reason)));
+  }
   if(task==="pos"&&!tokens.length)return false;
   const rebuilt=convertItems(task,toRaw(task,part.items,text,tokens),text,tokens);
   // Structural and dependency checks remain strict: an empty manual entry
@@ -86,7 +96,7 @@ function validTaskDraft(task,part,text,sentences,tokens,mode,ids){
     for(const k of known){
       const issue=byIssue.get(k);
       if(bySpan.has(k)){if(issue&&issue!=="unverifiedCandidate")return false;}
-      else if(!["missingSentence","conflictingLabels"].includes(issue))return false;
+      else if(!optional.has(k) && !["missingSentence","conflictingLabels"].includes(issue))return false;
     }
   }
   return true;

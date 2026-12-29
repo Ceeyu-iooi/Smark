@@ -120,7 +120,7 @@ try {
             const conflicts=new Set();
             const combined=assemblePartialSpeech("sentiment",text,[],[...base.items,...extra],conflicts);
             candidate.editableDraft={...result.editableDraft,tasks:{...result.editableDraft.tasks,
-              sentiment:speechEditableDraft("sentiment",text,combined,conflicts)}};
+              sentiment:speechEditableDraft("sentiment",text,combined,conflicts,envelope.request.mode)}};
             validateResponse(envelope.request,candidate);
           }
           result=candidate;
