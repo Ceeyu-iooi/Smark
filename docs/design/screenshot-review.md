@@ -44,3 +44,10 @@
 总览截图来自真实 Vue、Spring Boot 与独立 MySQL 的合成验收数据；仅添加透明圆角和投影，不修改界面。人工逐图检查无真实用户信息、凭据及业务原文。
 
 - dashboard.png：`6a323246bed784b2ed49d312aa60d5cb9fbe7f5104ee9e580ef67b1b2916fbe9`
+
+## 2026-12-29 · 线上标注工作台
+
+线上工作台使用原创演示文本《城市观察笔记 · 江畔的春天》，仅用本地 NLP 标注。收起最近文本列表后抓图，外框添加圆角和投影。逐图核验最终文件，画面不含其他文档、登录信息或凭据。
+
+- annotation-demo.png SHA-256 a0dd834033d141ae7d5c06e5d610a29b27675cd9dc0f3f3dc14cc0fa70a9204c
+- contributors.svg 使用 GitHub 公开头像，按提交关联的账号去重。SHA-256 44fae5d24a84efb32ee7def3b017ca7260c91605727d1ad3d4927eb9fea7ce76
