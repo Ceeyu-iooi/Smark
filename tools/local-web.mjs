@@ -349,7 +349,7 @@ export async function startBackend(port = releasePort) {
   const java = portable && process.platform === "win32"
     ? resolve(await verifiedProjectDirectory(), "profile/tools/jdk/bin/java.exe") : "java";
   const pid = await launchManaged(java, backendArgs(artifact), "backend-spring.log", {
-    ...env, SEMANOTE_PORT: String(port), SEMANOTE_MANAGED_TOKEN: token,
+    ...env, SEMANOTE_PORT: String(port), SEMANOTE_MANAGED_TOKEN: token, SMARK_FORWARD_HEADERS_STRATEGY: "none",
   });
   await writeJson(backendRecord, { pid, port, token, artifact });
   for (let i = 0; i < 100; i++) {

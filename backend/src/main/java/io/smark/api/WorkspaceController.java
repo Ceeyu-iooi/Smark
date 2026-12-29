@@ -173,24 +173,35 @@ public class WorkspaceController {
         response.setContentType("application/x-ndjson;charset=UTF-8");
         response.setHeader("Cache-Control","no-store, no-transform");
         response.setHeader("X-Accel-Buffering","no");
+        Object frameLock = new Object();
+        java.util.concurrent.atomic.AtomicBoolean finished = new java.util.concurrent.atomic.AtomicBoolean(false);
         try {
             var result=jobs.assist(id,body,event -> {
-                try { writeFrame(response,event); }
-                catch (IOException closed) { throw new java.io.UncheckedIOException(closed); }
+                synchronized (frameLock) {
+                    if (finished.get()) return;
+                    try { writeFrame(response,event); }
+                    catch (IOException closed) { throw new java.io.UncheckedIOException(closed); }
+                }
             });
-            writeFrame(response,com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
-                .put("event","complete").set("result",result));
-        } catch (RuntimeException failure) {
-            if (!response.isCommitted()) {
-                // Before the first frame Spring still owns the HTTP error response.
-                // Its JSON converter cannot encode a Map as application/x-ndjson.
-                response.setContentType("application/json;charset=UTF-8");
-                throw failure;
+            synchronized (frameLock) {
+                finished.set(true);
+                writeFrame(response,com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                    .put("event","complete").set("result",result));
             }
-            var error=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("event","error");
-            if (failure instanceof ApiFailure known) error.put("code",known.code).put("message",known.getMessage());
-            else error.put("message","回复中断，请重新加载会话。");
-            writeFrame(response,error);
+        } catch (RuntimeException failure) {
+            synchronized (frameLock) {
+                finished.set(true);
+                if (!response.isCommitted()) {
+                    // Before the first frame Spring still owns the HTTP error response.
+                    // Its JSON converter cannot encode a Map as application/x-ndjson.
+                    response.setContentType("application/json;charset=UTF-8");
+                    throw failure;
+                }
+                var error=com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("event","error");
+                if (failure instanceof ApiFailure known) error.put("code",known.code).put("message",known.getMessage());
+                else error.put("message","回复中断，请重新加载会话。");
+                writeFrame(response,error);
+            }
         }
     }
 

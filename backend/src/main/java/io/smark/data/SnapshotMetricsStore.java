@@ -141,7 +141,8 @@ public class SnapshotMetricsStore {
             boolean complete = true;
             List<Map<String, Object>> pending = jdbc.queryForList(
                     "SELECT s.id,s.documentId,s.revisionId,s.layersJson FROM annotationSnapshot s"
-                            + " WHERE NOT EXISTS (SELECT 1 FROM snapshotMetrics m WHERE m.snapshotId=s.id)");
+                            + " WHERE NOT EXISTS (SELECT 1 FROM snapshotMetrics m WHERE m.snapshotId=s.id)"
+                            + " AND " + DocumentQueries.validatedSnapshotPredicate("s"));
             for (Map<String, Object> row : pending) {
                 try {
                     String snapshotId = row.get("id").toString(), documentId = row.get("documentId").toString(), revisionId = row.get("revisionId").toString();

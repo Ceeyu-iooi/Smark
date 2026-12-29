@@ -37,15 +37,35 @@ public final class DocumentQueries {
                     // Compare JSON scalars: JSON_SEARCH uses LIKE and can mix connection/JSON collations.
                     + " AND 'success' MEMBER OF (JSON_EXTRACT(j.responseJson,'$.layers.*.status')))";
 
+    /** True when snapshot {@code alias} carries no review state or has at least one resolved success layer. */
+    public static String validatedSnapshotPredicate(String alias) {
+        List<String> clauses = new ArrayList<>(11);
+        for (String task : List.of("segmentation", "keywords", "pos", "ner", "paragraphs",
+                "relations", "events", "sentiment", "intent", "semantic", "errors")) {
+            clauses.add("(JSON_EXTRACT(" + alias + ".layersJson,'$." + task + ".status')=CAST('\"success\"' AS JSON)"
+                    + " AND NOT JSON_CONTAINS(COALESCE(JSON_EXTRACT(" + alias + ".layersJson,'$._smarkReviewState.tasks."
+                    + task + ".issues[*].reviewed'),JSON_ARRAY()),CAST('false' AS JSON)))");
+        }
+        return "(JSON_EXTRACT(" + alias + ".layersJson,'$._smarkReviewState') IS NULL OR "
+                + String.join(" OR ", clauses) + ")";
+    }
+
     // A review-only save is real collaboration work, but not a strictly
     // validated annotation. Preserve the teammate's saved-state and assignment
     // protections, while keeping pure review drafts out of technical coverage.
     private static final String HAS_VALIDATED_SNAPSHOT =
             "EXISTS (SELECT 1 FROM annotationSnapshot a WHERE a.id=d.currentSnapshotId"
                     + " AND a.documentId=d.id AND a.revisionId=d.currentRevisionId"
-                    + " AND (JSON_EXTRACT(a.layersJson,'$._smarkReviewState') IS NULL"
-                    + " OR 'success' MEMBER OF (JSON_EXTRACT(a.layersJson,'$.*.status'))))";
-    public static final String HAS_ANNOTATION_WORK = HAS_SNAPSHOT + " OR " + HAS_CANDIDATE;
+                    + " AND " + validatedSnapshotPredicate("a") + ")";
+    private static final String HAS_SUBSTANTIVE_CANDIDATE =
+            "EXISTS (SELECT 1 FROM annotationJob j"
+                    + " JOIN JSON_TABLE(j.responseJson,'$.layers.*'"
+                    + " COLUMNS (layerState VARCHAR(30) PATH '$.status' NULL ON EMPTY NULL ON ERROR,"
+                    + " itemFound INT EXISTS PATH '$.result.items[0]')) layers"
+                    + " WHERE j.documentId=d.id AND j.revisionId=d.currentRevisionId"
+                    + " AND j.state IN ('success','partialFailure') AND j.responseJson IS NOT NULL"
+                    + " AND layers.layerState='success' AND layers.itemFound=1)";
+    public static final String HAS_ANNOTATION_WORK = HAS_SNAPSHOT + " OR " + HAS_SUBSTANTIVE_CANDIDATE;
     public static final String ANNOTATED_CURRENT = HAS_VALIDATED_SNAPSHOT + " OR " + HAS_CANDIDATE;
     public static final String STATE_SQL = "CASE WHEN " + HAS_SNAPSHOT + " THEN 'saved' WHEN "
             + HAS_CANDIDATE + " THEN 'candidate' ELSE 'pending' END";
@@ -107,8 +127,8 @@ public final class DocumentQueries {
             sql.append(" AND ").append(AVAILABLE);
         if (filters.archived() != null) sql.append(" AND d.archived=?");
         if (!"all".equals(filters.source())) {
-            // sourceJson->>'$.kind' is 'corpus', 'import' or 'manual'.
-            sql.append(" AND JSON_UNQUOTE(JSON_EXTRACT(d.sourceJson,'$.kind'))=?");
+            // Compare JSON scalars directly; JSON_UNQUOTE uses utf8mb4_bin and conflicts with connectionCollation.
+            sql.append(" AND JSON_CONTAINS(JSON_EXTRACT(d.sourceJson,'$.kind'),JSON_QUOTE(?))");
         }
         if (filters.hasKeyword()) sql.append(" AND (LOWER(d.title) LIKE LOWER(?) ESCAPE '!' OR LOWER(r.textBody) LIKE LOWER(?) ESCAPE '!')");
         return sql.toString();
