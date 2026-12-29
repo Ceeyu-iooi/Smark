@@ -1016,6 +1016,7 @@ const reviewState = computed(()=>{
   return reviewFromSnapshot(current.value);
 });
 const pendingReviewCount=computed(()=>Object.values(reviewState.value?.tasks||{}).reduce((count,entry)=>count+entry.issues.filter(i=>!i.reviewed).length,0));
+const reviewTitle=computed(()=>pendingReviewCount.value ? "生成完成 · 待复核" : "已人工核对");
 const activeReviewIssues=computed(()=>reviewState.value?.tasks?.[activeLayer.value]?.issues||[]);
 const uncertainRanges=computed(()=>activeReviewIssues.value.filter(i=>!i.reviewed));
 const editorLayerOpen=ref(null);
@@ -1039,7 +1040,12 @@ function resolveEditedRange(start,end){
 function replaceLayerRows(rows,range=null){
   const task=activeLayer.value;
   if(!editing.value||saving.value||!Array.isArray(rows)||!Object.hasOwn(taskNames,task))return;
+  pickedReviewIssue.value=null;
   remember(task);
+  if(range && ["sentiment","intent","semantic"].includes(task)) {
+    rows=rows.map(row=>({row,start:positions(displayText.value,row.itemText)[row.occurrence??0]}))
+      .sort((a,b)=>a.start-b.start).map(entry=>entry.row);
+  }
   draftLayers.value[task]=JSON.parse(JSON.stringify(rows));
   if(task==="segmentation")delete draftLayers.value.pos;
   if(range)resolveEditedRange(range.start,range.end);
@@ -1066,7 +1072,7 @@ function reviewPoint({start,end}){
   if(!issue)return;
   if(canAnnotate.value&&!isHistorical.value&&!current.value?.archived) {
     openManualLayer(activeLayer.value);
-    pickedReviewIssue.value={...issue};
+    if(editing.value && !saving.value && !processing.value)pickedReviewIssue.value={...issue};
   }
 }
 const speechReviews = computed(() => partialSpeechReviews(current.value, candidate.value, {
@@ -1305,6 +1311,7 @@ function clearSelection(){
 }
 watch([editing,displayRevisionId],clearSelection)
 watch(activeLayer, task=>{
+  pickedReviewIssue.value=null;
   if(!inlineTasks.includes(task))enabledLayers.value=[]
   else if(!enabledLayers.value.includes(task))inspectLayer(task)
   clearSelection()
@@ -1376,7 +1383,8 @@ async function saveAnnotation(automatic = false) {
   const count = automatic ? completedLayers.value : Object.keys(publication.layers).length;
   if ((count < Object.keys(taskNames).length || pendingReviewCount.value>0) && !allowPartial.value) {
     const suffix=publication?.omitted.length?"；未满足结构契约的层暂不提交："+publication.omitted.map(t=>taskNames[t]).join("、"):"";
-    if (!window.confirm(`本次保存 ${count} 个图层，仍有 ${pendingReviewCount.value} 处待核对${suffix}。保存现有结果和待核对记录为新快照？`)) return;
+    const remaining = pendingReviewCount.value ? `，仍有 ${pendingReviewCount.value} 处待核对` : "";
+    if (!window.confirm(`本次保存 ${count} 个图层${remaining}${suffix}。保存为新快照？`)) return;
     allowPartial.value = true;
   }
   actionError.value = "";
@@ -1759,7 +1767,10 @@ const failedLayers = computed(() => Object.entries(candidate.value?.response?.la
     const modelPosReason = task === "pos" ? modelPosFailureReason(current.value, candidate.value, isHistorical.value) : null;
     if (modelPosReason !== null) return { task, reason: modelPosReason };
     const issues=reviewState.value?.tasks?.[task]?.issues;
-    if(issues) return {task,reason:`已生成可编辑草稿 · ${issues.filter(i=>!i.reviewed).length} 处待核对`,speech:true};
+    if(issues) {
+      const pending=issues.filter(i=>!i.reviewed).length;
+      return {task,reason:pending ? `已生成可编辑草稿 · ${pending} 处待核对` : "已人工核对",speech:true};
+    }
     const speech = speechReviews.value[task];
     if (speech) return { task, reason: `部分候选·待核对：${speech.covered}/${speech.total} 句有候选，${speech.missing} 句未判定。`, speech: true };
     if (isLocalNoEvidence(layer)) return { task, reason: localNoEvidenceReason(task, layer) };
@@ -2231,7 +2242,7 @@ watch([candidate,current],()=>{
                   <div class="workspace-meta">
                     <VersionDiff popup :job="!editing&&!isHistorical?candidate:null" :document-id="current.id" :snapshot="reportDocument.snapshot" :draft="editing || candidate && !isHistorical ? insightLayers : null"/>
                     <span>{{ Array.from((sourceEditing ? editor.text : displayText) || "").length }} 字符</span>
-                    <small v-if="isHistorical || editing || sourceEditing" class="draft-pill">{{isHistorical ? currentState : sourceEditing ? '编辑原文' : reviewDraft ? '生成完成 · 待复核' : '人工校对'}}</small>
+                    <small v-if="isHistorical || editing || sourceEditing" class="draft-pill">{{isHistorical ? currentState : sourceEditing ? '编辑原文' : reviewDraft ? reviewTitle : '人工校对'}}</small>
 
                   </div>
                 </div>
@@ -2241,7 +2252,7 @@ watch([candidate,current],()=>{
                     <template #trigger><AppIcon name="errors" :size="19"/></template>
                     <template #default="{close}">
                       <div class="failure-panel">
-                        <strong>{{ reviewState ? "生成完成 · 待复核" : Object.keys(speechReviews).length ? "部分候选待核对" : "标注未完成" }}</strong>
+                        <strong>{{ reviewState ? reviewTitle : Object.keys(speechReviews).length ? "部分候选待核对" : "标注未完成" }}</strong>
                         <button v-if="canAnnotate && !current.archived" class="btn btn-primary" @click="close(); if (!editing || leaveDraft()) { editing=false;showModel([current],candidate); }">重试失败层</button>
                         <div v-for="{task,reason,speech} in failedLayers" :key="task" class="failure-row">
                           <b>{{ speech ? '·' : '×' }}</b><strong>{{ taskNames[task] }}</strong><span>{{ reason }}
@@ -2441,7 +2452,7 @@ watch([candidate,current],()=>{
                         <label v-if="pendingReviewCount || (editing ? draftLayerCount : completedLayers) < Object.keys(taskNames).length"
                           class="caption checkbox-label">
                           <input v-model="allowPartial" type="checkbox" :disabled="saving" />
-                          {{ editing ? "保存现有标注和待核对记录" : "保存成功层" }}
+                          {{ editing ? (pendingReviewCount ? "保存现有标注和待核对记录" : "保存现有标注") : "保存成功层" }}
                         </label>
                         <label v-if="editing && !conflictReviewed" class="caption checkbox-label">
                           <input v-model="conflictReviewed" type="checkbox" />已核对最新原文
@@ -2500,12 +2511,12 @@ watch([candidate,current],()=>{
                       <span class="loading-indicator"></span>正在分析 ·
                       已返回图层实时呈现
                     </div>
-                    <p v-if="reviewState && activeReviewIssues.length" class="caption">待复核处以黄色标出，仅显示当前图层的疑点。{{ uncertainRanges.length }} 处待核对 · {{ activeReviewIssues.length-uncertainRanges.length }} 处已核对。</p>
+                    <p v-if="reviewState && uncertainRanges.length" class="caption">待复核处以黄色标出，仅显示当前图层的疑点。{{ uncertainRanges.length }} 处待核对 · {{ activeReviewIssues.length-uncertainRanges.length }} 处已核对。</p>
                     <p v-else-if="reviewOverlay" class="caption">部分候选·待核对：虚线标出 {{ reviewOverlay.covered }} 句有候选的位置，未标出的句子不代表中性或无意图。</p>
                     <AnnotationCanvas
                       :text="displayText"
                       :editable="!reviewOverlay && canAnnotate && !historyLocked && !isHistorical && !current.archived && !processing" @relabel="relabel"
-                      :items="combinedItems" :review-scope="activeReviewIssues.length>0" :uncertainty-ranges="uncertainRanges" @review-point="reviewPoint"
+                      :items="combinedItems" :review-scope="uncertainRanges.length>0" :uncertainty-ranges="uncertainRanges" @review-point="reviewPoint"
                       :breaks="visualBreaks"
                       :selectable="!reviewOverlay && adding && overlayTasks.includes(activeLayer) && !saving" :task="activeLayer" @add="addInline"
                       :focused-item="focusedIds[0]"
