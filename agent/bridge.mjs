@@ -12,6 +12,7 @@ import { enrichLocalStructure } from "./localStructure.js";
 import { enrichLocalOpinion } from "./localOpinion.js";
 import {localAnalysis} from "./uieHints.js";
 import {assemblePartialSpeech} from "./partialSpeechReview.js";
+import { directAnnotation } from "./directAnnotation.js";
 import {speechEditableDraft} from "./editableDraft.js";
 import {makeLocalSentimentReview} from "./localSentimentReview.js";
 import { enrichSpelling } from "./localSpelling.js";
@@ -86,6 +87,9 @@ try {
       enrichedNlp = await enrichLocalOpinion(envelope.request, enrichedNlp, envelope.previousResponse, analyzeOpinion);
       enrichedNlp = await enrichSpelling(envelope.request, enrichedNlp, envelope.previousResponse);
     }
+    // Hold a provisional failure until the grounded subset has been checked.
+    // Emit a single terminal state per layer so the UI cannot flash failures.
+    const deferred = new Map();
     result = await annotate(envelope.request, config, {
       mode,
       previousResponse: envelope.previousResponse,
@@ -96,8 +100,10 @@ try {
       prepareKeywordFallback: mode === "hybrid" ? () =>
         enrichKeywordHints(envelope.request, enrichedNlp, envelope.previousResponse, {fallback: true}) : undefined,
       onProgress: (event) => {
-        if (envelope.streamProgress)
-          process.stdout.write(JSON.stringify(event) + "\n");
+        if (!envelope.streamProgress) return;
+        if (mode !== "model" && event.status === "failed" && event.phase === "validating")
+          deferred.set(event.taskType, event);
+        else process.stdout.write(JSON.stringify(event) + "\n");
       },
     });
     if(mode==="local"){
@@ -126,6 +132,11 @@ try {
           result=candidate;
         }
       }catch{/* review is optional; existing results stay untouched */}
+    }
+    result = directAnnotation(envelope.request, result);
+    for (const [task, event] of deferred) {
+      const layer = result.layers[task];
+      process.stdout.write(JSON.stringify({...event, status:layer.status, layer}) + "\n");
     }
   }
   if (envelope.action==="assist" && result.task) {

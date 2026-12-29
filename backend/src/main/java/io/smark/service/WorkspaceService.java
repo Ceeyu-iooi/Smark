@@ -512,15 +512,19 @@ public class WorkspaceService {
                 repository.one("SELECT id FROM annotationSnapshot WHERE id=? AND documentId=? AND revisionId=?", baseSnapshotId, documentId, revisionId);
             }
         }
-        JsonNode review = snapshotReview(documentId, revision, body, document, jobId, layers);
+        // A fresh, validated snapshot does not inherit the retired sentence
+        // queue. Old clients and immutable historical snapshots keep their metadata.
+        JsonNode review = body.path("directSave").isBoolean() && body.path("directSave").booleanValue() && !body.has("reviewState")
+                ? com.fasterxml.jackson.databind.node.MissingNode.getInstance()
+                : snapshotReview(documentId, revision, body, document, jobId, layers);
         int successfulCount = 0;
         for (String task: TASKS)
             if ("success".equals(layers.path(task).path("status").asText()) && SnapshotReviewState.pending(review,task)==0)
                 successfulCount++;
         if (successfulCount == 0 && !SnapshotReviewState.hasIssues(review)
                 && !TASKS.stream().anyMatch(t -> "success".equals(layers.path(t).path("status").asText())))
-            throw new ApiFailure(400, "emptySnapshot", "至少需要一个有效标注层或真实待核对草稿。");
-        if (successfulCount < TASKS.size() && !body.path("allowPartial").asBoolean(false)) throw new ApiFailure(409, "partialConfirmationRequired", "并非所有标注层全部成功或已核对；请明确选择保存部分结果。");
+            throw new ApiFailure(400, "emptySnapshot", "至少需要一个有效标注层。");
+        if (successfulCount < TASKS.size() && !body.path("allowPartial").asBoolean(false)) throw new ApiFailure(409, "partialConfirmationRequired", "还有图层未完成，请确认是否只保存当前结果。");
         // This metadata is not a layer; only the backend can populate it. This is
         // backward-compatible with existing JSON task keys and avoids a destructive schema change.
         var storedLayers = (com.fasterxml.jackson.databind.node.ObjectNode) layers.deepCopy();

@@ -482,7 +482,24 @@ export function validateResponse(request, response) {
     // Cross-mode retries carry successful layers forward unchanged. Use
     // their own provenance rather than the mode of the most recent retry.
     const attempt = Array.isArray(layer.attempts) && layer.attempts.at(-1);
-    validateCoverage(task, rebuilt, request.text,
+    if (attempt?.model === "groundedSubset" && attempt.provider === "local" &&
+        ["sentiment","intent","semantic"].includes(task)) {
+      const previous = layer.attempts.at(-2);
+      requireValue(attempt.status === "success" && previous?.status === "failed" &&
+        (rebuilt.length ? ["local","hybrid","model"].includes(attempt.source) :
+          attempt.source==="abstained" && previous.provider==="local" && previous.error?.code==="localNoEvidence"),
+        "invalidSubset");
+      // Keep exact unit boundaries, ordering and non-overlap even with gaps.
+      const sentences = task === "semantic" ? null :
+        new Set(sourceSentenceRanges(request.text).map(({start,end})=>start+":"+end));
+      let end = 0;
+      for (const item of rebuilt) {
+        const span = item.spans[0];
+        requireValue(item.spans.length===1 && span.start>=end &&
+          (!sentences || sentences.has(span.start+":"+span.end)), "invalidSubsetSpan");
+        end = span.end;
+      }
+    } else validateCoverage(task, rebuilt, request.text,
       request.mode === "local" || (attempt?.provider === "local" && attempt.model === "localRules" && attempt.status === "success"));
     for (let i = 0; i < rebuilt.length; i++) {
       const item = result.items[i];
