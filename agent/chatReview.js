@@ -53,7 +53,7 @@ function editableRows(task, normalized, text) {
   };
   return normalized.map(({itemText,spans,label,roles,subject,object,suggestion,explanation},index)=>{
     if(task==="pos")return {tokenIndex:index,label};
-    if(task==="segmentation"||task==="keywords")return {itemText};
+    if(task==="segmentation"||task==="keywords"||task==="paragraphs")return {itemText};
     const row={itemText,occurrence:positions(text,itemText).indexOf(spans[0].start)};
     if(label)row.label=label;
     if(task==="relations")Object.assign(row,{subject:reference(subject),object:reference(object)});
@@ -101,7 +101,7 @@ export function review(envelope, data) {
       const {item,word}=rowAt(layers,task,entry.index);
       if (entry.word!=null && entry.word!==word) continue;
       notes.push({task,index:entry.index,word,label:item.label,
-        note:typeof entry.note==="string" ? entry.note.slice(0,300) : ""});
+        note:typeof entry.note==="string" ? entry.note.slice(0,300).replace(/[\uD800-\uDBFF]$/,"") : ""});
     }
     if(notes.length) answer.findings=notes;
   }

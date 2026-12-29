@@ -76,7 +76,7 @@ public class CollaborationService {
     public void acknowledgeNotice(String edition, String expectedUserId) {
         String id=checkAccount(expectedUserId);
         // Only published bulletin identifiers can be recorded, never arbitrary browser input.
-        if (edition==null || !edition.matches("0\\.1\\.3\\.1-(?:[2-9]|1[01])|workspace-0[12]"))
+        if (edition==null || !edition.matches("0\\.1\\.3\\.1-(?:[2-9]|1[0-2])|workspace-0[12]"))
             throw new ApiFailure(400,"invalidEdition","请刷新后查看更新日志。");
         repository.jdbc().update("INSERT IGNORE INTO workspaceNotice(userId,edition) VALUES (?,?)",
                 id, edition);
@@ -176,17 +176,26 @@ public class CollaborationService {
         return actor == null ? null : (String) actor.get("id");
     }
 
-    boolean lockActiveAnnotator(String actor) {
-        return actor != null && !repository.jdbc().queryForList(
-            "SELECT id FROM workspaceUser WHERE id=? AND active=TRUE FOR SHARE", String.class, actor).isEmpty();
+    record ClaimLock(boolean active, String reviewerId) {}
+
+    /** Lock the active annotator and default reviewer together in ascending user ID order. */
+    ClaimLock lockActiveAnnotator(String actor) {
+        if (actor == null) return new ClaimLock(false, null);
+        String candidate = defaultReviewer(actor);
+        var db = repository.jdbc();
+        List<String> locked = candidate == null
+                ? db.queryForList("SELECT id FROM workspaceUser WHERE id=? AND active=TRUE FOR SHARE", String.class, actor)
+                : db.queryForList("SELECT id FROM workspaceUser WHERE id IN (?,?) AND active=TRUE ORDER BY id FOR SHARE", String.class, actor, candidate);
+        if (!locked.contains(actor)) return new ClaimLock(false, null);
+        return new ClaimLock(true, candidate != null && locked.contains(candidate) ? candidate : null);
     }
 
-    /** Call only inside the annotation transaction *after* locking the actor then current document. */
-    void claimLocked(String documentId, String actor) {
-        claimLocked(documentId,actor,WorkspaceService.now());
+    /** Call only inside the annotation transaction *after* locking the actor/reviewer then current document. */
+    void claimLocked(String documentId, String actor, String reviewerId) {
+        claimLocked(documentId, actor, reviewerId, WorkspaceService.now());
     }
 
-    private void claimLocked(String documentId,String actor,String timestamp) {
+    private void claimLocked(String documentId, String actor, String reviewerId, String timestamp) {
         var db = repository.jdbc();
         String assignment = WorkspaceService.identity();
         // A document's UNIQUE row is the source of truth. Duplicate means a manual dispatch or
@@ -194,7 +203,7 @@ public class CollaborationService {
         db.update("""
             INSERT INTO annotationAssignment(id,documentId,assigneeId,reviewerId,state,rowVersion,updatedAt)
             VALUES (?,?,?,?,'assigned',1,?) ON DUPLICATE KEY UPDATE id=annotationAssignment.id
-            """, assignment, documentId, actor, defaultReviewer(actor), timestamp);
+            """, assignment, documentId, actor, reviewerId, timestamp);
         db.update("""
             INSERT INTO assignmentEvent(id,assignmentId,actorId,fromState,toState,snapshotId,note,createdAt)
             SELECT ?,id,?,'','assigned','',?,? FROM annotationAssignment WHERE id=?
@@ -206,50 +215,60 @@ public class CollaborationService {
     public void reconcileOwnership() {
         if (!enabled) return;
         var db = repository.jdbc();
-        // Pick the first substantive snapshot BEFORE joining authors: a later save must not
-        // steal anonymous work. Legacy name-only evidence requires an exact, non-conflicting user.
+        // Rank ALL substantive snapshots and jobs per document BEFORE joining authors so a later
+        // authenticated save or job can never steal earlier anonymous/legacy work.
         var authors = db.queryForList("""
-            WITH ranked AS (
-              SELECT s.documentId,s.revisionId,s.id,s.createdAt,
-                     ROW_NUMBER() OVER(PARTITION BY s.documentId ORDER BY s.createdAt,s.id) AS positionNo
+            WITH events AS (
+              SELECT s.documentId,s.revisionId,s.id AS sourceId,'snapshot' AS kind,s.createdAt
               FROM annotationSnapshot s
               JOIN JSON_TABLE(s.layersJson,'$.*'
-                     COLUMNS (layerState VARCHAR(30) PATH '$.status', itemFound INT EXISTS PATH '$.result.items[0]')) layers
+                     COLUMNS (layerState VARCHAR(30) PATH '$.status' NULL ON EMPTY NULL ON ERROR, itemFound INT EXISTS PATH '$.result.items[0]')) layers
               JOIN textDocument d ON d.id=s.documentId AND d.currentRevisionId=s.revisionId
               WHERE d.archived=FALSE AND d.currentSnapshotId IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id)
                 AND NOT EXISTS (SELECT 1 FROM recycledAssignment a WHERE a.documentId=d.id)
                 AND layerState='success' AND itemFound=1
-            )
-            SELECT s.documentId,s.revisionId,u.id AS authorId,s.createdAt
-            FROM ranked s
-            LEFT JOIN versionAuthorIdentity i ON i.versionId=s.id
-            LEFT JOIN versionAuthor v ON v.versionId=s.id
-            JOIN workspaceUser u ON u.active=TRUE AND (i.userId=u.id OR
-                (i.userId IS NULL AND BINARY v.username=BINARY u.username AND u.createdAt<=s.createdAt
-                 AND NOT EXISTS (SELECT 1 FROM versionAuthor other JOIN versionAuthorIdentity stable
-                     ON stable.versionId=other.versionId WHERE BINARY other.username=BINARY v.username AND stable.userId<>u.id)))
-            WHERE s.positionNo=1
-            UNION ALL
-            SELECT DISTINCT j.documentId,j.revisionId,u.id AS authorId,j.updatedAt AS createdAt
-            FROM annotationJob j
+              GROUP BY s.documentId,s.revisionId,s.id,s.createdAt
+              UNION ALL
+              SELECT j.documentId,j.revisionId,j.id AS sourceId,'job' AS kind,j.updatedAt AS createdAt
+              FROM annotationJob j
               JOIN JSON_TABLE(j.responseJson,'$.layers.*'
-                   COLUMNS (layerState VARCHAR(30) PATH '$.status', itemFound INT EXISTS PATH '$.result.items[0]')) layers JOIN annotationJobAuthor proof ON proof.jobId=j.id
-            JOIN workspaceUser u ON u.id=proof.userId AND u.active=TRUE
-            JOIN textDocument d ON d.id=j.documentId AND d.currentRevisionId=j.revisionId
-            WHERE d.archived=FALSE AND j.state IN ('success','partialFailure')
-              AND NOT EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id)
-              AND NOT EXISTS (SELECT 1 FROM recycledAssignment a WHERE a.documentId=d.id)
-              AND layerState='success' AND itemFound=1
-            ORDER BY documentId,createdAt,authorId
+                     COLUMNS (layerState VARCHAR(30) PATH '$.status' NULL ON EMPTY NULL ON ERROR, itemFound INT EXISTS PATH '$.result.items[0]')) layers
+              JOIN textDocument d ON d.id=j.documentId AND d.currentRevisionId=j.revisionId
+              WHERE d.archived=FALSE AND j.state IN ('success','partialFailure') AND j.responseJson IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM annotationAssignment a WHERE a.documentId=d.id)
+                AND NOT EXISTS (SELECT 1 FROM recycledAssignment a WHERE a.documentId=d.id)
+                AND layerState='success' AND itemFound=1
+              GROUP BY j.documentId,j.revisionId,j.id,j.updatedAt
+            ),
+            ranked AS (
+              SELECT documentId,revisionId,sourceId,kind,createdAt,
+                     ROW_NUMBER() OVER(PARTITION BY documentId ORDER BY createdAt,kind DESC,sourceId) AS positionNo
+              FROM events
+            )
+            SELECT e.documentId,e.revisionId,u.id AS authorId,e.createdAt
+            FROM ranked e
+            LEFT JOIN versionAuthorIdentity i ON e.kind='snapshot' AND i.versionId=e.sourceId
+            LEFT JOIN versionAuthor v ON e.kind='snapshot' AND v.versionId=e.sourceId
+            LEFT JOIN annotationJobAuthor proof ON e.kind='job' AND proof.jobId=e.sourceId
+            JOIN workspaceUser u ON u.active=TRUE AND (
+              (e.kind='snapshot' AND (i.userId=u.id OR
+                (i.userId IS NULL AND BINARY v.username=BINARY u.username AND u.createdAt<=e.createdAt
+                 AND NOT EXISTS (SELECT 1 FROM versionAuthor other JOIN versionAuthorIdentity stable
+                     ON stable.versionId=other.versionId WHERE BINARY other.username=BINARY v.username AND stable.userId<>u.id))))
+              OR (e.kind='job' AND proof.userId=u.id)
+            )
+            WHERE e.positionNo=1
+            ORDER BY e.documentId,e.createdAt,u.id
             """);
         for (var row : authors) transaction.executeWithoutResult(status -> {
             String author=row.get("authorId").toString(), doc=row.get("documentId").toString();
-            if (!lockActiveAnnotator(author)) return;
+            var claim = lockActiveAnnotator(author);
+            if (!claim.active()) return;
             if (db.queryForList("SELECT id FROM textDocument WHERE id=? AND currentRevisionId=? AND archived=FALSE FOR UPDATE",
                     doc,row.get("revisionId")).isEmpty()) return;
             if (!db.queryForList("SELECT id FROM recycledAssignment WHERE documentId=? FOR SHARE",doc).isEmpty()) return;
-            claimLocked(doc,author,row.get("createdAt").toString());
+            claimLocked(doc,author,claim.reviewerId(),row.get("createdAt").toString());
         });
         for (var row : db.queryForList("""
                 SELECT a.id,a.assigneeId FROM annotationAssignment a JOIN textDocument d ON d.id=a.documentId
@@ -331,9 +350,12 @@ public class CollaborationService {
         if(actor.equals(id)) throw new ApiFailure(409,"selfChange","请其他管理员修改当前账号。");
         return transaction.execute(status -> {
             var db=repository.jdbc();
-            var admins=db.queryForList("SELECT id FROM workspaceUser WHERE active=TRUE AND role='admin' ORDER BY id FOR UPDATE",String.class);
-            if(!admins.contains(actor)) denied();
-            repository.one("SELECT id FROM workspaceUser WHERE id=? AND active=TRUE FOR UPDATE",id);
+            // Lock all active admins and the target account together in ascending ID order.
+            var locked=db.queryForList("SELECT id,role FROM workspaceUser WHERE active=TRUE AND (role='admin' OR id=?) ORDER BY id FOR UPDATE",id);
+            boolean actorIsAdmin=locked.stream().anyMatch(r -> actor.equals(r.get("id")) && "admin".equals(r.get("role")));
+            if(!actorIsAdmin) denied();
+            if(locked.stream().noneMatch(r -> id.equals(r.get("id"))))
+                throw new ApiFailure(404,"notFound","所选内容不存在，请刷新列表。");
             if(body.path("remove").asBoolean(false)) {
                 if(!db.queryForList("SELECT id FROM annotationAssignment WHERE (assigneeId=? OR reviewerId=?) AND state<>'accepted' FOR UPDATE",id,id).isEmpty())
                     throw new ApiFailure(409,"unfinished","该成员仍有未完成任务，请先完成验收。");
@@ -408,8 +430,9 @@ public class CollaborationService {
         var user=current(); if(user==null) denied();
         String actor = user.get("id").toString();
         return transaction.execute(status -> {
-            lockTransitionActor(actor);
-            String reviewer=lockDefaultReviewer(actor);
+            var claim = lockActiveAnnotator(actor);
+            if (!claim.active()) denied();
+            String reviewer = claim.reviewerId();
             // The archive, save and assignment paths all serialize on document IDs.
             // Resolve immutable assignment references before taking locks in document order.
             var ordered = new TreeMap<String, String>();
@@ -456,8 +479,14 @@ public class CollaborationService {
         ImportParser.validateUnicode(note);
         if(note.codePointCount(0,note.length())>1000) throw new ApiFailure(400,"invalidNote","验收意见不能超过 1000 个字符。");
         return transaction.execute(status -> {
-            lockTransitionActor(actor);
-            String reviewer="submit".equals(action) ? lockDefaultReviewer(actor) : null;
+            String reviewer = null;
+            if ("submit".equals(action)) {
+                var claim = lockActiveAnnotator(actor);
+                if (!claim.active()) denied();
+                reviewer = claim.reviewerId();
+            } else {
+                lockTransitionActor(actor);
+            }
             var document=lockTransitionDocument(assignmentDocument(id));
             return transitionLocked(actor,id,document,body,action,note,reviewer);
         });

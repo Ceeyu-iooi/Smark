@@ -33,7 +33,8 @@
 .member-table.member-progress {overflow:hidden}
 .member-progress-scroll {max-height:clamp(248px,39vh,380px);overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text-2) 40%,transparent) transparent;scrollbar-gutter:stable;scroll-padding-block:46px 8px}
 .member-progress-head {position:sticky;top:0;z-index:1}
-.member-progress .member-columns {grid-template-columns:minmax(225px,2.2fr) repeat(3,minmax(45px,.75fr)) minmax(100px,1.4fr)}
+.member-progress-head button {white-space:nowrap}
+.member-progress .member-columns {grid-template-columns:minmax(210px,2fr) repeat(3,minmax(64px,.75fr)) minmax(112px,1.3fr)}
 .member-progress summary {border-radius:var(--row-radius)}
 .member-progress details[open]>summary,.member-progress summary:is(:hover,:focus-visible),.member-progress .member-task:is(:hover,:focus-visible) {background:var(--table-active)}
 .member-progress .member-identity {display:flex;align-items:center;min-width:0;gap:6px}

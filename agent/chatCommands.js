@@ -6,10 +6,18 @@ const aliases={
 };
 export function requestedLayers(message){
   const keys=Object.keys(aliases);
-  const [include,exclude]=message.split(/跳过|排除|不包括|除了/);
-  if(exclude)return keys.filter(key=>!aliases[key].test(exclude));
+  const excluded=new Set();
+  const remainder=message.replace(/(?:跳过|排除|不包括|除了)([^，,。！？!?;；\n]*?)(?=(?:以外|之外|外)?(?:只|仅|再)?(?:核查|核对|检查|校对|查看|显示|列出|展示)|以外|之外|[，,。！？!?;；\n]|$)/g,(_,clause)=>{
+    for(const key of keys)if(aliases[key].test(clause))excluded.add(key);
+    return " ";
+  });
+  if(excluded.size){
+    const included=keys.filter(task=>!excluded.has(task)&&aliases[task].test(remainder));
+    if(included.length)return included;
+    return keys.filter(key=>!excluded.has(key));
+  }
   if(/(?:所有|全部|各个|全部的|十一|11)(?:个|的)?(?:标注|图层|层)/.test(message))return keys;
-  return keys.filter(task=>aliases[task].test(include));
+  return keys.filter(task=>aliases[task].test(message));
 }
 export function wantsReview(message){
   return !/(?:如何|怎么|在哪).{0,5}(?:修改|更改|核查|编辑)|不要修改.*只|只(?:读|查看)/.test(message) &&

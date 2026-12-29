@@ -42,6 +42,7 @@ public class AgentBridge {
     /** In chat mode closing stdin cancels the provider while allowing usage logs to finish. */
     public JsonNode invoke(Object envelope, boolean remote, Consumer<JsonNode> onProgress, Consumer<Runnable> register) {
         Process process = null;
+        CompletableFuture<byte[]> output = null;
         try {
             if (remote) {
                 com.fasterxml.jackson.databind.node.ObjectNode input = mapper.valueToTree(envelope);
@@ -52,7 +53,7 @@ public class AgentBridge {
             process = new ProcessBuilder(node, "agent/bridge.mjs", register == null ? "single" : "chat")
                     .directory(projectRoot.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             Process activeProcess = process;
-            CompletableFuture<byte[]> output = CompletableFuture.supplyAsync(() -> {
+            output = CompletableFuture.supplyAsync(() -> {
                 try (var stream = new BufferedInputStream(activeProcess.getInputStream())) {
                     ByteArrayOutputStream line = new ByteArrayOutputStream();
                     byte[] result = new byte[0];
@@ -92,6 +93,7 @@ public class AgentBridge {
             }
             if (!process.waitFor(remote ? 4000 : 20, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
+                awaitOutput(output);
                 throw new ApiFailure(503, "agentTimeout", "调用超时，未自动重发；请核对后显式重试。");
             }
             byte[] bytes = output.get(5, TimeUnit.SECONDS);
@@ -105,7 +107,16 @@ public class AgentBridge {
         } catch (ApiFailure failure) { throw failure; }
         catch (Exception exception) {
             if (exception instanceof InterruptedException) Thread.currentThread().interrupt();
+            if (process != null && process.isAlive()) process.destroyForcibly();
+            awaitOutput(output);
             throw new ApiFailure(503, "agentUnavailable", "智能体暂不可用，请检查本地 Node.js 与模型配置。");
         } finally { if (process != null && process.isAlive()) process.destroyForcibly(); }
+    }
+
+    private static void awaitOutput(CompletableFuture<byte[]> output) {
+        if (output == null) return;
+        try { output.get(2, TimeUnit.SECONDS); }
+        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        catch (Exception ignored) { /* Process was forcibly terminated; ignore reader failure. */ }
     }
 }

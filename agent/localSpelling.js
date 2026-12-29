@@ -2,7 +2,7 @@ import { smarkEnv } from "./env.js";
 import {localAnalysis} from "./uieHints.js";
 
 export async function enrichSpelling(request,nlp,previous,analyze=localAnalysis) {
-  if (request.mode!=="local" || process.env.SMARK_LOCAL_CSC!=="1" ||
+  if (request.mode!=="local" || smarkEnv("LOCAL_CSC")!=="1" ||
       smarkEnv("DUAL_NLP")!=="1" || smarkEnv("UIE_HINTS")!=="1" ||
       !request.tasks?.includes("errors") || previous?.layers?.errors?.status==="success" ||
       typeof request.text!=="string" || !request.text.isWellFormed() ||

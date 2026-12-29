@@ -534,14 +534,15 @@ public class WorkspaceService {
                 && revisionId.equals(prior.get("revisionId")) && prior.get("layers") instanceof JsonNode saved ? saved : null;
         String actor = collaboration != null && hasNewAnnotationItems(layers, previous) ? collaboration.annotationActor() : null;
         transaction.executeWithoutResult(status -> {
-            if (actor != null && !collaboration.lockActiveAnnotator(actor)) CollaborationService.denied();
+            CollaborationService.ClaimLock claim = actor != null ? collaboration.lockActiveAnnotator(actor) : null;
+            if (claim != null && !claim.active()) CollaborationService.denied();
             // Compare-and-set before insert: a concurrent text edit rolls back publication.
             if (collaboration != null) collaboration.lockWrite(documentId);
             int changed = repository.jdbc().update("UPDATE textDocument SET currentSnapshotId=?,rowVersion=rowVersion+1,updatedAt=? WHERE id=? AND rowVersion=? AND currentRevisionId=? AND archived=FALSE", snapshotId, now(), documentId, rowVersion, revisionId);
             if (changed != 1) conflict();
             repository.jdbc().update("INSERT INTO annotationSnapshot(id,documentId,revisionId,producerKind,baseSnapshotId,jobId,layersJson,createdAt) VALUES (?,?,?,?,?,?,?,?)", snapshotId, documentId, revisionId, finalKind, finalBaseId, finalJobId, repository.json(storedLayers), now());
             recordAuthor(snapshotId);
-            if (actor != null) collaboration.claimLocked(documentId, actor);
+            if (actor != null) collaboration.claimLocked(documentId, actor, claim.reviewerId());
             // Same transaction: derived statistics counters never disagree with layersJson.
             metrics.record(snapshotId, documentId, revisionId, storedLayers);
         });

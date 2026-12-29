@@ -150,7 +150,8 @@ onMounted(load);
         <p class="eyebrow">REPOSITORY IN MOTION</p>
         <h1>每一次改变，都有来处。</h1>
         <p class="caption muted">
-          {{ data?.branch }} · 当前仓库 · {{ rows.length }} 次真实提交
+          <template v-if="busy && !data">正在读取当前仓库提交记录…</template>
+          <template v-else>{{ data?.branch }} · 当前仓库 · {{ rows.length }} 次真实提交</template>
         </p>
       </div>
       <button class="btn btn-outline-primary" :disabled="busy" @click="load">

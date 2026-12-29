@@ -8,7 +8,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -60,7 +59,8 @@ public class ShutdownController {
         boolean browser = Set.of("localhost:" + port, "127.0.0.1:" + port).contains(authority)
                 && origin != null && (origin.equals("http://" + authority) || port == 8081
                 && Set.of("http://localhost:5173", "http://127.0.0.1:5173").contains(origin));
-        if (token.isBlank() || !InetAddress.getByName(request.getRemoteAddr()).isLoopbackAddress()
+        boolean forwarded = request.getHeader("X-Forwarded-For") != null || request.getHeader("Forwarded") != null;
+        if (token.isBlank() || forwarded || !isLoopbackIp(request.getRemoteAddr())
                 || (!command && !browser)) {
             throw new ApiFailure(403, "localShutdownOnly", "请在运行服务的电脑上，通过本机地址退出。");
         }
@@ -108,6 +108,18 @@ public class ShutdownController {
         } finally {
             if (process.isAlive()) process.destroyForcibly();
         }
+    }
+
+    static boolean isLoopbackIp(String remoteAddr) {
+        if (remoteAddr == null || remoteAddr.isBlank()) return false;
+        String ip = remoteAddr.strip();
+        if ("::1".equals(ip) || "0:0:0:0:0:0:0:1".equals(ip)) return true;
+        String[] parts = ip.split("\\.", -1);
+        if (parts.length != 4 || !"127".equals(parts[0])) return false;
+        for (int i = 1; i < 4; i++) {
+            if (!parts[i].matches("\\d{1,3}") || Integer.parseInt(parts[i]) > 255) return false;
+        }
+        return true;
     }
 
     private static ApiFailure busy() {

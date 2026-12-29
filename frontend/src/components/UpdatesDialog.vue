@@ -41,7 +41,7 @@ async function show() {
 }
 function promptWhenReady() {
   if (props.ready && dialog.value && !prompted && sessionUser.value &&
-      !sessionUser.value.seenEditions?.includes(editions[0].id) && !document.querySelector("dialog[open]")) show();
+      !sessionUser.value.seenEditions?.includes(editions[0].id) && !document.querySelector("dialog:modal")) show();
 }
 watchPostEffect(promptWhenReady);
 document.addEventListener("close", promptWhenReady, true);

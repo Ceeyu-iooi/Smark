@@ -92,7 +92,7 @@
 #app .collaboration-view .team-counts [aria-pressed=true]{color:var(--accent)}
 #app .calendar-button{min-height:36px;font-size:13px;border-radius:18px}
 #app .calendar-panel button.edge{background:var(--accent);color:white}
-#app .dataset-picker select{display:block}
+#app .dataset-picker select{display:inline-flex;align-items:center}
 @media(max-width:1040px){
  #app .collaboration-view .task-scroll .table{min-width:0}
  #app .task-scroll .collaboration-table,#app .task-scroll .collaboration-table tbody{display:block}
