@@ -61,6 +61,9 @@ class Spelling:
             return []
         import torch
         inputs = self.tokenizer(text, return_offsets_mapping=True, return_tensors="pt")
+        max_len = getattr(self.model.config, "max_position_embeddings", 512)
+        if inputs["input_ids"].shape[1] > max_len:
+            return []
         offsets = inputs.pop("offset_mapping")[0].tolist()
         with torch.inference_mode():
             logits = self.model(**inputs).logits[0].float()

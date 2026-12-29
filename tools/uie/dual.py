@@ -16,7 +16,7 @@ class Dual:
         self.han_lock = Lock()
         self.han = hanlp.load(str(next(root.glob("close_*"))), devices=-1)
         # Explicit opt-in. A bad graph must not silently change the measured runtime.
-        graph = os.getenv("SMARK_UIE_ONNX_PATH")
+        graph = os.getenv("SMARK_UIE_ONNX_PATH", os.getenv("SEMANOTE_UIE_ONNX_PATH"))
         if graph:
             from ort_base import OrtBase
             self.base = OrtBase(graph, (root / "vocab.txt").read_bytes())

@@ -11,12 +11,17 @@ export async function readCompletion(response, emit) {
   const choice = {message};
   const result = {choices:[choice]};
   let length = 0, partial = "", done = false;
+  const decode = (bytes, options) => {
+    try { return decoder.decode(bytes, options); }
+    catch { requireValue(false, "invalidProviderResponse"); }
+  };
   function event(data) {
     if (!data) return;
     requireValue(!done, "invalidProviderResponse");
     if (data === "[DONE]") { done = true; return; }
     const frame = parseStrictJson(data);
-    requireValue(!frame.error && Array.isArray(frame.choices) && frame.choices.length <= 1, "invalidProviderResponse");
+    requireValue(frame && typeof frame === "object" && !Array.isArray(frame) &&
+      !frame.error && Array.isArray(frame.choices) && frame.choices.length <= 1, "invalidProviderResponse");
     for (const key of ["id","model"]) if (frame[key] != null) result[key] = frame[key];
     // Some gateways split prompt details and completion totals over separate frames.
     if (frame.usage) {
@@ -30,6 +35,7 @@ export async function readCompletion(response, emit) {
       }
     }
     if (!frame.choices.length) return;
+    requireValue(frame.choices[0] && typeof frame.choices[0] === "object" && !Array.isArray(frame.choices[0]), "invalidProviderResponse");
     const {delta = {}, finish_reason, index = 0} = frame.choices[0];
     requireValue(index === 0 && !choice.finish_reason && !delta?.refusal &&
       !delta?.tool_calls?.length && !delta?.function_call, "invalidProviderResponse");
@@ -48,7 +54,7 @@ export async function readCompletion(response, emit) {
     length += bytes.length;
     requireValue(length <= 8 * 1024 * 1024, "responseTooLarge");
     if (!stream) { buffers.push(bytes); continue; }
-    partial += decoder.decode(bytes, {stream:true});
+    partial += decode(bytes, {stream:true});
     const frames = partial.split(/\r?\n\r?\n/);
     partial = frames.pop();
     requireValue(partial.length <= 256 * 1024, "responseTooLarge");
@@ -56,6 +62,6 @@ export async function readCompletion(response, emit) {
       .map(s => s.slice(5).trimStart()).join("\n").trim());
   }
   if (!stream) return readProviderEnvelope(Buffer.concat(buffers));
-  requireValue(done && !(partial + decoder.decode()).trim(), "incompleteCompletion");
+  requireValue(done && !(partial + decode()).trim(), "incompleteCompletion");
   return result;
 }

@@ -189,6 +189,25 @@
 /* Accessible action ink/fill: Papilot accent remains the selection/focus hue. */
 :root { --primary: #0875ca; --primary-hover: #0664ad; --color-primary: #0875ca; }
 [data-theme="dark"] { --primary: #0875ca; --primary-hover: #0664ad; --color-primary: var(--accent); }
+:root[data-theme="dark"] {
+  --annotation-person: #7de0a8;
+  --annotation-person-bg: rgba(45, 168, 108, 0.22);
+  --annotation-location: #8ac2ff;
+  --annotation-location-bg: rgba(58, 134, 240, 0.22);
+  --annotation-organization: #cbaeff;
+  --annotation-organization-bg: rgba(154, 104, 232, 0.24);
+  --annotation-time: #f6c96e;
+  --annotation-time-bg: rgba(235, 170, 52, 0.22);
+  --annotation-money: #ffa789;
+  --annotation-money-bg: rgba(235, 118, 76, 0.22);
+  --annotation-keyword: #f6c96e;
+  --annotation-verb: #cbaeff;
+  --annotation-noun: #8ac2ff;
+  --annotation-negative: #ff949c;
+  --annotation-negative-bg: rgba(232, 84, 96, 0.24);
+  --annotation-neutral: #b5c3d0;
+  --annotation-positive: #7de0a8;
+}
 :root { --diff-added-ink: #216e4e; --diff-removed-ink: #b32e1c; }
 [data-theme="dark"] { --diff-added-ink: #75d59a; --diff-removed-ink: #ffad9b; }
 

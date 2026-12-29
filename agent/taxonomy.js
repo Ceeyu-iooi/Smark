@@ -1,4 +1,5 @@
 import {convertItems,positions} from './contract.js'
+import {convertAssertions} from './assertionEvidence.js'
 import {forward} from './classifier.js'
 import model from './taxonomy.json' with {type:'json'}
 import groups from './predicates.json' with {type:'json'}
@@ -105,6 +106,7 @@ export function assertions(task,text){
   for(const match of text.matchAll(/[^。！？!?；;\n]+[。！？!?；;]?/g)){
     const itemText=match[0].trim()
     if(!itemText||itemText.length>100||/未|否|不|拒|疑|或|拟|将|若|如果|可能|据说|声称|[“”「」？?]|没有|计划|希望|请求|认为|表示/.test(itemText))continue
+    if(/(?:申请单|审批单|清单|计划|预算|通知|单)(?:上|内|中|里)?(?:仅仅|只|仅)?(?:列出|列明|写明|填有|填写|载明|记载|记录|标注|显示|注明|展示)/u.test(itemText))continue
     let phrase=itemText.replace(/[。！!；;]$/,'')
     const roles={}
     const prefix=phrase.match(/^(\d{4}年(?:\d{1,2}月(?:\d{1,2}日)?)?)[,，]?/)
@@ -129,24 +131,46 @@ export function assertions(task,text){
     if(clippedContext && subject!==context[1].trim())continue
     if(!itemText.includes(subject) || !itemText.includes(object))continue
     if(/[，,：:；、。]/u.test(subject+object)||/^(?:在|与|和|了)$/u.test(object))continue
-    const occurrence=positions(text,itemText).indexOf(Array.from(text.slice(0,match.index+match[0].indexOf(itemText))).length)
+    const itemStart=Array.from(text.slice(0,match.index+match[0].indexOf(itemText))).length
+    const occurrence=positions(text,itemText).indexOf(itemStart)
     if(occurrence<0)continue
     const predicted=forward(model.relation,label)
     const group=Object.keys(groups).find(key=>groups[key].split('|').includes(label))
       ?? (predicted.confidence>.9?predicted.label:null)
     if(!group)continue
+    const pinRole=(value,fromUtf16=0)=>{
+      const idx=itemText.indexOf(value,fromUtf16)
+      if(idx<0)return value
+      const cp=itemStart+Array.from(itemText.slice(0,idx)).length
+      const occ=positions(text,value).indexOf(cp)
+      return occ>=0?{itemText:value,occurrences:[occ]}:value
+    }
+    const prefixLen=prefix?prefix[0].length:0
+    const subjectPos=itemText.indexOf(subject,prefixLen)
+    const afterSubject=subjectPos>=0?subjectPos+subject.length:prefixLen
+    const labelPos=peer?-1:itemText.indexOf(label,afterSubject)
+    const objectFrom=labelPos>=0?labelPos+label.length:afterSubject
+    const pinnedSubject=pinRole(subject,prefixLen)
+    const pinnedObject=pinRole(object,objectFrom)
     const row={itemText,label,occurrence}
-    if(task==='relations')rows.push({...row,subject,object})
+    if(task==='relations')rows.push({...row,subject:pinnedSubject,object:pinnedObject})
     else if(['交易关系','归属关系','组织关系','逻辑关系'].includes(group)&&!/(拥有|依赖|隶属)/u.test(label)){
-      if(label==='导致'||label==='引发'||label==='造成'){roles.cause=[subject];roles.result=[object]}
-      else Object.assign(roles,{subject:[subject],object:[object]})
+      if(label==='导致'||label==='引发'||label==='造成'){roles.cause=[pinnedSubject];roles.result=[pinnedObject]}
+      else Object.assign(roles,{subject:[pinnedSubject],object:[pinnedObject]})
       rows.push({...row,roles})
     }
   }
   const grounded=[]
   for(const row of rows){
-    try{grounded.push(...convertItems(task,[row],text))}
-    catch{/* Skip ungroundable single-sentence heuristic candidates. */}
+    try{
+      for(const item of convertAssertions(task,[row],text).items){
+        if(task==='events'&&row.roles&&item.roles){
+          item.roles=Object.fromEntries(Object.keys(row.roles).filter(k=>item.roles[k]).map(k=>[k,item.roles[k]]))
+        }
+        grounded.push(item)
+      }
+    }
+    catch{/* Skip ungroundable or guarded single-sentence heuristic candidates. */}
   }
   return grounded
 }

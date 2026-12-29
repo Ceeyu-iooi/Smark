@@ -389,6 +389,7 @@ import { tooltipMarkup, positionTooltip } from "./host.js";
       layout = {
         left,
         right,
+        dated,
         x: (i) =>
           rows.length < 2
             ? (left + right) / 2
@@ -718,7 +719,7 @@ import { tooltipMarkup, positionTooltip } from "./host.js";
       });
       const labels=[...svg.querySelectorAll('.usage-date-tick')],keep=new Set(right-left<96?[labels.length-1]:[0,labels.length-1]);
       if(right-left>=240)keep.add(Math.floor((labels.length-1)/2));
-      if((!dated && labels.length<=8 && right-left>=labels.length*32) || right-left>=420)labels.forEach((_,i)=>keep.add(i));
+      if((!baseLayout.dated && labels.length<=8 && right-left>=labels.length*32) || right-left>=420)labels.forEach((_,i)=>keep.add(i));
       labels.forEach((label,i)=>label.style.display=keep.has(i)?'':'none');
       svg.querySelector(".usage-date-axis-label")?.setAttribute("x", right);
       svg

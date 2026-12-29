@@ -27,7 +27,7 @@ function move(step){
 }
 </script>
 <template>
-  <div class="chat-model" @keydown.esc.stop="hide" @focusout="!$event.currentTarget.contains($event.relatedTarget)&&(open=false)">
+  <div class="chat-model" @keydown.esc="open && ($event.stopPropagation(), hide())" @focusout="!$event.currentTarget.contains($event.relatedTarget)&&(open=false)">
     <button class="pick" type="button" ref="trigger" :aria-controls="id" :aria-expanded="open" aria-haspopup="menu"
       :title="current?.model" @click="toggle" @keydown.up.prevent="toggle">
       <img v-if="/deepseek/i.test(current?.model)" :src="deepseek" alt=""/>

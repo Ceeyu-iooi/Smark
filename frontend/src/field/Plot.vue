@@ -53,8 +53,20 @@ function paint(forceStatic=false){
   const muted=css.getPropertyValue('--color-border').trim()
   const axis={axisLabel:{color},splitLine:{lineStyle:{color:muted}},axisLine:{show:false},axisTick:{show:false}}
   const {xAxis,yAxis,legend,...rest}=props.option
+  const mergeAxis = item => ({
+    ...axis,
+    ...item,
+    axisLabel: { ...axis.axisLabel, ...(item?.axisLabel || {}) },
+    splitLine: item?.splitLine === false
+      ? { show: false }
+      : {
+          ...axis.splitLine,
+          ...(item?.splitLine || {}),
+          lineStyle: { ...axis.splitLine.lineStyle, ...(item?.splitLine?.lineStyle || {}) },
+        },
+  })
   // Keep empty axis lists for pie and Sankey series.
-  const styled = value => Array.isArray(value) ? value.map(item=>({...axis,...item})) : {...axis,...value}
+  const styled = value => Array.isArray(value) ? value.map(mergeAxis) : value ? mergeAxis(value) : value
   const mergedLegend = {
     bottom:0,
     ...(legend||{}),

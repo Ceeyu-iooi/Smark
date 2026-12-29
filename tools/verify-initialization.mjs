@@ -108,6 +108,7 @@ async function verifyGit(expectGit) {
       "CHANGELOG.md",
       // Existing tracked desktop/container launchers and project design contracts.
       "DESIGN.md", "PRODUCT.md", "start.bat", ".impeccable/design.json",
+      "tools/uie/dual.py", "tools/uie/spelling.py",
       "deploy/Dockerfile", "deploy/compose.yaml", "tools/uie/serve.py",
       ".github/workflows/verify-hybrid-fallback.yml", ".github/workflows/verify-short-keyword.yml",
       "VERSION",
@@ -131,6 +132,7 @@ async function verifyGit(expectGit) {
       "assets/readme/server-compact.svg",
       "assets/readme/local.svg",
       "assets/readme/local-compact.svg",
+      "assets/readme/contributors.svg",
       "assets/readme/dashboard.png",
       "assets/readme/annotation-demo.png",
       "assets/readme/archify-system.png",

@@ -16,21 +16,7 @@
 
 ## 简介
 
-导入 CSV、TXT、Markdown、DOCX 或带文字层的 PDF，在原文上标注，也可以逐条校对模型候选。实体、关系和事件都能定位回对应的文本。总览按星期和小时显示活跃分布，已标注覆盖同时计入已保存和当前修订中尚未保存的有效标注。
-
-团队共用文本库。**已标注**包括已保存的快照和待保存的有效候选。**待标注**的文本还没有这两种结果，可能已经有人负责。
-
-- 「我的任务」只列出分配给自己的文本。没有人负责时，首次产生有效标注的成员自动成为标注员。升级时按可追溯的作者补齐历史归属，保留已有分工。
-- 管理员点「分配文本」进入文本库的「待分配」。这里只列出没有标注、也没有分配记录的文本。验收员默认选用 admin，不能自己验收。
-- 团队进度分别显示分配和标注状态。标注员保存后可批量提交，验收始终对应提交时的快照。
-
-- **标注**　点「＋」划选文字，或在已有标注上改签。保存后点「对比」查看标签和 JSON 差异。
-- **对话**　从灵动球打开助手，同一篇文本可以分话题讨论。可停止回答、重试或查看用量。输入「导出标注 JSON」「查看事件关系图」或「查看语义标注」可在本地读取已有结果。助手按图层、原词和位置列出新旧标签。点「保存修正结果」会一并保存其他图层的当前改动。
-- **用量**　按日期查看模型输入、输出和缓存。只有供应商同时上报有效输入量和命中量的记录才计入缓存率，本地复用单列。
-- **隐私**　发送会将原文、标注和相关问答交给所选供应商并使用模型额度。仅发送有权分享的内容。
-- **工作区**　拖动侧栏边缘调整宽度，双击还原。可在个人设置上传头像或退出登录。文本进入回收站后终止对应任务；彻底删除不可恢复。
-
-[升级兼容说明](docs/brand-compatibility.md)
+Smark 是一个中文文本标注系统，支持自动标注、人工校对、团队协作和结构化导出。
 
 ## 标注能力
 
@@ -39,15 +25,7 @@
   <img width="100%" src="assets/readme/layers.svg" alt="十一层标注包括分词、词性、关键词、命名实体、分段、语义、关系、事件、情感、意图和错误。">
 </picture>
 
-![读书会示例，右侧的时间、人名、地点和机构标签对应正文中的高亮片段](assets/readme/annotation-demo.png?v=3f977996e3)
-
-支持 19 类命名实体和 10 组关系。统计页用桑基图展示词性、圆环图展示实体构成，并对有命名实体的已保存文本逐篇对比；关键词以彩色词云呈现品牌轮廓。点开事件查看时间、地点、参与者、起因、经过和结果，缺失信息显示为「未标明」。
-
-拖动灵动球到原文，或从任务进度打开对话助手。输入「查看词性」即可查看当前标注，「我的任务有哪些」可按需读取本人待办。核查结果按原词和新旧标签逐行对照，点击保存才写入快照。
-
-### 裁判文书
-
-分别标记诉讼角色、当事人主张、法院认定和裁判结果。点选关系或事件即可核对原文。同名不等于同一人，判决不代表已履行。该功能仅供人工校对，不作法律判断。[示例与模型边界](docs/judgment-annotation-evaluation.md)
+![在工作台核对城市观察笔记中的人名、地点和时间](assets/readme/annotation-demo.png?v=a0dd834033)
 
 ## 开始使用
 
@@ -93,25 +71,20 @@ curl -fsS http://127.0.0.1:8090/api/v1/health
 
 </details>
 
-**首次标注**　新建文本，选中词语，添加标签并保存。使用自动标注前，在「设置 → 模型 API」配置接口、模型和密钥。
+### 从原文到导出
 
-**逐层核对**　展开图层，点按彩色标签切换可见性，也可全选或全不选。悬停标注，在浮窗中修改类别。用工具栏撤销或重做，确认后保存。段落图标切换分段阅读。
-
-**查看结构化结果**　在表头筛选图层和类别，双击一行或聚焦后按 Enter 定位条目。切换 Tree 展开层级，在 Code 中折叠和编辑 JSON。下载副本不会修改快照。
-
-**核对与导出**　点灵动球查看处理进度，在「关系与事件」核对节点和证据。点「保存 → 导出为」，将快照导出为 Markdown、JSON 或 TXT。
+| 步骤 | 操作 |
+| :--- | :--- |
+| 01　首次标注 | 新建或导入文本，选词加标签，或点击「自动标注」选择图层。 |
+| 02　逐层核对 | 在右侧切换图层，在原文标签的浮窗中修改类别。 |
+| 03　查看结果 | 双击表格行定位原文，切换到 JSON 查看结构化数据。 |
+| 04　保存与导出 | 核对关系和事件，保存快照，在「导出为」中选择 JSON、Markdown 或 TXT。 |
 
 ## 架构与设计
 
-[协作改版方案与交互演示](docs/collaboration-plan.html) · 下载后在浏览器中打开，可模拟保存、提交、退回与验收。线上任务规则仍以[协作契约](docs/collaboration-contract.md)为准。
-
 [![浏览器经 OpenResty 访问 Spring Boot，服务读写 MySQL，通过队列调用 Node.js 智能体。GitHub Actions 负责部署。](assets/readme/architecture.svg)](docs/diagrams/system-architecture.html)
 
-Spring Boot 调度任务，Node.js 智能体分块处理并校验原文位置，MySQL 保存修订和快照。
-
 [系统架构原图](docs/diagrams/system-architecture.html) · [设计规范](docs/design/README.md) · [标注格式](docs/annotation-contract.md) · [Web 接口](docs/web-contract.md) · [协作规则](docs/collaboration-contract.md)
-
-开发者中心提供 [标注评测](https://smark.ceeyuiooi.com/developer?view=metrics) 和 [MySQL 表关系](https://smark.ceeyuiooi.com/developer?view=erd)。评测页新增金额候选的 120 轮弱监督训练曲线、240 篇本地分组抽样和两轮脱敏短句对照。各层的返回数量与格式校验结果不能代替人工准确率。MySQL 页面内置 drawDB 编辑器，可在本地副本里修改字段、调整关系。编辑不会写入业务数据库。[评测方法与复现](docs/field-evaluation.md)
 
 ## 数据和隐私
 
@@ -128,15 +101,14 @@ Spring Boot 调度任务，Node.js 智能体分块处理并校验原文位置，
 
 ## Contributors
 
-<a href="https://github.com/Ceeyu-iooi"><img src="https://avatars.githubusercontent.com/u/203427495?s=96" alt="Ceeyu-iooi" width="48" height="48"></a>
-<a href="https://github.com/husterout"><img src="https://avatars.githubusercontent.com/u/184135678?s=96" alt="husterout" width="48" height="48"></a>
+[![Ceeyu-iooi、husterout、Harden-c、dot、Jiaxu-ioi、colwellruda-lab、codex](assets/readme/contributors.svg)](https://github.com/Ceeyu-iooi/Smark/graphs/contributors)
 
 [查看全部贡献者](https://github.com/Ceeyu-iooi/Smark/graphs/contributors)
 
 ## 致谢
 
-工作台移植了 [Papilot](https://github.com/PapilotAI/papilot) 的界面组件，交互图表来自 [Lingxi-Workspace](https://github.com/Ceeyu-iooi/Lingxi-Workspace)。[第三方声明](THIRD_PARTY_NOTICES.md) · [技能与工具](skill/README.md)
+[Papilot](https://github.com/PapilotAI/papilot) · [Lingxi-Workspace](https://github.com/Ceeyu-iooi/Lingxi-Workspace) · [技能与工具](skill/README.md)
 
 ## 许可证
 
-原创代码采用 [MIT 许可证](LICENSE)。第三方组件和素材沿用[各自的许可](docs/licenses)。
+[MIT](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [第三方许可](docs/licenses)

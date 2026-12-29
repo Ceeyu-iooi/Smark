@@ -434,12 +434,13 @@ public class JobService {
             int updated = !claimable ? publish.getAsInt() : transaction.execute(status -> {
                 // Provider work has finished outside the transaction. Lock in account/document/job
                 // order; keep a late result as history but never give ownership of a newer revision.
-                boolean active = collaboration.lockActiveAnnotator(actor);
+                var claim = collaboration.lockActiveAnnotator(actor);
                 var live = repository.jdbc().queryForList(
                     "SELECT id FROM textDocument WHERE id=? AND currentRevisionId=? AND archived=FALSE FOR UPDATE",
                     String.class, attempt.documentId(), attempt.revisionId());
                 int published = publish.getAsInt();
-                if (active && !live.isEmpty() && published == 1) collaboration.claimLocked(attempt.documentId(),actor);
+                if (claim.active() && !live.isEmpty() && published == 1)
+                    collaboration.claimLocked(attempt.documentId(), actor, claim.reviewerId());
                 return published;
             });
             if (updated == 1 && ("success".equals(finalState) || "partialFailure".equals(finalState))) workspace.invalidateCaches();

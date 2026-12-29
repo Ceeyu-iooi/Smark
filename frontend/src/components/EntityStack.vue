@@ -1,12 +1,21 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { entityNames } from '../api.js'
 import Plot from '../field/Plot.vue'
 const props=defineProps({rows:Array,total:Number})
+const dark=ref(document.documentElement.dataset.theme==='dark')
+let themeObserver
+onMounted(()=>{
+  themeObserver=new MutationObserver(()=>{dark.value=document.documentElement.dataset.theme==='dark'})
+  themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})
+})
+onBeforeUnmount(()=>themeObserver?.disconnect())
 const option=computed(()=>{
   const docs=[...props.rows].reverse()
   const types=[...new Set(docs.flatMap(row=>Object.keys(row)))]
   const total=docs.map(row=>Object.values(row).reduce((sum,n)=>sum+n,0))
+  const lineColor=dark.value?'#8cc0ff':'#294463'
+  const lineHalo=dark.value?'#1e1e1e':'#fff'
   return {
     color:types.map((_,i)=>['#1dafa5','#5279da','#f5b953','#9c79d7','#ee8564','#69bd85'][i] || 'hsl('+i*137%360+',54%,57%)'),
     grid:{top:28,bottom:docs.length>50?100:74,right:42,left:47},
@@ -23,7 +32,7 @@ const option=computed(()=>{
       data:docs.map((row,i)=>total[i] ? (row[code]||0)*100/total[i] : null),
       tooltip:{valueFormatter:n=>n==null?'—':n.toFixed(1)+'%'}
     })),{type:'line',name:'实体条目',data:total,yAxisIndex:1,showSymbol:docs.length<=24,symbolSize:5,
-      itemStyle:{color:'#294463',borderColor:'#fff'},lineStyle:{shadowColor:'#fff',shadowBlur:4}}]
+      itemStyle:{color:lineColor,borderColor:lineHalo},lineStyle:{color:lineColor,shadowColor:lineHalo,shadowBlur:4}}]
   }
 })
 </script>

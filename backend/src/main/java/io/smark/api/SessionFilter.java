@@ -40,6 +40,7 @@ public class SessionFilter extends OncePerRequestFilter {
         if (loginWindows.size() > 1024) {
             loginWindows.entrySet().removeIf(entry -> now - entry.getValue().start > 60_000);
         }
+        if (loginWindows.size() >= 4096 && !loginWindows.containsKey(key)) return false;
         RateWindow window = loginWindows.computeIfAbsent(key, ignored -> new RateWindow(now));
         synchronized (window) {
             if (now - window.start > 60_000) {
