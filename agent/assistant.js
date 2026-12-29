@@ -14,7 +14,7 @@ const instruction = [
 
 export async function assist(envelope, complete = generate, onDelta) {
   const {text, layers, message, history, providerConfig} = envelope;
-  requireValue(typeof message === "string" && message.trim(), "remoteConsentRequired");
+  requireValue(typeof message === "string" && message.trim(), "invalidMessage");
   // The chat endpoint is stateless. Only complete pairs may precede the current turn.
   requireValue(Array.isArray(history) && history.length <= 24 && history.length % 2 === 0);
   const turns = history.map((line, index) => {
@@ -91,11 +91,12 @@ export async function assist(envelope, complete = generate, onDelta) {
     return answer;
   }
   try {
-    const json = payload.reply.slice(block.index+block[0].length).trim();
-    const end=json.indexOf("\x60\x60\x60");
-    requireValue(end>=0 && !json.slice(end+3).includes("\x60\x60\x60"));
-    const result=reviewBundle(envelope,parseStrictJson(json.slice(0,end)));
-    const tail=json.slice(end+3).trim();
+    const json = payload.reply.slice(block.index+block[0].length).replace(/^\r?\n/,"");
+    const close=/(?:^|\r?\n)[ \t]*\x60{3}[ \t]*(?=\r?\n|$)/.exec(json);
+    requireValue(close);
+    const tail=json.slice(close.index+close[0].length).trim();
+    requireValue(!/(?:^|\r?\n)[ \t]*\x60{3}/.test(tail));
+    const result=reviewBundle(envelope,parseStrictJson(json.slice(0,close.index).trim()));
     if(tail && (reply.length+tail.length+2)<=16000) answer.reply+="\n\n"+tail;
     if(!payload.reply.slice(0,block.index).trim()&&!result.task&&!tail)answer.reply=result.checked?"本轮未提出改动。":"没有可直接保存的修改。";
     return {...answer,...result};

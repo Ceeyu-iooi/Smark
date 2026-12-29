@@ -108,10 +108,13 @@ async function mysqlDrive() {
   const record = await readJson(mysqlDriveRecord, null);
   if (record && (!/^[D-Z]$/.test(record.letter) || record.projectRoot !== projectRoot))
     throw new Error("Invalid MySQL drive mapping record");
-  const candidates = record ? [record.letter] : "ZYXWVUTSRQPONMLKJIHGFED".split("");
+  const allLetters = "ZYXWVUTSRQPONMLKJIHGFED".split("");
+  const candidates = record
+    ? [record.letter, ...allLetters.filter((letter) => letter !== record.letter)]
+    : allLetters;
   for (const letter of candidates) {
     const state = await driveState(letter);
-    if (state === "occupied" || (state === "match" && !record)) continue;
+    if (state === "occupied" || (state === "match" && (!record || record.letter !== letter))) continue;
     if (state === "free") {
       const result = await run("subst.exe", [`${letter}:`, projectRoot], { check: false });
       if (result.code !== 0 || await driveState(letter) !== "match")
@@ -339,7 +342,10 @@ export async function startBackend(port = releasePort) {
   const token = randomBytes(32).toString("hex");
   // Respect an explicitly selected portable JDK. Its own DLL lookup also
   // needs the verified ASCII path on Windows with a non-Unicode code page.
-  const portable = process.env.JAVA_HOME && resolve(process.env.JAVA_HOME) === resolve(toolRoot, "jdk");
+  const portable = Boolean(process.env.JAVA_HOME) &&
+    (process.platform === "win32"
+      ? resolve(process.env.JAVA_HOME).toLowerCase() === resolve(toolRoot, "jdk").toLowerCase()
+      : resolve(process.env.JAVA_HOME) === resolve(toolRoot, "jdk"));
   const java = portable && process.platform === "win32"
     ? resolve(await verifiedProjectDirectory(), "profile/tools/jdk/bin/java.exe") : "java";
   const pid = await launchManaged(java, backendArgs(artifact), "backend-spring.log", {

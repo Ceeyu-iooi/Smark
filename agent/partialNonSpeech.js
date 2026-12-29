@@ -87,8 +87,13 @@ export function assembleNonSpeechDraft(task,text,{remote=[],local=[],tokens=[],r
     return out;
   };
   const l=valid(local,"local"),r=valid(remote,"model");
-  const clashes=(a,b)=>task==="keywords"?a.itemText===b.itemText:
-    assertions.has(task)?overlap(a,b):ordered.has(task)&&overlap(a,b);
+  const clashes=(a,b)=>{
+    if(task==="keywords")return a.itemText===b.itemText;
+    if(task==="ner")return exact(a,b);
+    if(task==="relations")return exact(a,b)&&isDeepStrictEqual(a.subject?.spans,b.subject?.spans)&&isDeepStrictEqual(a.object?.spans,b.object?.spans);
+    if(task==="events")return exact(a,b)&&isDeepStrictEqual(a.roles,b.roles);
+    return ordered.has(task)&&overlap(a,b);
+  };
   // A failed layer has uncertainty even when some exact candidates exist.
   // Preserve independent local suggestions first. Never allow a conflicting
   // remote label, role or replacement to displace one. If two remote rows

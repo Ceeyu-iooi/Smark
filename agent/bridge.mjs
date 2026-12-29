@@ -13,6 +13,7 @@ import { enrichLocalOpinion } from "./localOpinion.js";
 import {localAnalysis} from "./uieHints.js";
 import {assemblePartialSpeech} from "./partialSpeechReview.js";
 import {speechEditableDraft} from "./editableDraft.js";
+import {sourceSentenceRanges} from "./grounding.js";
 import {makeLocalSentimentReview} from "./localSentimentReview.js";
 import { enrichSpelling } from "./localSpelling.js";
 
@@ -121,6 +122,15 @@ try {
             const combined=assemblePartialSpeech("sentiment",text,[],[...base.items,...extra],conflicts);
             candidate.editableDraft={...result.editableDraft,tasks:{...result.editableDraft.tasks,
               sentiment:speechEditableDraft("sentiment",text,combined,conflicts)}};
+            if(result.partialSpeechReview?.tasks?.sentiment){
+              const covered=new Set(combined.map(item=>`${item.spans[0].start}:${item.spans[0].end}`));
+              const missing=sourceSentenceRanges(text)
+                .filter(({start,end})=>!covered.has(`${start}:${end}`))
+                .map(({start,end})=>({start,end}));
+              candidate.partialSpeechReview={...result.partialSpeechReview,tasks:{
+                ...result.partialSpeechReview.tasks,
+                sentiment:{items:combined,missing}}};
+            }
             validateResponse(envelope.request,candidate);
           }
           result=candidate;

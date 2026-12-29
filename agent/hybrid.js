@@ -60,7 +60,7 @@ function collectMentions(chunk, sentences, local, localSentence) {
     const start = positions(chunk.text, s.itemText)[s.occurrence];
     return { start, end: start + Array.from(s.itemText).length };
   });
-  const result = [], seen = new Set();
+  const result = [], seen = new Set(), emitted = [];
   const add = (start, end, label, source) => {
     if (seen.has(start + ":" + end)) return;
     const word = chars.slice(start, end).join("");
@@ -74,6 +74,7 @@ function collectMentions(chunk, sentences, local, localSentence) {
       result.push({row:[word,label,index,nth], occurrence:positions(chunk.text,word).indexOf(start), ...(source ? {source} : {})});
     }
     seen.add(start + ":" + end);
+    if (!source) emitted.push({start, end, label});
   };
   const timeHints = hints.filter(h=>h.label==="TIME");
   for (const { start, end, label } of hints.sort((a,b) => a.start - b.start || b.end - a.end)) {
@@ -91,8 +92,8 @@ function collectMentions(chunk, sentences, local, localSentence) {
     const start=from-base, end=to-base;
     if (!Number.isInteger(start) || !Number.isInteger(end) || start<0 || end>chars.length ||
         end<=start || !entityLabels.includes(label)) continue;
-    // Reject candidates entirely inside a more complete same-category span.
-    if (hints.some(h=>h.label===label && h.start<=start && h.end>=end)) continue;
+    // Reject candidates entirely inside an actually emitted same-category span.
+    if (emitted.some(h=>h.label===label && h.start<=start && h.end>=end)) continue;
     add(start,end,label,"uie");
   }
   return result;

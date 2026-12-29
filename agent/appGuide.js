@@ -27,9 +27,17 @@ const topics=[
   [/修订|快照|人工标注|手动标注|如何标注|怎么标注|图层/,"人工标注","打开文本后选中原文，再添加标注或修改已有标签。修改分词后需重新检查词性，确认后保存快照。",["选中文字","选择图层","保存快照"],"library"]
 ];
 const overview=["Smark 使用指南","从文本库打开或导入文本，选择人工或自动标注。保存快照后可以对比版本、导出结果，或提交团队验收。",["文本库","标注","保存","验收"],"library"];
+const appAnchor=/smark|semanote|本项目|这个项目|本系统|本应用|这个软件|这个应用|工作台|工作区|平台|界面/i;
+const appSpecific=/你能做什么|功能介绍|使用指南|软件功能|开发者中心|开发者页面|团队协作|模型设置|配置模型|调用记录|用户管理|任务管理|待办|我的任务|哪些任务|待我处理|轮到我|多少篇|文本总数|保存率|多少份|多少文本|文本库|回收站|标注队列|自动标注|批量标注|人工标注|手动标注|标注统计|统计概览|外观设置|快捷键|如何标注|怎么标注|怎么用|带我去/;
+const nonGuideIntent=/写一段|写一个|写个|代码示例|帮我写|优化.*索引|怎么写|如何写|原文里|本文中|文章里|文中提到|哪里提到|在哪提到/i;
+const projectTechTopics=new Set(["数据库与版本","后端请求","前端工作区","账号与权限","标注统计","导出标注"]);
 export function appGuide(message){
-  if(!/smark|semanote|本项目|这个项目|本系统|本应用|这个软件|这个应用|你能做什么|功能介绍|在哪里|怎么用|如何|怎么|哪里|打开|带我去|去哪|数据库|前端|后端|技术栈|调用记录|使用指南|软件功能|架构|快捷键|团队协作|模型设置|开发者中心|总览|待办|我的任务|待我处理|哪些任务|多少篇|文本总数|保存率|多少份|多少文本|登录|权限|队列|用户管理|统计概览|智能体|智能助手|任务管理/i.test(message))return;
-  const cards=topics.filter(([pattern])=>pattern.test(message)).map(([,title,body,steps,action])=>({title,body,steps,action}));
+  const anchored=appAnchor.test(message);
+  if(!anchored && nonGuideIntent.test(message))return;
+  if(!anchored && !appSpecific.test(message))return;
+  const cards=topics
+    .filter(([pattern,title])=>pattern.test(message)&&(anchored||!projectTechTopics.has(title)||appSpecific.test(message)&&!/数据库|mysql|spring|java|vue|bootstrap|api/i.test(message)))
+    .map(([,title,body,steps,action])=>({title,body,steps,action}));
   if(!cards.length){
     if(!/smark|semanote|本项目|本系统|这个软件|这个应用|你能做什么|功能介绍|使用指南/i.test(message))return;
     const [title,body,steps,action]=overview;

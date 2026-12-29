@@ -99,11 +99,11 @@ def main():
     if smark_env("DUAL_NLP") == "1":
         from dual import Dual
         spelling = None
-        if os.getenv("SMARK_CSC_DIR"):
+        if smark_env("CSC_DIR"):
             import torch
             from spelling import Spelling
             torch.set_num_threads(1)
-            spelling = Spelling(os.environ["SMARK_CSC_DIR"], compact=os.getenv("SMARK_CSC_COMPACT") == "1")
+            spelling = Spelling(smark_env("CSC_DIR"), compact=smark_env("CSC_COMPACT") == "1")
         model = Dual(args.model_dir.resolve(strict=True))
         if spelling is not None:
             model.spelling = spelling
@@ -115,7 +115,7 @@ def main():
     executor.submit(candidates, model, "9月3日的安排。").result()
     gate=Lock()
     keyword_server = None
-    if smark_env("KEYWORDS_SHARED") == "1":
+    if smark_env("KEYWORDS_SHARED") == "1" and hasattr(model, "han") and hasattr(model, "han_lock"):
         from threading import Thread
         from keyword_worker import open_worker
         keyword_server = open_worker(model.han,model.han_lock,args.keyword_model_dir.resolve(strict=True))

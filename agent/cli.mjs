@@ -56,7 +56,13 @@ export async function main(args = process.argv.slice(2)) {
           ),
         )
       : null;
-  const result = await annotate(request, config, { mode, previousResponse });
+  const result = await annotate(request, config, {
+    mode,
+    previousResponse,
+    ...(previousResponse?.execution?.mode !== undefined
+      ? { previousMode: previousResponse.execution.mode }
+      : {}),
+  });
   await writeFile(output, JSON.stringify(result, null, 2) + "\n", {
     flag: "wx",
     mode: 0o600,
