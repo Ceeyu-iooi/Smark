@@ -40,6 +40,10 @@ class BugfixContractTest {
         };
         service.acknowledgeNotice("0.1.3.1-12", "u1");
         verify(jdbc).update(anyString(), eq("u1"), eq("0.1.3.1-12"));
+        service.acknowledgeNotice("0.1.4-0", "u1");
+        verify(jdbc).update(anyString(), eq("u1"), eq("0.1.4-0"));
+        assertEquals("invalidEdition",
+                assertThrows(ApiFailure.class, () -> service.acknowledgeNotice("0.1.4-1", "u1")).code);
         assertEquals("invalidEdition",
                 assertThrows(ApiFailure.class, () -> service.acknowledgeNotice("0.1.3.1-99", "u1")).code);
     }

@@ -22,7 +22,7 @@ try {
         return route.fulfill({path: fileURLToPath(new URL(file.slice(1), assets))});
       }
       if (url.pathname === "/api/v1/auth/me") return route.fulfill({json: {
-        id: "synthetic", username: "test", role: "member", authEnabled: true, seenEditions: ["0.1.3.1-12"],
+        id: "synthetic", username: "test", role: "member", authEnabled: true, seenEditions: ["0.1.4-0"],
       }});
       if (url.pathname === "/api/v1/workspace") {
         if (++reads === 1) await initial.promise;
