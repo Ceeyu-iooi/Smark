@@ -1,3 +1,4 @@
+import { structuralSentence } from "./speechStructure.js";
 import { speechEvidence } from "./speechEvidence.js";
 import { sentenceLabel } from "./localSentiment.js";
 import { contactReport, documentarySentences, isCaseRecord, recordAct, requestedRelief } from "./localRecord.js";
@@ -111,13 +112,14 @@ export function intentSentenceDecision(text,options,sentences) {
 }
 export function localIntentItems(text,options) {
   const sentences=sourceSentences(text), decide=intentSentenceDecision(text,options,sentences);
-  const raw=sentences.map(sentence=>{
+  const raw=sentences.flatMap(sentence=>{
     const label=decide(sentence);
+    if (!label && options?.allowStructuralGaps && structuralSentence(sentence.itemText)) return [];
     requireValue(label,"localIntentUncertain");
     return {...sentence,label};
   });
   requireValue(raw.length, "localIntentUncertain");
   const items = convertItems("intent", raw, text);
-  validateCoverage("intent", items, text);
+  validateCoverage("intent", items, text, options?.allowStructuralGaps);
   return items;
 }
