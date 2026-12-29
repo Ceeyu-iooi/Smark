@@ -163,11 +163,12 @@ test("progress reports real chunks and validation phase, preserves failures and 
   assert.equal(events.filter((event) => event.status === "failed").length, 2);
 });
 
-test("empty automatic intent, sentiment and semantic layers cannot claim success", async () => {
+test("empty model-only intent, sentiment and semantic layers cannot claim success", async () => {
   for (const task of ["intent", "sentiment", "semantic"]) {
     const request = input([task]),
       result = await annotate(request, config, {
         useCache: false,
+        mode: "model",
         providerCall: async () => ({ payload: { [task]: [] }, log: usage }),
       });
     assert.equal(result.layers[task].status, "failed");

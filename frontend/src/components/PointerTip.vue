@@ -1,8 +1,9 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { onMounted, onUnmounted, ref, watch } from "vue";
+import {computePosition,flip,offset,shift} from "@floating-ui/dom";
 const props = defineProps({ anchor: Object, variant: String, minHeight: Number });
 const panel = ref(null),
-  size = ref({ width: 292, height: 160 }),
+  position = ref({visibility:"hidden"}),
   hidden = ref(false);
 let observer;
 const close = () => {
@@ -17,21 +18,24 @@ watch(
     hidden.value = false;
   },
 );
-watch(panel, element => {
+watch([panel,()=>props.anchor],([element,anchor],_,cleanup)=>{
   observer?.disconnect();
-  if (!element) return;
-  const measure = () => {
-    const { width, height } = element.getBoundingClientRect();
-    size.value = { width, height };
-  };
-  measure();
-  observer = new ResizeObserver(measure);
+  if(!element||!anchor)return;
+  const cursor={getBoundingClientRect:()=>new DOMRect(anchor.x,anchor.y,0,0)};
+  let version=0;
+  async function place(){
+    const current=++version;
+    const {x,y}=await computePosition(cursor,element,{
+      strategy:"fixed",placement:"bottom-start",
+      middleware:[offset({mainAxis:18,crossAxis:14}),flip({padding:8,flipAlignment:false}),shift({padding:8,crossAxis:true})]
+    });
+    if(current===version)position.value={left:x+"px",top:y+"px"};
+  }
+  cleanup(()=>version++);
+  observer=new ResizeObserver(place);
   observer.observe(element);
-}, { flush: "post" });
-const position = computed(() => ({
-  left: `${Math.max(8, Math.min((props.anchor?.x || 0) + 14, window.innerWidth - size.value.width - 8))}px`,
-  top: `${Math.max(8, Math.min((props.anchor?.y || 0) + 18, window.innerHeight - size.value.height - 8))}px`,
-}));
+  place();
+},{flush:"post"});
 onMounted(() => {
   window.addEventListener("scroll", close, true);
   window.addEventListener("resize", close);

@@ -1,4 +1,5 @@
 <script setup>
+import Wordmark from "./Wordmark.vue";
 // Vue port of Papilot src/web/main.tsx sidebar and task rows (MIT).
 import { computed, onMounted, onUnmounted, ref, watch, nextTick } from "vue";
 import { vAttachedMenu } from "../attachedMenu.js";
@@ -8,14 +9,15 @@ import ModelPicker from "./ModelPicker.vue";
 import ActionMenu from "./ActionMenu.vue";
 import AppIcon from "./AppIcon.vue";
 import { sessionUser } from "../session.js";
-import { documentStatus } from "../annotationPresentation.js";
-import { avatars } from "../avatars.js";
-import logo from "../assets/semanote.svg";
+import { indexDocumentStatus } from "../annotationPresentation.js";
+import { avatarSrc } from "../avatars.js";
+import logo from "../assets/smark-logo.png";
 const props = defineProps({
-  providers: Array, submission:Object, recentImports:Array,
+  canAssist:Boolean, providers: Array, submission:Object, recentImports:Array,
   jobs: { type: Array, default: () => [] },
   page: String, currentJob:Object, progress:Object, importing:Boolean,
   activeCount: Number,
+  workspaceReadState: { type: String, required: true },
   runningCount: Number,
   hasDocument: Boolean,
   documents: { type: Array, default: () => [] },
@@ -23,18 +25,47 @@ const props = defineProps({
 });
 const provider = defineModel("provider");
 const emit = defineEmits([
-  "create", "configure",
+  "create", "configure", "assist", "over",
   "navigate",
-  "settings",
+  "settings", "updates",
   "exit",
   "open",
   "archive",
   "rename",
 ]);
-const collapsed = ref(localStorage.getItem("semanote.sidebar") === "collapsed");
+const collapsed = ref(localStorage.getItem("smark.sidebar") === "collapsed");
+// Keep the preview, navigation and document grid aligned with the same bounded width.
+const width = ref(240), maximum = ref(392);
+let resizeOrigin=null;
+function resizeSidebar(value,persist=false) {
+  maximum.value=Math.max(216,Math.min(392,Math.floor(innerWidth*.32)));
+  width.value=Math.round(Math.min(maximum.value,Math.max(216,value||240)));
+  document.querySelector(".workspace-app")?.style.setProperty("--rail-width",width.value+"px");
+  if(persist)try { localStorage.setItem("smark.sidebarWidth",String(width.value)); } catch {}
+}
+function fitRail(){
+  resizeSidebar(Number(localStorage.getItem("smark.sidebarWidth")));
+}
+function grabRail(event){
+  if(!event.isPrimary||event.button!==0)return;
+  event.currentTarget.setPointerCapture(event.pointerId);
+  resizeOrigin={x:event.clientX,width:width.value,id:event.pointerId};
+  event.currentTarget.closest(".workspace-app").classList.add("rail-drag");
+}
+function moveRail(event){
+  if(resizeOrigin?.id===event.pointerId)resizeSidebar(resizeOrigin.width+event.clientX-resizeOrigin.x);
+}
+function releaseRail(event){
+  if(resizeOrigin?.id!==event.pointerId)return;
+  resizeOrigin=null;
+  resizeSidebar(width.value,true);
+  document.querySelector(".workspace-app")?.classList.remove("rail-drag");
+}
+onMounted(()=>{fitRail();window.addEventListener("resize",fitRail);});
+onUnmounted(()=>window.removeEventListener("resize",fitRail));
 let rememberedPins = [];
 try {
-  const stored = JSON.parse(localStorage.getItem("semanote.pinned") || "[]");
+  const stored = JSON.parse(localStorage.getItem("smark.pinned") || "[]");
   if (Array.isArray(stored)) rememberedPins = stored;
 } catch {}
 const pinned = ref(rememberedPins.filter(value => typeof value === "string").slice(0, 16));
@@ -58,7 +89,7 @@ watch(() => props.page, async () => {
 function toggleSidebar() {
   collapsed.value = !collapsed.value;
   localStorage.setItem(
-    "semanote.sidebar",
+    "smark.sidebar",
     collapsed.value ? "collapsed" : "open",
   );
   document
@@ -97,7 +128,7 @@ function pin(item) {
   pinned.value = pinned.value.includes(item.id)
     ? pinned.value.filter((id) => id !== item.id)
     : [item.id, ...pinned.value].slice(0, 16);
-  localStorage.setItem("semanote.pinned", JSON.stringify(pinned.value));
+  localStorage.setItem("smark.pinned", JSON.stringify(pinned.value));
 }
 onMounted(() =>
   document
@@ -107,7 +138,7 @@ onMounted(() =>
 const peek = ref(false);
 function previewSidebar(event) {
   if (collapsed.value && event.pointerType === "mouse" && innerWidth > 760)
-    peek.value = event.clientX <= 10 || (peek.value && event.clientX <= 264);
+    peek.value = event.clientX <= 10 || (peek.value && event.clientX <= width.value+24);
 }
 onMounted(() => window.addEventListener("pointermove",previewSidebar));
 onUnmounted(() => window.removeEventListener("pointermove",previewSidebar));
@@ -134,7 +165,7 @@ const tabs=computed(()=>{
     ...(sessionUser.value?.role==="admin" && sessionUser.value.authEnabled ? [["users","用户管理","settings"]] : [])];
   return [entries[0],entries[3],entries[2],entries[1]];
 });
-const recent = computed(() =>
+const matchingRows = computed(() =>
   [...props.documents, ...extra.value]
     .filter(
       (row) =>
@@ -149,6 +180,10 @@ const recent = computed(() =>
     )
     .slice(0, 16),
 );
+const recent = computed(() => {
+  const statuses = indexDocumentStatus(matchingRows.value, props.jobs);
+  return matchingRows.value.map(row => ({ ...row, status: statuses.get(row.id), actions: rowActions(row) }));
+});
 function navigate(id) {
   peek.value = false;
   emit("navigate", id);
@@ -176,9 +211,15 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
     :class="{ 'is-open': expanded, 'is-collapsed': collapsed, 'is-peeking': peek }"
     aria-label="工作区导航"
   >
+    <div v-if="!collapsed" role="separator" class="rail-handle" :aria-valuetext="width+' 像素'" tabindex="0" aria-label="调整侧栏宽度" aria-orientation="vertical"
+      aria-valuemin="216" :aria-valuemax="maximum" :aria-valuenow="width" title="拖动调整宽度，双击还原"
+      @pointerdown.prevent="grabRail" @pointermove="moveRail" @lostpointercapture="releaseRail"
+      @keydown.left.prevent="resizeSidebar(width-12,true)" @keydown.right.prevent="resizeSidebar(width+12,true)"
+      @keydown.home.prevent="resizeSidebar(216,true)" @keydown.end.prevent="resizeSidebar(maximum,true)"
+      @dblclick="resizeSidebar(240,true)"/>
     <header class="sidebar-header">
-      <button class="project-switcher" @click="navigate('dashboard')">
-        <img :src="logo" alt="" width="32"/><span class="project-switcher-name"><svg width="89" height="26" viewBox="0 0 108 30" role="img" aria-label="Smark"><path fill="none" stroke="currentColor" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" d="M18 7C14 1 3 3 3 9s16 4 16 11-12 8-17 3M26 25V11m0 5a6 6 0 0 1 12 0v9-9a6 6 0 0 1 12 0v9M72 11v14m0-7a7.5 7.5 0 1 0 0 .1M79 25V11m0 6q2-7 8-6M92 4v21m12-14-12 9m5-4 8 9"/></svg></span></button
+      <button class="project-switcher" aria-label="Smark 首页" @click="navigate('dashboard')">
+        <img class="smark-symbol" :src="logo" alt="" width="32" height="32"/><span class="project-switcher-name"><Wordmark/></span></button
       ><button
         class="icon-button collapse-control"
         :aria-label="collapsed ? '固定侧栏' : '收起侧栏'" :aria-expanded="!collapsed"
@@ -199,29 +240,23 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
         <AppIcon :name="icon" :size="18" /><span class="nav-label">{{
           label
         }}</span
-        ><small v-if="id === 'library'" class="nav-meta">{{
+        ><small v-if="id === 'library' && workspaceReadState === 'ready'" class="nav-meta">{{
           activeCount?.toLocaleString()
         }}</small>
       </button>
     </nav>
-    <button class="new-text" @click="expanded = false; emit('create')"><AppIcon name="plus" :size="16"/>导入数据集</button>
+    <button class="new-text" @click="expanded = false; emit('create')"><AppIcon name="import" :size="18"/>导入数据集</button>
     <div class="task-list-tools">
       <label class="sidebar-search"
         ><AppIcon name="search" :size="16" /><input
           v-model="query"
           type="search"
-          placeholder="搜索最近文本…"
+          placeholder="搜索最近文本"
           aria-label="搜索最近文本" /></label
-      ><button
-        class="icon-button"
-        aria-label="自动标注队列"
-        @click="navigate('jobs')"
       >
-        <AppIcon name="jobs" :size="18" />
-      </button>
     </div>
     <div class="task-list" aria-label="最近进行的文本标注">
-      <p class="sidebar-section-title">最近文本</p>
+      <p class="sidebar-section-title">{{ query ? "搜索结果" : "最近文本" }}<span v-if="workspaceReadState === 'ready'">{{ recent.length }}</span></p>
       <div
         v-for="item in recent"
         :key="item.id"
@@ -235,13 +270,9 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
             expanded = false;
           "
         >
-          <span>{{ item.title }}</span><small
-            ><span
-              class="task-state-dot"
-              :class="item.currentSnapshotId ? 'saved' : 'pending'"
-            ></span
-            >{{ documentStatus(item, jobs) }}</small
-          >
+          <i class="sheet-icon" aria-hidden="true"/>
+          <span :title="item.title">{{ item.title }}</span>
+          <small :data-status="item.status">{{ item.status }}</small>
         </button>
         <AppIcon
           v-if="pinned.includes(item.id)"
@@ -249,15 +280,18 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
           name="pin"
           :size="14"
         />
-        <ActionMenu :label="'操作 ' + item.title" :actions="rowActions(item)" />
+        <ActionMenu :label="'操作 ' + item.title" :actions="item.actions" />
       </div>
-      <p v-if="!recent.length" class="task-list-empty">
+      <p v-if="workspaceReadState !== 'ready'" class="task-list-empty" role="status">
+        {{ workspaceReadState === "loading" ? "正在读取最近文本…" : "最近文本暂不可用" }}
+      </p>
+      <p v-else-if="!recent.length" class="task-list-empty">
         {{ query ? "没有匹配的文本" : "打开文本后，在这里继续标注" }}
       </p>
     </div>
     <footer class="sidebar-footer">
       <button class="brand" popovertarget="member-actions">
-        <img class="member-avatar" :src="avatars[sessionUser?.avatar ?? 0]" alt=""/><span><small>{{
+        <img class="member-avatar" :src="avatarSrc(sessionUser)" alt=""/><span><small>{{
             sessionUser?.displayName || sessionUser?.username || "本机用户"
           }}</small></span
         ></button
@@ -266,8 +300,9 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
       </button>
       <div v-attached-menu:top popover="auto" id="member-actions" ref="memberMenu">
         <button @click="$refs.memberMenu.hidePopover();settings()"><AppIcon name="settings"/>设置</button>
+        <button @click="$refs.memberMenu.hidePopover();expanded=false;emit('updates')"><AppIcon name="bell"/>更新日志</button>
         <a href="/developer"><AppIcon name="code"/>开发者中心</a>
-        <button @click="$refs.memberMenu.hidePopover();emit('exit')"><AppIcon name="logout"/>{{sessionUser?.authEnabled?'退出登录':'退出工作区'}}</button>
+        <button class="sign-out" @click="$refs.memberMenu.hidePopover();emit('exit')"><AppIcon name="logout"/>{{sessionUser?.authEnabled?'退出登录':'退出工作区'}}</button>
       </div>
     </footer>
   </aside>
@@ -285,7 +320,11 @@ onUnmounted(() => window.removeEventListener("keydown", closeDrawer));
         <AppIcon :name="icon" :size="16"/>{{ label }}
       </button>
     </nav>
-    <ActivityOrb :submission="submission" :recent-imports="recentImports" :jobs="jobs" :current-job="currentJob" :progress="progress" :importing="importing" @queue="navigate('jobs')" />
+    <ActivityOrb :can-assist="canAssist" @assist="emit('assist')" @over="emit('over',$event)" :submission="submission" :recent-imports="recentImports" :jobs="jobs" :current-job="currentJob" :progress="progress" :importing="importing" @queue="navigate('jobs')" />
     <ModelPicker v-model="provider" :providers="providers" @configure="emit('configure')"/>
   </header>
 </template>
+
+<style scoped>
+.sidebar-footer .brand>.member-avatar{width:29px;height:29px}
+</style>

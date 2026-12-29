@@ -190,12 +190,63 @@ export function eventTime(item) {
   };
 }
 
-/** Keep all same-day records; fall back to code-point position and input order, not a model-supplied index. */
+/** A date is evidence; an insertion point is not. Keep each undated passage next to its
+ * preceding dated passage in reading order; introductory passages stay before their first anchor.
+ * Sorting the anchor groups handles flashbacks without assigning a timestamp to their neighbours. */
 export function orderedEvents(items) {
-  return items.map((item, index) => ({ item, index, ...eventTime(item) }))
-    .sort((a, b) => (a.timestamp ?? Infinity) - (b.timestamp ?? Infinity)
-      || (a.item.spans?.[0]?.start ?? Infinity) - (b.item.spans?.[0]?.start ?? Infinity)
-      || a.index - b.index);
+  const source=items.map((item,index)=>({item,index,...eventTime(item)})).sort((a,b)=>
+    (a.item.spans?.[0]?.start ?? Infinity)-(b.item.spans?.[0]?.start ?? Infinity) || a.index-b.index);
+  const anchors=[], intro=[];
+  for(const entry of source) {
+    if(entry.timestamp!==null) anchors.push({head:entry,before:[],after:[]});
+    else if(anchors.length) anchors.at(-1).after.push(entry);
+    else intro.push(entry);
+  }
+  if(!anchors.length) return intro;
+  anchors[0].before=intro;
+  anchors.sort((a,b)=>a.head.timestamp-b.head.timestamp);
+  return anchors.flatMap(({before,head,after})=>[...before,head,...after]);
+}
+
+export function eventSequenceLinks(entries) {
+  return entries.slice(1).map(({timestamp},i)=>{
+    const previous=entries[i].timestamp, readingOrder=timestamp===null || previous===null;
+    const sameDay=!readingOrder && previous===timestamp;
+    return {id:"sequence-"+i,from:"event-"+i,to:"event-"+(i+1),sameDay,readingOrder,
+      label:readingOrder?"原文叙事顺序":sameDay?"同日 · 按原文排列":"日期先后"};
+  });
+}
+
+const contextStop = /^[。！？!?\r\n]$/u;
+const contextCloser = /^[”’」』》）】"']$/u;
+const contextLimit = 160;
+
+/** A read-only excerpt, expanded only within nearby source sentence bounds.
+ * Position is authoritative; never search for a matching quote or derive one
+ * from the actors. The provenance of neighbouring words is not interpreted. */
+export function assertionSourceContext(chars, item) {
+  if (!Array.isArray(chars) || !Array.isArray(item?.spans) || item.spans.length !== 1 ||
+      typeof item.itemText !== "string" || !item.itemText.trim()) return null;
+  const {start, end} = item.spans[0] ?? {};
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end > chars.length ||
+      end <= start || end-start > contextLimit || chars.slice(start,end).join("") !== item.itemText) return null;
+  let left=start, right=end;
+  while (left > 0 && right-left < contextLimit && !contextStop.test(chars[left-1])) left--;
+  if (left > 0 && !contextStop.test(chars[left-1])) return null;
+  // A citation that already ends a sentence must not pull in the next one
+  // just because the start of its evidence was a shorter phrase.
+  let last=end-1;
+  while (last>=start && (contextCloser.test(chars[last]) || /^[ \t]$/u.test(chars[last]))) last--;
+  const ended=last>=start && contextStop.test(chars[last]);
+  if (!ended) {
+    while (right < chars.length && right-left < contextLimit && !contextStop.test(chars[right])) right++;
+    if (right < chars.length && !contextStop.test(chars[right])) return null;
+    if (right < chars.length && !/^[\r\n]$/u.test(chars[right]) && right-left < contextLimit) right++;
+  }
+  while (right < chars.length && right-left < contextLimit && contextCloser.test(chars[right])) right++;
+  const prefix=chars.slice(left,start).join(""), suffix=chars.slice(end,right).join("");
+  return /[\p{L}\p{N}]/u.test(prefix+suffix)
+    ? {prefix, quote:item.itemText, suffix} : null;
 }
 
 /** One neighbouring sentence on each side, sliced from original code points. */

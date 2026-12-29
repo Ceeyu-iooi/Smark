@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS workspaceSession (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 CREATE TABLE IF NOT EXISTS annotationAssignment (
   id CHAR(36) PRIMARY KEY, documentId CHAR(36) NOT NULL UNIQUE,
-  assigneeId CHAR(36) NOT NULL, reviewerId CHAR(36) NOT NULL,
+  assigneeId CHAR(36) NOT NULL, reviewerId CHAR(36) NULL,
   state VARCHAR(16) NOT NULL, snapshotId CHAR(36) NULL, reviewNote VARCHAR(1000) NOT NULL DEFAULT '',
   rowVersion BIGINT NOT NULL DEFAULT 1, updatedAt VARCHAR(32) NOT NULL,
   KEY assigneeState (assigneeId,state), KEY reviewerState (reviewerId,state),
@@ -93,7 +93,7 @@ INSERT IGNORE INTO schemaVersion(versionNumber) VALUES (2);
 
 -- 2026-12-10 performance schema (additive, idempotent, no destructive rewrite).
 -- Indexes are NOT declared here: MySQL 8 has no portable CREATE INDEX IF NOT EXISTS, so
--- io.semanote.data.SchemaIndexes installs them at startup after checking
+-- io.smark.data.SchemaIndexes installs them at startup after checking
 -- information_schema.STATISTICS. Re-running against an existing production database is safe.
 --   textDocument(archived, updatedAt DESC, id)          -> documentsByArchiveUpdated
 --   annotationSnapshot(documentId, createdAt DESC, id)  -> snapshotsByDocument
@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS snapshotLabelCount (
   documentId CHAR(36) NOT NULL,
   revisionId CHAR(36) NOT NULL,
   task VARCHAR(32) NOT NULL,
-  label VARCHAR(64) NOT NULL,
+  label VARCHAR(80) NOT NULL,
   itemCount INT NOT NULL,
   PRIMARY KEY (snapshotId, task, label),
   KEY labelsByDocument (documentId),
@@ -141,8 +141,52 @@ INSERT IGNORE INTO schemaVersion(versionNumber) VALUES (3);
 CREATE TABLE IF NOT EXISTS workspaceAvatar (
   userId VARCHAR(36) PRIMARY KEY,
   avatar TINYINT UNSIGNED NOT NULL
-) ENGINE=InnoDB;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+-- Normalized 192px PNG, at most one per account; choosing a preset removes it.
+CREATE TABLE IF NOT EXISTS workspaceAvatarUpload (
+  userId VARCHAR(36) PRIMARY KEY,
+  revision CHAR(36) NOT NULL,
+  imagePng MEDIUMBLOB NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 CREATE TABLE IF NOT EXISTS versionAuthor (
   versionId CHAR(36) PRIMARY KEY,
   username VARCHAR(64) NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- One row per user and edition, including the standalone workspace's local identity.
+CREATE TABLE IF NOT EXISTS workspaceNotice (
+  userId VARCHAR(36) NOT NULL,
+  edition VARCHAR(64) NOT NULL,
+  seenAt TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (userId, edition)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- Private, bounded dialogue per account and document. "local" is the single-user principal.
+CREATE TABLE IF NOT EXISTS documentChat (
+  documentId CHAR(36) NOT NULL,
+  userId CHAR(36) NOT NULL,
+  turnVersion CHAR(36) NOT NULL,
+  historyJson JSON NOT NULL,
+  PRIMARY KEY (documentId,userId),
+  CONSTRAINT chatDocument FOREIGN KEY (documentId) REFERENCES textDocument(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- Closed dispatch is an audit receipt, not a live assignment. Restoring a text never reopens it.
+CREATE TABLE IF NOT EXISTS recycledAssignment (
+  id CHAR(36) PRIMARY KEY, documentId CHAR(36) NOT NULL, closedBy VARCHAR(64) NOT NULL,
+  closedAt VARCHAR(32) NOT NULL, assignmentJson JSON NOT NULL, eventsJson JSON NOT NULL,
+  KEY recycledAssignmentDocument(documentId),
+  CONSTRAINT recycledAssignmentDocumentFK FOREIGN KEY(documentId) REFERENCES textDocument(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- Stable author identity for new revisions. Legacy name-only records use initials, never an unrelated account.
+CREATE TABLE IF NOT EXISTS versionAuthorIdentity (
+  versionId CHAR(36) PRIMARY KEY, userId VARCHAR(36) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- Record the authenticated submitting account separately from the model request.
+CREATE TABLE IF NOT EXISTS annotationJobAuthor (
+  jobId CHAR(36) PRIMARY KEY, userId CHAR(36) NOT NULL,
+  FOREIGN KEY (jobId) REFERENCES annotationJob(id) ON DELETE CASCADE,
+  FOREIGN KEY (userId) REFERENCES workspaceUser(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

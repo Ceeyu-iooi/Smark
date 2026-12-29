@@ -1,5 +1,8 @@
 # 文本标注系统数据库逻辑设计
 
+首标认领沿用 `annotationAssignment.documentId` 的唯一键和 `assignmentEvent`，不复制一套归属状态。主动派发仍需不同的标注员与验收员；自认领默认验收员为不同于标注员的 admin 或其他活跃成员，无候选时提交前允许 NULL。新增 `annotationJobAuthor(jobId, userId)` 记录作业提交者，并结合现有版本作者证据在升级时幂等补齐归属；保留已有任务和未知作者。不改变原任务唯一约束，既有库仍允许 NULL；MySQL 8.4 使用在线 `ALGORITHM=INPLACE, LOCK=NONE`，需 ALTER 权限。表结构、规则及接口见[协作契约](collaboration-contract.md)。
+
+
 2026-12-10 当前增补：物理结构以 `backend/src/main/resources/schema.sql` 为准，新增用户、会话、任务分配与流转事件表。字段与状态约束见 [多用户协作契约](collaboration-contract.md)，服务器存储及恢复见 [部署说明](server-deployment.md)。下文阶段描述保留其历史身份。
 
 阶段：P01 初稿、P02 需求回看；日期：2026-10-27。P01 已获进入 P02 的用户指示，证据见 [验收记录](acceptance.md)；本次 P02 校正待用户验收。本文是表、字段和关系的逻辑设计，不是建库脚本或已实现的软件。
@@ -475,4 +478,14 @@ D03、剩余 D13/D14 和其他 P04 决策仍未冻结；不从 Python 智能体�
 
 这是聚合存储，未为每个逻辑实体单独建表：关键词各位置/实体重叠/POS token 引用仍留在校验后的 JSON 中。导出收敛为绑定保存快照的即时只读下载，不承诺下载历史或后台 exportJob。文档当前指针由服务事务和 rowVersion 维护；物理外键覆盖修订/任务/快照及来源关系，不把服务约束冒充数据库外键。
 
-没有账户表或任务分配表。多用户扩展需另行确认身份/角色/权限、任务归属与审计，不能只加 assignee 字段就宣称支持多用户。原始课程 CSV 未进入数据库；全部验证均为原创合成。备份/恢复见 [Web 使用说明](web-usage.md)，框架图见 [数据库聚合框架](diagrams/database-architecture.html)。
+当前账号与任务表见[协作契约](collaboration-contract.md)。启动时增量创建 workspaceNotice，以 (userId, edition) 为联合主键，seenAt 记录首次展示时间。本机默认与服务器共用账号、会话和角色校验。旧 local 身份仅用于隔离测试。备份时一并保留此表。
+
+原始课程 CSV 未进入数据库；全部验证均为原创合成。备份/恢复见 [Web 使用说明](web-usage.md)，框架图见 [数据库聚合框架](diagrams/database-architecture.html)。
+
+## 个人对话记录
+
+启动时按 schema.sql 增量创建 documentChat，以 documentId 和 userId 联合唯一。本机单用户使用 local。turnVersion 是每次成功回复后替换的并发标识，historyJson 包含最近 40 轮及各话题末轮尚可核对的修改依据。问题中的 thread 区分话题，缺省为 main。读取不建行，删除单个话题按版本更新本人记录，最后一个话题删除后清空该行，归档保留，彻底删除文本时级联删除。对话、思考和建议同属私有业务数据，不进入公开日志。回退应用可保留本表。
+
+## 团队查询
+
+SchemaIndexes 按名称幂等增加 assignmentEvent 的 recentActivity (createdAt DESC, id DESC) 和 annotationAssignment 的 recentAssignments (updatedAt DESC, id)，供最近动态和任务列表使用。索引缺失不改变查询结果。升级前按部署手册备份，旧版可保留这两个索引。标注覆盖和任务归属分别计算，无法识别作者的已标注文本不进入待分配。任务处理人、分工和快照对照仅在读取时计算，见[协作契约](collaboration-contract.md)。

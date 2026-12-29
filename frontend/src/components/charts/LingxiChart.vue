@@ -9,6 +9,7 @@ const props = defineProps({
   groups: { type: Array, default: () => [] },
   type: { type: String, default: "line" },
   title: { type: String, default: "统计图" },
+  legendLabel: { type: String, default: "" },
   unit: { type: String, default: "条" },
 });
 const host = ref(null),
@@ -51,7 +52,7 @@ async function draw() {
             }
             const row = hit.cell.original;
             tooltip.innerHTML = tooltipMarkup(
-              `${row.date}\n${row.total == null ? "未提供" : row.total.toLocaleString() + " " + props.unit}`,
+              `${row.date}\n${row.excluded ? "筛选范围外" : row.total == null ? "未提供" : row.total.toLocaleString() + " " + props.unit}`,
             );
             tooltip.hidden = false;
             positionTooltip(
@@ -120,7 +121,7 @@ async function draw() {
         const cell = document.createElement("button");
         cell.type = "button";
         cell.className = "usage-cell";
-        const label = `${row.date}：${row.total == null ? "未提供" : row.total.toLocaleString() + " " + props.unit}`;
+        const label = `${row.date}：${row.excluded ? "筛选范围外" : row.total == null ? "未提供" : row.total.toLocaleString() + " " + props.unit}`;
         cell.setAttribute("aria-label", label);
         cell.dataset.heatLabel = label;
         cell.style.background =
@@ -147,23 +148,35 @@ async function draw() {
               props.type,
               props.groups,
             );
+      const isDated = props.rows.every((row) =>
+        /^\d{4}-\d{2}-\d{2}$/.test(row.date),
+      );
       root
         .querySelectorAll(".usage-plot,.usage-interactive-pie")
         .forEach((node) => {
           node.dataset.unit = ` ${props.unit}`;
           node.dataset.axisLabel = props.unit;
-          node.dataset.xAxisLabel = props.rows.every((row) =>
-            /^\d{4}-\d{2}-\d{2}$/.test(row.date),
-          )
-            ? "日期"
-            : "类别";
+          node.dataset.xAxisLabel = isDated ? "日期" : "类别";
         });
       charts.mount(root);
+      if (!isDated) {
+        root
+          .querySelector(".usage-trend")
+          ?.setAttribute(
+            "aria-label",
+            `${props.title}，左右方向键查看各项分布`,
+          );
+      }
       root
         .querySelector(".usage-donut svg")
         ?.setAttribute("aria-label", props.title);
       const pie = root.querySelector(".usage-interactive-pie");
       if (pie) {
+        const legend = pie.querySelector(".usage-legend");
+        if (legend && props.legendLabel) {
+          legend.setAttribute("role", "region");
+          legend.setAttribute("aria-label", props.legendLabel);
+        }
         const groups = JSON.parse(pie.dataset.models || "[]");
         pie.querySelectorAll("[data-pie-index]").forEach((mark) => {
           const row = groups[Number(mark.dataset.pieIndex)];
@@ -179,7 +192,7 @@ async function draw() {
     error.value = "图表暂时无法绘制，可切换视图后重试";
   }
 }
-watch(() => [props.rows, props.groups, props.type], draw, { deep: true });
+watch(() => [props.rows, props.groups, props.type, props.legendLabel], draw, { deep: true });
 onMounted(() => {
   draw();
   theme = new MutationObserver(() => {
@@ -188,7 +201,7 @@ onMounted(() => {
   });
   theme.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["data-theme", "data-motion"],
+    attributeFilter: ["data-theme", "data-motion", "data-material"],
   });
 });
 onUnmounted(() => {

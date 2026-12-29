@@ -1,7 +1,7 @@
 <script setup>
 // Vue port of Papilot src/web/action-menu.tsx (MIT): native top-layer popover,
 // collision placement, outside dismissal and roving keyboard focus.
-import { ref, onUnmounted } from "vue";
+import { ref, watch } from "vue";
 import AppIcon from "./AppIcon.vue";
 defineProps({ label: { type: String, default: "更多操作" }, actions: Array });
 const trigger = ref(null),
@@ -68,11 +68,14 @@ function dismiss(event) {
   if (event.type === "resize" || event.target?.contains?.(trigger.value))
     close();
 }
-window.addEventListener("resize", dismiss);
-document.addEventListener("scroll", dismiss, true);
-onUnmounted(() => {
-  window.removeEventListener("resize", dismiss);
-  document.removeEventListener("scroll", dismiss, true);
+watch(open, (visible, _, cleanup) => {
+  if (!visible) return;
+  window.addEventListener("resize", dismiss);
+  document.addEventListener("scroll", dismiss, true);
+  cleanup(() => {
+    window.removeEventListener("resize", dismiss);
+    document.removeEventListener("scroll", dismiss, true);
+  });
 });
 </script>
 <template>

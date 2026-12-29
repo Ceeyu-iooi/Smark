@@ -1,5 +1,5 @@
 /** Keep the backend's Beijing calendar, latest bounded window and unknown values. */
-export function dailyUsageRows(series, metric, range, now = new Date()) {
+export function dailyUsageRows(series, metric, range, now = new Date(), from = "") {
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai",
     year: "numeric",
@@ -11,18 +11,19 @@ export function dailyUsageRows(series, metric, range, now = new Date()) {
   const dates = series
     .map((row) => Math.floor(Date.parse(row.date + "T00:00:00Z") / 86400000))
     .filter(Number.isFinite);
-  const first = range
+  const lower = from ? Math.floor((Date.parse(from)+28800000)/86400000) : -Infinity;
+  const first = Math.max(lower, range
     ? end - range + 1
-    : Math.max(end - 365, Math.min(end, ...dates));
+    : Math.max(end - 365, (from ? lower : Math.min(end, ...dates))));
   return Array.from({ length: Math.min(366, end - first + 1) }, (_, index) => {
     const date = new Date((first + index) * 86400000)
       .toISOString()
       .slice(0, 10);
     const row = data.get(date);
     const total = !row
-      ? null
+      ? 0
       : metric === "rate"
-        ? row.promptTokens > 0 && row.cachedTokens != null
+        ? row.measuredInput > 0 ? 100 * row.measuredHits / row.measuredInput : row.remoteCalls === 0 ? 0 : row.promptTokens > 0 && row.cachedTokens != null
           ? (row.cachedTokens / row.promptTokens) * 100
           : null
         : metric === "calls"

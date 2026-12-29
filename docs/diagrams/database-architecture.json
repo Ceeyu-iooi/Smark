@@ -2,12 +2,12 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Semanote · 数据库聚合框架",
+    "title": "Smark · 数据库聚合框架",
     "locale": "zh-CN",
     "output": "docs/diagrams/database-architecture.html",
     "quality_profile": "showcase",
     "repository": {
-      "url": "https://github.com/Ceeyu-iooi/Semanote-Agent.git",
+      "url": "https://github.com/Ceeyu-iooi/Smark.git",
       "revision": "5ec94e4e1823d0fe644782f613682ecf0d5099fa",
       "link_mode": "local-only"
     }
@@ -75,7 +75,7 @@
           "end_line": 62
         },
         {
-          "path": "backend/src/main/java/io/semanote/service/WorkspaceService.java",
+          "path": "backend/src/main/java/io/smark/service/WorkspaceService.java",
           "line": 143,
           "end_line": 191
         }
@@ -122,7 +122,7 @@
           "end_line": 11
         },
         {
-          "path": "backend/src/main/java/io/semanote/service/WorkspaceService.java",
+          "path": "backend/src/main/java/io/smark/service/WorkspaceService.java",
           "line": 114,
           "end_line": 134
         }

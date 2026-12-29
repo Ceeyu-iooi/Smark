@@ -1,4 +1,7 @@
 <script setup>
+import {defineAsyncComponent} from "vue";
+const LogCalendar=defineAsyncComponent(()=>import("./LogCalendar.vue"));
+function chooseDates(a,b){start.value=a;end.value=b;selectRange(period.value);}
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { request, taskNames } from "../api.js";
 import LingxiChart from "./charts/LingxiChart.vue";
@@ -18,6 +21,7 @@ const filters = reactive({
   page: 1,
   size: 20,
 });
+const hasFilters = computed(() => [filters.provider, filters.dataset, filters.from, filters.until, filters.model, filters.state, filters.cache, filters.query].some(Boolean));
 let sequence = 0,
   timer,
   resettingPage = false;
@@ -28,7 +32,7 @@ async function load() {
   busy.value = true;
   error.value = "";
   try {
-    const result = await request("/model-logs?" + new URLSearchParams(filters));
+    const result = await request("/model-logs?" + new URLSearchParams({...filters}), {cache:"no-store"});
     if (current === sequence) { data.value = result; options.value = {datasets:result.datasets,models:result.models,providers:result.providers}; }
   } catch (e) {
     if (current === sequence) { data.value = null; error.value = e.message; }
@@ -54,7 +58,7 @@ watch(
       filters.page = 1;
     }
     clearTimeout(timer);
-    timer = setTimeout(load, 180);
+    timer = setTimeout(load, filters.query ? 180 : 0);
   },
 );
 watch(
@@ -93,6 +97,9 @@ function groups(values, names={}) {
     .map(([key,total])=>({model:names[key] || key,total})).sort((a,b)=>b.total-a.total);
 }
 function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
+function formatDataset(label) {
+  return String(label).replace(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/, "$1 $2 UTC");
+}
 </script>
 <template>
   <section class="model-logs">
@@ -110,13 +117,12 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
       <button v-for="label in ['今天','本周','本月','24H','7D','30D','90D','全部','自定义']" :key="label"
         :aria-pressed="label===period" @click="selectRange(label)">{{label}}</button>
       </div><template v-if="period==='自定义'">
-        <input aria-label="开始日期" type="date" v-model="start" :max="end" @change="selectRange(period)"/>
-        <input aria-label="结束日期" type="date" v-model="end" :min="start" @change="selectRange(period)"/>
+        <LogCalendar :start="start" :end="end" @choose="chooseDates"/>
       </template>
-      <label>文本集<select v-model="filters.dataset" class="form-select"><option value="">全部</option>
-        <option v-for="(label,id) in options.datasets" :key="id" :value="id">{{label}}</option></select></label>
+      <label class="dataset-picker">文本集<select v-model="filters.dataset" class="form-select"><option value="">全部</option>
+        <option v-for="(label,id) in options.datasets" :key="id" :value="id">{{formatDataset(label)}}</option></select></label>
     </div>
-    <div v-if="data" class="log-summary">
+    <div v-if="data" class="log-summary" :aria-busy="busy" :style="{opacity:busy ? .55 : 1}">
       <article>
         <span>总 Token（已知）</span><strong><AnimatedNumber :value="summary.promptTokens + summary.completionTokens" /></strong>
       </article>
@@ -127,12 +133,12 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
         <span>输出 Token（已知）</span><strong><AnimatedNumber :value="summary.completionTokens" /></strong>
       </article>
       <article>
-        <span>供应商输入缓存率</span
+        <span>输入缓存率（已上报）</span
         ><strong>{{
-          summary.promptTokens && !summary.unknownCacheUsage && !summary.unknownUsage
-            ? ((summary.cachedTokens / summary.promptTokens) * 100).toFixed(1) +
+          summary.measuredInput > 0
+            ? ((summary.measuredHits / summary.measuredInput) * 100).toFixed(1) +
               "%"
-            : "—"
+            : summary.calls ? "未上报" : "—"
         }}</strong>
       </article>
       <article>
@@ -144,9 +150,11 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
     <div v-if="data" class="reuse-summary">
       <span>本地复用 <b>{{ summary.localHits }}</b> 次</span>
       <span>远程请求 <b>{{ summary.calls }}</b> 次</span>
+      <span v-if="summary.measuredInput">命中 {{summary.measuredHits.toLocaleString()}} / {{summary.measuredInput.toLocaleString()}} 输入 Token</span>
+      <span v-if="summary.unknownCacheUsage">{{summary.unknownCacheUsage}} 次缓存用量未知</span>
 
     </div>
-    <UsageCharts :hours="data.hourlySeries" :until="filters.until" v-if="data" :series="data.dailySeries || []" />
+    <UsageCharts :from="filters.from" :hours="data.hourlySeries" :until="filters.until" v-if="data" :series="data.dailySeries || []" />
     <div v-if="data" class="usage-shares">
       <section v-for="(rows,title) in {'模型用量占比':groups(data.modelTokens),'文本集用量占比':groups(data.setTokens,data.datasets)}" :key="title">
         <h2>{{title}}</h2>
@@ -197,19 +205,20 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
       <p v-if="busy" class="caption log-refresh" role="status">
         正在更新筛选结果…
       </p>
-      <div class="log-table-wrap" :aria-busy="busy">
+      <div class="log-table-wrap" :aria-busy="busy" tabindex="0" role="region" aria-label="模型调用记录">
         <table class="log-table">
+          <caption class="visually-hidden">模型调用记录，选择列标题可更改排序。</caption>
           <thead>
             <tr>
-              <th v-for="(label,key) in {time:'时间 / 供应商',model:'模型 / 任务',state:'状态',duration:'耗时',input:'输入 / 输出',cache:'缓存'}" :key="key">
-                <button @click="order(key)">{{label}} {{filters.sort===key?'↓':filters.sort==='-'+key?'↑':'↕'}}</button>
+              <th v-for="(label,key) in {time:'时间 / 供应商',model:'模型 / 任务',state:'状态',duration:'耗时',input:'输入 / 输出',cache:'缓存'}" :key="key" scope="col" :aria-sort="filters.sort===key ? 'descending' : filters.sort==='-'+key ? 'ascending' : undefined">
+                <button class="log-sort" @click="order(key)">{{label}} <span aria-hidden="true">{{filters.sort===key?'↓':filters.sort==='-'+key?'↑':'↕'}}</span></button>
               </th>
-              <th>详情</th>
+              <th scope="col">详情</th>
             </tr>
           </thead>
           <tbody>
             <template v-for="row in data?.rows" :key="row.id"
-              ><tr>
+              ><tr class="log-record" :class="{ inspecting: expanded === row.id }">
                 <td>
                   {{ displayTime(row.startedAt)
                   }}<small>{{ row.provider }}</small>
@@ -217,7 +226,7 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
                 <td>
                   {{ row.model
                   }}<small>{{
-                    row.tasks.map((task) => taskNames[task]).join("、")
+                    Array.isArray(row.tasks) ? row.tasks.map(task => task === "assistant" ? "标注助手" : taskNames[task] || task).join("、") : "—"
                   }}</small>
                 </td>
                 <td>
@@ -244,14 +253,18 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
                   {{
                     row.cache === "local"
                       ? "本地复用"
-                      : row.cachedTokens === null
+                      : row.cachedTokens == null
                         ? "未提供"
                         : `${row.cachedTokens} tokens`
                   }}
+                  <span class="cache-share" v-if="row.cache !== 'local' && row.promptTokens > 0 && row.cachedTokens != null" :class="{miss: row.cachedTokens===0}"
+                    title="命中量占本次输入的比例">{{(100*row.cachedTokens/row.promptTokens).toFixed(1)}}%</span>
                 </td>
                 <td>
                   <button
-                    class="text-action"
+                    class="text-action log-inspect"
+                    :aria-controls="expanded === row.id ? 'log-detail-'+row.id : undefined"
+                    :aria-label="(expanded === row.id ? '收起' : '展开')+row.model+'调用详情'"
                     :aria-expanded="expanded === row.id"
                     @click="expanded = expanded === row.id ? null : row.id"
                   >
@@ -261,7 +274,7 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
               </tr>
               <tr v-if="expanded === row.id">
                 <td colspan="7">
-                  <dl class="log-detail">
+                  <dl class="log-detail" :id="'log-detail-'+row.id">
                     <div>
                       <dt>调用 ID</dt>
                       <dd>{{ row.id }}</dd>
@@ -282,6 +295,11 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
                       <dt>提示版本</dt>
                       <dd>{{ row.promptVersion }}</dd>
                     </div>
+                    <div v-if="row.cache!=='local'">
+                      <dt>供应商缓存{{row.thinking===true?' · 深度思考':''}}</dt>
+                      <dd v-if="row.cacheEvidence==='conflict'">供应商返回的计数不一致，已排除</dd>
+                      <dd v-else>{{ row.cachedTokens == null ? '未上报' : row.cachedTokens === 0 ? '本次未命中。同一模型、思考模式和原文前缀更有利于复用，实际命中由供应商决定。' : '命中 '+row.cachedTokens+' tokens' }}</dd>
+                    </div>
                   </dl>
                 </td>
               </tr></template
@@ -290,9 +308,7 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
         </table>
         <div v-if="data && !data.total" class="empty-state">
           {{
-            Object.values(filters).some(
-              (v) => typeof v === "string" && v && v !== "time",
-            )
+            hasFilters
               ? "没有匹配的调用记录。"
               : "尚无模型调用。"
           }}
@@ -322,3 +338,18 @@ function order(key) { filters.sort = filters.sort===key ? "-"+key : key; }
     </template>
   </section>
 </template>
+
+<style scoped>
+.log-table-wrap:focus-visible, .log-table :is(.log-sort,.log-inspect):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.model-logs .log-table .log-sort { display:inline-flex; align-items:center; gap:6px; color:inherit; }
+.log-sort span { color:var(--text-2); font-variant-numeric:tabular-nums; }
+th[aria-sort] .log-sort span { color:var(--accent); }
+.cache-share.miss{background:transparent;color:var(--text-2);padding-inline:0}
+.cache-share{display:inline-block;margin-left:6px;font-size:12px;line-height:1.5;padding:2px 6px;background:var(--accent-soft);color:var(--accent);border-radius:7px}
+.log-record { font-variant-numeric:tabular-nums; }
+.log-record:is(:hover,:focus-within) { background:var(--bg-subtle); }
+.log-record.inspecting { background:var(--accent-soft); }
+.log-inspect { white-space:nowrap; }
+.log-detail { margin:0; border-inline-start:2px solid var(--accent); padding-inline-start:12px; }
+.log-detail dd { overflow-wrap:anywhere; }
+</style>

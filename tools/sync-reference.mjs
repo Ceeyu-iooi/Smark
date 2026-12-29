@@ -33,7 +33,7 @@ export async function syncReference() {
       body.push("<p>" + escapeHtml(line) + "</p>");
   }
   const page =
-    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Semanote · Changelog</title><link rel="stylesheet" href="design/tokens.css"><style>body{margin:0;padding:48px 32px;background:var(--color-canvas);color:var(--color-ink);font:400 17px/1.6 var(--font-body)}main{max-width:900px;margin:auto}h1{font-size:40px;font-weight:600}h2{font-size:28px;margin-top:48px;padding-top:24px;border-top:1px solid var(--color-border)}h3{font-size:21px}.eyebrow{color:var(--color-primary);font-size:12px;letter-spacing:1px}.entry{padding-left:17px;border-left:2px solid var(--color-border)}@media(max-width:640px){body{padding:24px 17px}h1{font-size:28px}}</style><main><p class="eyebrow">SEMANOTE / PROJECT HISTORY</p><h1>Changelog</h1>' +
+    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Smark · Changelog</title><link rel="stylesheet" href="design/tokens.css"><style>body{margin:0;padding:48px 32px;background:var(--color-canvas);color:var(--color-ink);font:400 17px/1.6 var(--font-body)}main{max-width:900px;margin:auto}h1{font-size:40px;font-weight:600}h2{font-size:28px;margin-top:48px;padding-top:24px;border-top:1px solid var(--color-border)}h3{font-size:21px}.eyebrow{color:var(--color-primary);font-size:12px;letter-spacing:1px}.entry{padding-left:17px;border-left:2px solid var(--color-border)}@media(max-width:640px){body{padding:24px 17px}h1{font-size:28px}}</style><main><p class="eyebrow">SMARK / PROJECT HISTORY</p><h1>Changelog</h1>' +
     "<style>main{position:relative;max-width:1100px;padding-left:10rem;box-sizing:border-box}.version-nav{position:sticky;top:1rem;float:left;margin-left:-10rem;width:8.5rem;display:grid;gap:5px;border-left:1px solid var(--color-border);padding-left:12px;font-size:13px}.version-nav a{width:fit-content;padding:2px 8px;border-radius:8px;color:var(--color-ink);text-decoration:none}.version-nav a:hover,.version-nav a:focus-visible{background:var(--color-primary-soft)}h2:target{color:var(--color-focus);scroll-margin-top:1rem}@media(max-width:640px){main{padding-left:0}.version-nav{float:none;position:static;margin:0;width:auto;display:flex;flex-wrap:wrap}}</style>" +
     '<nav class="version-nav" aria-label="版本目录"><strong>版本</strong>' +
     versions.join("") +
@@ -43,7 +43,7 @@ export async function syncReference() {
   await writeFile(resolve(projectRoot, "docs/changelog.html"), page);
   const destination = resolve(projectRoot, "frontend/dist/reference");
   await mkdir(destination, { recursive: true });
-  const copies = [];
+  const copies = [["docs/collaboration-plan.html","frontend/dist/reference/collaboration-plan.html"]];
   for (const name of [
     "dashboard-preview.html",
     "preview.html",
@@ -74,15 +74,12 @@ export async function syncReference() {
     ]);
   copies.push(
     ["docs/changelog.html", "frontend/dist/reference/changelog.html"],
+    ["frontend/src/assets/smark-particles.png","frontend/dist/frontend/src/assets/smark-particles.png"],
     ["README.md", "frontend/dist/README.md"],
     ["LICENSE", "frontend/dist/LICENSE"],
     [
-      "frontend/src/assets/semanote-mark.svg",
-      "frontend/dist/frontend/src/assets/semanote-mark.svg",
-    ],
-    [
-      "frontend/src/assets/semanote.svg",
-      "frontend/dist/frontend/src/assets/semanote.svg",
+      "frontend/src/assets/smark-logo.png",
+      "frontend/dist/frontend/src/assets/smark-logo.png",
     ],
   );
   for (const name of await readdir(resolve(projectRoot, "docs/licenses")))
@@ -95,6 +92,8 @@ export async function syncReference() {
     "faq.svg",
     "faq-compact.svg",
     "architecture.svg",
+    "online.svg",
+    "online-compact.svg",
     "server.svg",
     "server-compact.svg",
     "local.svg",

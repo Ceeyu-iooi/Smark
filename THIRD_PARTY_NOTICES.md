@@ -20,6 +20,10 @@ Semanote 的原创代码采用根目录 MIT 许可。下列移植部分保留各
 - 上游 `static/vendor/token-monitor/activity-skyline3d.js` 原样保留。其 MIT 许可和 Copyright (c) 2026 Javis 见 [token-monitor-LICENSE](docs/licenses/lingxi/token-monitor-LICENSE)。
 - 以前的 Vue SVG 图表是独立实现；本轮主统计、总览和模型用量改为直接使用上游控制器，未使用的旧图表组件与辅助实现已移除。标注关系/事件图仍保留原业务组件。
 
+## 工作台交互组件
+
+表格使用 TanStack Table 的 Vue 适配器，日期选择器在 Vue 中复用 React Day Picker 的日期区间工具。示例轮播和浮层分别使用 Embla Carousel Vue 和 Floating UI DOM。消息通知使用 Sonner 的 Vue 移植版 vue-sonner。版本、作者及许可见[工作台依赖清单](docs/licenses/workbench.txt)。
+
 ## 其他运行依赖与素材
 
 Vue 3、Bootstrap 5 沿用其 MIT 许可，许可位于依赖目录并随构建同步到 `frontend/dist/licenses/`。项目图标沿用既有 SVG 图标组件；没有引入字体文件。原项目 Logo 保留原来源，不生成替代标识。
@@ -29,3 +33,18 @@ Vue 3、Bootstrap 5 沿用其 MIT 许可，许可位于依赖目录并随构建�
 ## PDF.js
 
 [pdfjs-dist](https://github.com/mozilla/pdf.js) 6.5.438 © Mozilla Foundation and contributors, [Apache-2.0](https://github.com/mozilla/pdf.js/blob/master/LICENSE). The browser loads the parser and worker on demand for PDF text extraction.
+
+## BGE-small-zh-v1.5
+
+The optional local keyword ranker uses BAAI's BGE-small-zh-v1.5 under the
+[MIT license](https://huggingface.co/BAAI/bge-small-zh-v1.5). The build pins
+the upstream revision and verifies every model and tokenizer file. The
+runtime reads only local files.
+
+## 开发者中心
+
+[Apache ECharts](https://github.com/apache/echarts)（Apache-2.0）和 [zrender](https://github.com/ecomfe/zrender)（BSD-3-Clause）的许可与声明见 [charts.txt](frontend/public/licenses/charts.txt)。[drawDB](https://github.com/drawdb-io/drawdb)（AGPL-3.0）以独立网页载入，版本 a72a92dfa6bf6d0a732d05a3d70eeb83fb19b7ef。开发者中心的 drawDB 菜单提供上游归档、许可证、结构输入、入口和构建脚本。入口及构建脚本按 AGPL-3.0 提供。
+
+## 工作区插画与模型
+
+更新日志插画按版本内容生成，随前端静态分发。新粗野主义主题的 bean.bin 来自用户提供的奶豆三维素材，仅包含简化的身体网格，面部和流光由 Three.js 渲染。关键词云的轮廓依据用户提供的参考图绘制。原始素材包未纳入仓库。

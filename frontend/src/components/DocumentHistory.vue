@@ -1,7 +1,15 @@
 <script setup>
+import { revisionAvatar, avatars } from "../avatars.js";
+import { anchorPanel } from "../floating.js";
+import VersionDiff from "./VersionDiff.vue";
 import { computed, onUnmounted, ref, watch } from "vue";
 import { request } from "../api.js";
 const props = defineProps({ documentId: String, externalPreview: Boolean });
+function useAvatarFallback(event, entry) {
+  const image = event.currentTarget;
+  const source = image.getAttribute("src"), preset = revisionAvatar(entry, false);
+  if (source !== avatars[0]) image.setAttribute("src", source === preset ? avatars[0] : preset);
+}
 const emit = defineEmits(["revision", "snapshot"]);
 const data = ref(null),
   busy = ref(false),
@@ -9,13 +17,21 @@ const data = ref(null),
   selected = ref(null),
   snapshot = ref(null),
   previewBusy = ref(false);
+const panel = ref(null);
+let stopPositioning;
+function stopPreview() {
+  stopPositioning?.();
+  stopPositioning = undefined;
+  previewSequence++;
+  selected.value = snapshot.value = null;
+  previewBusy.value = false;
+}
 let sequence = 0;
 let previewSequence = 0;
 async function load() {
   const current = ++sequence;
-  previewSequence++;
-  selected.value = null;
-  snapshot.value = null;
+  panel.value?.hidePopover();
+  stopPreview();
   data.value = null;
   busy.value = true;
   error.value = "";
@@ -31,7 +47,7 @@ async function load() {
 watch(() => props.documentId, load, { immediate: true });
 onUnmounted(() => {
   sequence++;
-  previewSequence++;
+  stopPreview();
 });
 const entries = computed(() =>
   [
@@ -47,7 +63,13 @@ const entries = computed(() =>
     })),
   ].toSorted((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
 );
-async function choose(entry) {
+async function choose(entry, button) {
+  if (!props.externalPreview) {
+    const el = panel.value;
+    stopPositioning?.();
+    if (!el.matches(":popover-open")) el.showPopover();
+    stopPositioning = anchorPanel(button, el, "bottom-start");
+  }
   selected.value = entry;
   snapshot.value = null;
   error.value = "";
@@ -117,12 +139,18 @@ const diff = computed(() => {
         <span class="revision-node" aria-hidden="true"></span
         ><button
           class="revision-entry"
-          :aria-pressed="selected?.id === entry.id"
-          @click="choose(entry)"
+          :aria-pressed="selected?.kind === entry.kind && selected.id === entry.id"
+          @click="choose(entry,$event.currentTarget)"
         >
           <strong><small class="saved-pill">✓ 已保存</small>{{ entry.label }}</strong
-          ><span>{{ entry.username || "作者未记录" }}</span
-          ><time>{{
+          >
+          <span class="revision-author">
+            <img :src="revisionAvatar(entry)" width="22" height="22" alt=""
+              :title="entry.authorId ? undefined : '旧记录未绑定账号，使用默认头像'"
+              @error="useAvatarFallback($event, entry)" />
+            <span>{{ entry.username || "作者未记录" }}</span>
+          </span>
+          <time>{{
             entry.createdAt
               ? new Date(entry.createdAt).toLocaleString("zh-CN")
               : "时间未提供"
@@ -131,6 +159,8 @@ const diff = computed(() => {
       </li>
     </ol>
     <p v-if="data && !entries.length" class="muted">暂无更改记录</p>
+    <div v-if="!externalPreview" ref="panel" popover="auto" class="history-comparison" @toggle="$event.newState==='closed' && !$event.currentTarget.matches(':popover-open') && stopPreview()">
+    <button class="float-end text-action" aria-label="关闭对比" @click="panel.hidePopover()">×</button>
     <div v-if="diff" class="revision-diff">
       <h3>{{ selected.label }} · 与上一修订比较</h3>
       <p class="caption muted">
@@ -140,8 +170,19 @@ const diff = computed(() => {
     </div>
     <p v-if="previewBusy" role="status">正在读取快照…</p>
     <div v-if="snapshot" class="revision-diff">
-      <h3>快照对应的原文</h3>
-      <pre>{{ snapshot.revision?.textBody }}</pre>
+      <VersionDiff :document-id="documentId" :snapshot="snapshot"/>
+    </div>
     </div>
   </section>
 </template>
+<style scoped>
+.revision-entry .revision-author{display:inline-flex;align-items:center;gap:.4rem;font-size:.8125rem;line-height:1.4}
+.revision-author img{width:22px;height:22px;display:block;flex:none;border-radius:50%;object-fit:cover;background:var(--raised)}
+.revision-author span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.revision-entry{border-radius:8px}
+.revision-entry:hover{background:color-mix(in srgb,var(--text) 4%,var(--raised))}
+.revision-entry[aria-pressed="true"]{background:color-mix(in srgb,var(--text) 8%,var(--raised))}
+.revision-entry:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+.history-comparison{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(680px,calc(100vw - 20px));max-height:min(510px,var(--available,80dvh));padding:16px;border:1px solid var(--accent-line);border-radius:17px;background:var(--raised);color:var(--text);box-shadow:0 18px 56px #18275229;overflow:auto;overscroll-behavior:contain}
+</style>

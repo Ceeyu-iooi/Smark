@@ -22,6 +22,7 @@
 *.db
 *.sql
 !backend/src/main/resources/schema.sql
+!examples/classroom.sql
 *.dump
 
 # Course documents, real screenshots and archive packages stay local
@@ -64,4 +65,9 @@ Thumbs.db
 !/assets/readme/dashboard.png
 !/assets/readme/annotation-demo.png
 !/assets/readme/archify-system.png
-!/frontend/src/assets/semanote-logo.png
+!/frontend/src/assets/smark-logo.png
+!/frontend/src/assets/smark-particles.png
+!/frontend/src/assets/chat-preview.png
+
+# Generated artwork for the release journal.
+!/frontend/public/release-art.png

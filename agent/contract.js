@@ -1,5 +1,13 @@
+import { structuralSentence } from "./speechStructure.js";
+import { sourceSentenceRanges } from "./grounding.js";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import {exactLocalSentimentReview} from "./localSentimentReview.js";
+import {exactEditableDraft} from "./editableDraft.js";
+import {exactPartialSpeechReview} from "./partialSpeechReview.js";
+import { exactRoleOccurrenceReview, compareRoleOccurrenceReview, roleReviewSource, roleReviewLimit } from "./roleOccurrenceReview.js";
+import { exactAssertionReview, compareAssertionReview, assertionReviewLimit,
+  assertionReviewSource } from "./modelAssertionReview.js";
 
 export const taskTypes = [
   "segmentation",
@@ -40,6 +48,7 @@ export const entityLabels = [
   "ORGANIZATION",
   "TIME",
   "MONEY",
+  "ROLE", "NATIONALITY", "QUANTITY", "RATIO", "MEASURE", "PRODUCT", "TECHNOLOGY", "WORK", "DOCUMENT", "NAMED_EVENT", "REGULATION", "IDENTIFIER", "CONTACT", "NETWORK",
 ];
 export const labels = {
   ner: entityLabels,
@@ -51,7 +60,7 @@ export const labels = {
 };
 export const hash = (value) => createHash("sha256").update(value).digest("hex");
 /** Sentence and semantic automatic layers must cover the source, not silently succeed empty. */
-export function validateCoverage(task, items, text) {
+export function validateCoverage(task, items, text, localSpeech = false) {
   if (!["sentiment", "intent", "semantic"].includes(task)) return;
   const chars = Array.from(text),
     covered = new Uint8Array(chars.length);
@@ -62,6 +71,12 @@ export function validateCoverage(task, items, text) {
       previousEnd = range.end;
       covered.fill(1, range.start, range.end);
     }
+  if (localSpeech && task !== "semantic" && items.length) {
+    for (const {start, end, itemText} of sourceSentenceRanges(text)) {
+      if (structuralSentence(itemText) && !covered.subarray(start, end).some(Boolean))
+        covered.fill(1, start, end);
+    }
+  }
   requireValue(
     chars.every((char, index) => /\s/u.test(char) || covered[index]),
     "incompleteLayer",
@@ -464,7 +479,28 @@ export function validateResponse(request, response) {
       request.text,
       tokens,
     );
-    validateCoverage(task, rebuilt, request.text);
+    // Cross-mode retries carry successful layers forward unchanged. Use
+    // their own provenance rather than the mode of the most recent retry.
+    const attempt = Array.isArray(layer.attempts) && layer.attempts.at(-1);
+    if (attempt?.model === "groundedSubset" && attempt.provider === "local" &&
+        ["sentiment","intent","semantic"].includes(task)) {
+      const previous = layer.attempts.at(-2);
+      requireValue(attempt.status === "success" && previous?.status === "failed" &&
+        (rebuilt.length ? ["local","hybrid","model"].includes(attempt.source) :
+          attempt.source==="abstained" && previous.provider==="local" && previous.error?.code==="localNoEvidence"),
+        "invalidSubset");
+      // Keep exact unit boundaries, ordering and non-overlap even with gaps.
+      const sentences = task === "semantic" ? null :
+        new Set(sourceSentenceRanges(request.text).map(({start,end})=>start+":"+end));
+      let end = 0;
+      for (const item of rebuilt) {
+        const span = item.spans[0];
+        requireValue(item.spans.length===1 && span.start>=end &&
+          (!sentences || sentences.has(span.start+":"+span.end)), "invalidSubsetSpan");
+        end = span.end;
+      }
+    } else validateCoverage(task, rebuilt, request.text,
+      request.mode === "local" || (attempt?.provider === "local" && attempt.model === "localRules" && attempt.status === "success"));
     for (let i = 0; i < rebuilt.length; i++) {
       const item = result.items[i];
       requireValue(
@@ -501,13 +537,162 @@ export function validateResponse(request, response) {
           );
     }
   }
+  // A completed local layer may carry a separately failed remote-only
+  // attempt only under the explicit narrow rejection contract. Recheck
+  // provenance/receipt shape; this diagnostic contains no rejected strings
+  // and is never interpreted as evidence for an entity span.
+  if (response.execution?.remoteNerRejected!==undefined || response.execution?.remoteNerRepairJournal!==undefined) {
+    const d=response.execution.remoteNerRejected,layer=response.layers.ner;
+    const attempts=layer?.attempts,local=attempts?.at(-1),remote=attempts?.at(-2);
+    const journal=response.execution.remoteNerRepairJournal, initial=attempts?.at(-3);
+    const repairPath=journal!==undefined;
+    requireValue(request.mode==="hybrid" && response.execution.mode==="hybrid" &&
+      effectiveTasks.includes("ner") && layer?.status==="success" && layer.result?.items?.length>0 &&
+      !response.entityReview && !response.independentLocalNer &&
+      d && Object.keys(d).length===5 && d.reason==="sourceMismatch" &&
+      Number.isSafeInteger(d.rejected) && d.rejected>=1 && d.rejected<=128 &&
+      d.acceptedRemoteRows===0 && d.localSource==="independentValidated" && d.scope==="allLiteralRowsAbsent" &&
+      response.execution.localFallbackLayers?.includes("ner") &&
+      response.execution.localFallbackReasons?.ner===(repairPath?"unanchoredProviderEntitiesAfterRepair":"unanchoredProviderEntities") &&
+      local?.provider==="local" && local.status==="success" &&
+      typeof remote?.provider==="string" && remote.provider!=="local" && remote.status==="failed" &&
+      remote.error?.code==="sourceMismatch" &&
+      (repairPath || (remote.phase==="initial" && remote.error?.issues?.sourceMismatch===d.rejected &&
+        Date.parse(local.finishedAt)<=Date.parse(remote.startedAt))),
+      "invalidLocalNerRejectionReceipt");
+    if(repairPath){
+      requireValue(journal && Object.keys(journal).length===6 && journal.source==="validatedBeforeRemote" &&
+        Number.isSafeInteger(journal.initialAttempts) && journal.initialAttempts>=1 &&
+        journal.repairAttempts===1 && response.execution.repairCalls===1 &&
+        Number.isSafeInteger(journal.initialRejected) && journal.initialRejected>=1 &&
+        Number.isSafeInteger(journal.repairRejected) && journal.repairRejected>=1 &&
+        journal.initialRejected+journal.repairRejected===d.rejected && journal.allWhollyAbsent===true &&
+        initial?.provider===remote.provider && initial.status==="failed" && initial.phase==="initial" &&
+        remote.phase==="repair" && initial.error?.code==="sourceMismatch" &&
+        initial.error?.issues?.sourceMismatch===journal.initialRejected &&
+        remote.error?.issues?.sourceMismatch===journal.repairRejected &&
+        Date.parse(local.finishedAt)<=Date.parse(initial.startedAt) &&
+        Date.parse(initial.startedAt)<=Date.parse(remote.startedAt),
+        "invalidLocalNerRepairJournal");
+    }
+  }
+  const nerAttempts=response.layers.ner?.attempts;
+  if(response.execution?.remoteNerReferenceRecovery!==undefined ||
+      response.execution?.localFallbackReasons?.ner==="conflictingReferencesAfterRepair" ||
+      (nerAttempts?.at(-1)?.provider==="local" && nerAttempts?.at(-2)?.phase==="repair" &&
+       nerAttempts?.at(-3)?.error?.code==="conflictingEntityReference" &&
+       nerAttempts.at(-1)?.status==="success" && response.execution?.localFallbackLayers?.includes("ner"))){
+    const d=response.execution.remoteNerReferenceRecovery,layer=response.layers.ner;
+    const attempts=layer?.attempts,local=attempts?.at(-1),repair=attempts?.at(-2),initial=attempts?.at(-3);
+    requireValue(request.mode==="hybrid" && response.execution.mode==="hybrid" &&
+      effectiveTasks.includes("ner") && layer?.status==="success" && layer.result?.items?.length>0 &&
+      layer.result.items.length<=512 && !response.entityReview && !response.independentLocalNer &&
+      !response.execution.remoteNerRejected && !response.execution.remoteNerRepairJournal &&
+      d && Object.keys(d).length===9 && d.source==="validatedBeforeRemote" &&
+      d.scope==="entireLocalLayer" && d.localResultId===layer.result.resultId &&
+      d.needsReview===true && d.acceptedRemoteRows===0 &&
+      Number.isSafeInteger(d.initialFailures) && d.initialFailures>=1 &&
+      Number.isSafeInteger(d.initialConflicts) && d.initialConflicts>=d.initialFailures && d.initialConflicts<=512 &&
+      Number.isSafeInteger(d.excludedRemoteCandidates) && d.excludedRemoteCandidates>=0 &&
+      ["conflictingEntityReference","invalidEntityReference","ambiguousEntityReference",
+        "invalidOccurrence","invalidSentenceIndex","sourceMismatch","emptyLayer"].includes(d.repairReason) &&
+      response.execution.repairCalls===1 &&
+      response.execution.localFallbackLayers?.includes("ner") &&
+      response.execution.localFallbackReasons?.ner==="conflictingReferencesAfterRepair" &&
+      local?.provider==="local" && local.status==="success" && local.error===null &&
+      typeof initial?.provider==="string" && initial.provider!=="local" &&
+      repair?.provider===initial.provider && initial.status==="failed" && repair.status==="failed" &&
+      initial.phase==="initial" && repair.phase==="repair" && initial.error?.code==="conflictingEntityReference" &&
+      initial.error?.issues?.conflictingEntityReference===d.initialConflicts && repair.error?.code===d.repairReason &&
+      Date.parse(local.finishedAt)<=Date.parse(initial.startedAt) &&
+      Date.parse(local.finishedAt)<=Date.parse(repair.startedAt) &&
+      Date.parse(initial.startedAt)<=Date.parse(initial.finishedAt) &&
+      Date.parse(initial.startedAt)<=Date.parse(repair.startedAt) &&
+      Date.parse(repair.startedAt)<=Date.parse(repair.finishedAt),
+      "invalidLocalNerReferenceRecovery");
+  }
   // Draft-only rows are outside layers so automatic snapshots cannot publish them.
+  if(response.partialSpeechReview!==undefined)requireValue(exactPartialSpeechReview(request,response),"invalidReview");
+  if(response.editableDraft!==undefined)requireValue(exactEditableDraft(request,response),"invalidEditableDraft");
+  if(response.localSentimentReview!==undefined)requireValue(exactLocalSentimentReview(request,response),"invalidReview");
   if (response.entityReview !== undefined) {
-    const { rows, rejected } = response.entityReview ?? {};
+    const { rows, rejected, retainedFromPreviousAttempt } = response.entityReview ?? {};
     requireValue(effectiveTasks.includes("ner") && response.layers.ner.status === "failed" &&
       Number.isSafeInteger(rejected) && rejected >= 0 && Array.isArray(rows) && rows.length &&
-      rows.every(row => Number.isSafeInteger(row?.occurrence)), "invalidReview");
+      rows.every(row => Number.isSafeInteger(row?.occurrence)) &&
+      (retainedFromPreviousAttempt === undefined || retainedFromPreviousAttempt === true), "invalidReview");
     convertItems("ner", rows, request.text);
+  }
+  if (response.independentLocalNer !== undefined) {
+    const r=response.independentLocalNer, model=response.entityReview, layer=response.layers.ner;
+    requireValue(request.mode==="hybrid" && response.execution?.mode==="hybrid" && effectiveTasks.includes("ner") &&
+      layer.status==="failed" && layer.result===null && layer.error?.code==="sourceMismatch" &&
+      model?.rows?.length && model.rejected>0 && !model.source && !model.retainedFromPreviousAttempt &&
+      r && Object.keys(r).length===4 && r.source==="local-independent" && r.revisionId===request.revisionId &&
+      r.textHash===response.textHash && Array.isArray(r.rows) && r.rows.length>0 && r.rows.length<=128 &&
+      r.rows.every(row=>row && Object.keys(row).length===5 && Number.isSafeInteger(row.occurrence) &&
+        Number.isSafeInteger(row.start) && Number.isSafeInteger(row.end)), "invalidReview");
+    const rebuilt=convertItems("ner",r.rows,request.text), seen=new Set();
+    requireValue(rebuilt.length===r.rows.length && rebuilt.every((v,i)=>{
+      const x=r.rows[i], s=v.spans[0], key=JSON.stringify([s.start,s.end,v.label]);
+      if(seen.has(key))return false;
+      seen.add(key);
+      return v.itemText===x.itemText && v.label===x.label && v.spans.length===1 &&
+        s.start===x.start && s.end===x.end;
+    }), "invalidReview");
+  }
+  if (response.failedBlockEntityReview !== undefined) {
+    const {source,rows}=response.failedBlockEntityReview ?? {};
+    requireValue((request.mode === undefined || request.mode === "hybrid") &&
+      response.execution?.mode === "hybrid" && source === "local-unreadable-block" &&
+      effectiveTasks.includes("ner") && response.layers.ner.status === "failed" &&
+      Array.isArray(rows) && rows.length > 0 && rows.length <= 24 &&
+      rows.every(row => typeof row?.itemText === "string" && typeof row.label === "string" &&
+        Number.isSafeInteger(row.occurrence) && Number.isSafeInteger(row.start) &&
+        Number.isSafeInteger(row.end) && Object.keys(row).length === 5), "invalidReview");
+    const grounded=convertItems("ner",rows,request.text);
+    requireValue(grounded.length === rows.length && grounded.every(({itemText,label,spans},index)=>{
+      const r=rows[index], prior=rows[index-1];
+      return itemText===r.itemText && label===r.label && spans.length===1 &&
+        spans[0].start===r.start && spans[0].end===r.end && (!prior || prior.start<r.start ||
+          (prior.start===r.start && (prior.end<r.end || (prior.end===r.end && prior.label<r.label))));
+    }), "invalidReview");
+  }
+  if (response.modelAssertionReview !== undefined) {
+    const review=response.modelAssertionReview;
+    requireValue(request.mode==="model" && response.execution?.mode==="model" &&
+      review && Object.keys(review).length===3 && review.source===assertionReviewSource &&
+      review.revisionId===request.revisionId && review.tasks && typeof review.tasks==="object" &&
+      !Array.isArray(review.tasks) && Object.keys(review.tasks).length>0, "invalidReview");
+    const chars=Array.from(request.text);
+    for(const [task,rows] of Object.entries(review.tasks)){
+      const counts=response.execution.assertionDiagnostics?.[task];
+      requireValue((task==="events" || task==="relations") && effectiveTasks.includes(task) &&
+        response.layers[task].status==="failed" && response.layers[task].result===null &&
+        Array.isArray(rows) && rows.length>0 && rows.length<=assertionReviewLimit &&
+        Number.isSafeInteger(counts?.rejected) && counts.rejected>0 &&
+        Number.isSafeInteger(counts?.verified) && counts.verified>=rows.length &&
+        rows.every((row,i)=>exactAssertionReview(row,chars) && (!i || compareAssertionReview(rows[i-1],row)<0)),
+        "invalidReview");
+    }
+  }
+  if(response.roleOccurrenceReview!==undefined){
+    const r=response.roleOccurrenceReview;
+    requireValue(["model","hybrid"].includes(request.mode) && response.execution?.mode===request.mode &&
+      r && Object.keys(r).length===4 && r.source===roleReviewSource &&
+      r.revisionId===request.revisionId && r.textHash===hash(request.text) &&
+      r.tasks && typeof r.tasks==="object" && !Array.isArray(r.tasks) &&
+      Object.keys(r.tasks).length>0,"invalidRoleReview");
+    for(const [task,rows] of Object.entries(r.tasks)){
+      const layer=response.layers[task],counts=response.execution.assertionDiagnostics?.[task];
+      requireValue(["relations","events"].includes(task)&&effectiveTasks.includes(task)&&
+        layer?.status==="failed"&&layer.result===null&&Array.isArray(rows)&&rows.length>0&&rows.length<=roleReviewLimit&&
+        Number.isSafeInteger(counts?.rejected)&&counts.rejected>0&&
+        rows.every((row,i)=>row&&typeof row==="object"&&!Array.isArray(row)&&
+          Number.isSafeInteger(layer.error?.issues?.[row.reason])&&
+          layer.error.issues[row.reason]>0&&exactRoleOccurrenceReview(row,request.text)&&
+          (!i||compareRoleOccurrenceReview(rows[i-1],row)<0)),"invalidRoleReview");
+    }
   }
   const count = effectiveTasks.filter(
     (task) => response.layers[task].status === "success",

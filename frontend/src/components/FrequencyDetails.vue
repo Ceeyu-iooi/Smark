@@ -71,17 +71,6 @@ const cloudLayout = computed(() => placeWords(
     return measureContext.measureText(row.text).width;
   },
 ));
-const total = computed(() =>
-  groups.value.reduce((sum, row) => sum + row.count, 0),
-);
-const palette = ['#50bdb5', '#8a83c4', '#e4ad68', '#699dc8', '#d58f9b', '#7daf7a', '#aa94be', '#d2b878'];
-const ringGradient = computed(() => {
-  let offset = 0;
-  return `conic-gradient(${groups.value.map((row, index) => {
-    const start = offset; offset += total.value ? row.count / total.value * 100 : 0;
-    return `${palette[index % palette.length]} ${start}% ${offset}%`;
-  }).join(', ')})`;
-});
 const selected = computed(
   () =>
     props.task === 'keywords' ? null : groups.value.find((row) => row.key === selectedKey.value) ||
@@ -95,20 +84,21 @@ const name = (row) =>
     ? entityNames[row.text] || labelNames[row.text] || row.text
     : row.text;
 
+// Keep translated captions presentational: distinct source labels can share a caption.
+const donutGroups = computed(() => groups.value.map(row => ({
+  identity: row.key, model: name(row), total: row.count,
+})));
+const legendColors = computed(() => new Map(
+  window.usageCharts.models(donutGroups.value).map(row => [row.identity, row.color]),
+));
 </script>
 <template>
   <section class="frequency-details" :class="{ 'has-selection': selected }" aria-label="标注频次图">
     <div v-if="task !== 'keywords'" class="frequency-chart-column">
-      <header class="frequency-summary">
-        <div>
-          <strong>{{ groups.length }}</strong>
-          <span>{{ grouping === "label" ? "个类别" : "个不同词项" }}<small>共 {{ total }} 次标注出现</small></span>
-        </div>
-      </header>
-      <div class="frequency-caption"><span>{{ grouping === "label" ? "类别分布" : "词项频次" }}</span><span>选择查看原文</span></div>
+      <div class="frequency-caption"><span>{{ grouping === "label" ? "类别分布" : "词项频次" }}</span></div>
       <div v-if="grouping === 'label' && groups.length" class="frequency-donut-layout">
-        <LingxiChart type="donut" title="类别分布" :groups="groups.map(row=>({model:name(row),total:row.count}))"/>
-        <div class="frequency-donut-legend"><button v-for="(row, index) in groups" :key="row.key" :class="{ selected: selected?.key === row.key }" :aria-pressed="selected?.key === row.key" @click="selectedKey = row.key"><i :style="{ background: palette[index % palette.length] }"></i><span>{{ name(row) }}</span><strong>{{ row.count }}</strong></button></div>
+        <LingxiChart type="donut" title="类别分布" :groups="donutGroups"/>
+        <div class="frequency-donut-legend"><button v-for="row in groups" :key="row.key" :class="{ selected: selected?.key === row.key }" :aria-pressed="selected?.key === row.key" @click="selectedKey = row.key"><i :style="{ background: legendColors.get(row.key) }"></i><span>{{ name(row) }}</span><strong>{{ row.count }}</strong></button></div>
       </div>
     </div>
     <div v-else-if="task === 'keywords' && groups.length" ref="cloud" class="frequency-rows word-cloud" :style="{ height: cloudLayout.height + 'px' }">
@@ -129,12 +119,12 @@ const name = (row) =>
     <section v-if="selected" class="frequency-evidence">
       <header>
         <strong>{{ name(selected) }}</strong
-        ><span class="badge text-bg-light"
+        ><span class="badge evidence-count-badge"
           >{{ selected.count }} 次 · 原文证据</span
         >
       </header>
       <p class="caption muted">
-        选择具体出现位置，定位到正文。区间使用 Unicode 码点。
+        原文位置 · Unicode 码点
       </p>
       <div class="frequency-occurrences">
         <article
@@ -148,7 +138,7 @@ const name = (row) =>
             @click="emit('focus', { ...item, focusStart: span.start })"
           >
             <span>{{ item.itemText }}</span
-            ><small>{{ span.start }}–{{ span.end }} ↗</small>
+            ><small>[{{ span.start }}, {{ span.end }}) <span aria-hidden="true">↗</span></small>
           </button>
           <p v-if="item.suggestion !== undefined" class="correction-detail">
             建议：{{ item.suggestion || "删除"
@@ -163,3 +153,39 @@ const name = (row) =>
     <PointerTip :anchor="tip" variant="compact"><strong>{{ tip?.row?.text }}</strong><p>{{ tip?.row?.count }} 次</p></PointerTip>
   </section>
 </template>
+
+<style scoped>
+.frequency-chart-column { display:grid; grid-template-rows:auto minmax(0,1fr); }
+.frequency-details .frequency-evidence {
+  margin:8px 10px 14px;
+  background:var(--raised);
+  color:var(--text);
+  border:1px solid var(--line);
+  border-radius:16px;
+  box-shadow:var(--shadow-xs);
+  transition:border-color .2s ease, box-shadow .2s ease;
+}
+.frequency-details .frequency-evidence:is(:hover,:focus-within) {
+  border-color:var(--accent-line);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 12%,transparent),var(--shadow-sm);
+}
+.frequency-evidence .evidence-count-badge {
+  background:var(--bg-muted);
+  color:var(--text-2);
+  border:1px solid var(--line);
+  font-weight:500;
+}
+.frequency-evidence .evidence-occurrence { color:var(--text); }
+.frequency-evidence .evidence-occurrence small { color:var(--accent); }
+.frequency-evidence .caption { color:var(--text-2); }
+.frequency-evidence .evidence-occurrence:hover { background:var(--accent-soft); }
+@media (prefers-reduced-motion:reduce) { .frequency-details .frequency-evidence {transition:none} }
+.frequency-donut-legend button { gap: .5rem; min-width: 0; }
+.frequency-donut-legend button > span { min-width: 0; overflow-wrap:anywhere; text-align:start; }
+.frequency-donut-legend button strong, .evidence-occurrence small { font-variant-numeric:tabular-nums; }
+.frequency-donut-legend button[aria-pressed=true] { box-shadow:inset 2px 0 var(--accent); }
+.evidence-occurrence { gap:12px; }
+.evidence-occurrence > span { min-width:0; overflow-wrap:anywhere; }
+.evidence-occurrence small { flex:none; }
+.frequency-details :is(.frequency-donut-legend button,.evidence-occurrence):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+</style>

@@ -1,10 +1,13 @@
 <script setup>
-import { computed, ref, onMounted, onUnmounted } from "vue";
+import { computed, ref, onMounted, onUnmounted, defineAsyncComponent } from "vue";
 import GitTimeline from "./GitTimeline.vue";
 import ModelLogs from "./ModelLogs.vue";
 import ArchitectureExplorer from "./ArchitectureExplorer.vue";
-import ThemeToggle from "./ThemeToggle.vue";
-import logo from "../assets/semanote.svg";
+
+import logo from "../assets/smark-logo.png";
+const DesignStudio = defineAsyncComponent(() => import("./DesignStudio.vue"));
+const Measures = defineAsyncComponent(() => import("../field/Measures.vue"));
+const Relations = defineAsyncComponent(() => import("../field/Relations.vue"));
 const selected = ref(
   new URLSearchParams(location.search).get("view") || "design",
 );
@@ -13,15 +16,18 @@ function syncFrameMotion() {
   const root = designFrame.value?.contentDocument?.documentElement;
   if (root)
     root.dataset.motion = document.documentElement.dataset.motion || "full";
-  if (root)
-    root.dataset.theme = document.documentElement.dataset.theme || "light";
+  if (root) {
+    root.dataset.theme = "light";
+    root.style.setProperty("--canvas","#fff");
+    root.ownerDocument.body.style.backgroundColor="#fff";
+  }
 }
 let motionObserver;
 onMounted(() => {
   motionObserver = new MutationObserver(syncFrameMotion);
   motionObserver.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["data-motion", "data-theme"],
+    attributeFilter: ["data-motion", "data-theme", "data-material"],
   });
 });
 onUnmounted(() => motionObserver?.disconnect());
@@ -62,6 +68,8 @@ const entries = [
     caption: "Data & revisions",
     url: "/reference/diagrams/database-architecture.html",
   },
+  { id: "metrics", name: "标注评测", caption: "Evaluation" },
+  { id: "erd", name: "MySQL 表关系", caption: "drawDB" },
   { id: "logs", name: "模型调用日志", caption: "Usage & cache" },
   { id: "git", name: "Git 时间轴", caption: "Live commits & changes" },
   {
@@ -86,14 +94,15 @@ const current = computed(
 function choose(id) {
   if (!entries.some((entry) => entry.id === id)) return;
   selected.value = id;
+  window.scrollTo({top:0,behavior:"instant"});
   history.replaceState(null, "", `/developer?view=${id}`);
 }
 </script>
 <template>
-  <div class="developer-shell">
+  <div class="developer-shell" :class="{diagram:current.id==='erd'}">
     <header class="product-navigation developer-topbar">
       <a href="/" class="product-brand"
-        ><img class="product-monogram" :src="logo" alt=""
+        ><img class="product-monogram smark-symbol" width="32" height="32" :src="logo" alt=""
         ><span>Smark<small>DEVELOPER STUDIO</small></span></a
       >
 
@@ -109,11 +118,13 @@ function choose(id) {
           {{ entry.name }}
         </button>
       </nav>
-      <ThemeToggle /><a href="/" class="developer-return">返回文本工作台 ↗</a>
+      <a href="/" class="developer-return">返回工作台</a>
     </header>
-    <Transition name="page" mode="out-in" appear
-      ><main :key="current.id" class="developer-main">
-        <GitTimeline v-if="current.id === 'git'" /><ModelLogs
+    <main :key="current.id" class="developer-main">
+        <DesignStudio v-if="current.id === 'design'" />
+        <Measures v-else-if="current.id === 'metrics'" />
+        <Relations v-else-if="current.id === 'erd'" />
+        <GitTimeline v-else-if="current.id === 'git'" /><ModelLogs
           v-else-if="current.id === 'logs'"
         /><ArchitectureExplorer
           v-else-if="
@@ -131,7 +142,6 @@ function choose(id) {
           :src="current.url"
           :title="current.name"
           class="developer-frame"
-        ></iframe></main
-    ></Transition>
+        ></iframe></main>
   </div>
 </template>

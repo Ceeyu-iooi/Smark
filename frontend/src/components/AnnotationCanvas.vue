@@ -1,13 +1,24 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { entityNames, taskNames, labelNames } from "../api.js";
-import PointerTip from "./PointerTip.vue";
+import AnnotationTip from "./AnnotationTip.vue";
 import { hitCharacter } from "../selectionRange.js";
 import { buildSegments } from "../annotationPresentation.js";
+function endingEntity(segment) {
+  return segment.matches.find(item => item.task === 'ner' && item.spans.some(span => span.end === segment.end));
+}
+function entityClass(segment) {
+  const entity = endingEntity(segment) || segment.matches.find(item => item.task === 'ner');
+  return entity ? 'tag-'+entity.label : '';
+}
+function entityTag(segment) {
+  const entity = endingEntity(segment);
+  return entity ? entityNames[entity.label] || entity.label : undefined;
+}
 const props = defineProps({
   text: { type: String, default: "" },
   items: { type: Array, default: () => [] },
-  selectable: Boolean,
+  task:String, selectable: Boolean, editable:Boolean,
   pointMode: Boolean,
   picked: Object,
   focusedItem: String,
@@ -16,15 +27,29 @@ const props = defineProps({
   revealKey: String,
   breaks: { type: Array, default: () => [] },
 });
-const emit = defineEmits(["select", "focus", "point"]);
+const emit = defineEmits(["add","relabel","select", "focus", "point"]);
 const canvas = ref(null),
   tip = ref(null);
 const segments = computed(() => buildSegments(props.text, props.items, props.breaks,
   [props.focusRange, props.picked].filter(Boolean).flatMap(r => [r.start, r.end])));
-const tipHeight = computed(() => {
-  const maxRows = segments.value.reduce((max, entry) => Math.max(max, entry.matches.length), 0);
-  return Math.min(320, 90 + maxRows * 29);
-});
+const windowSelection=()=>!window.getSelection()?.isCollapsed;
+let reviewPinFrame = 0;
+function pinAnnotation(segment,event) {
+  if (windowSelection()) return;
+  if (!segment.matches.some(item => item.reviewOnly)) {
+    tip.value?.show(segment,event,true);
+    return;
+  }
+  // Focusing a wrapped inline mark can make the narrow viewport scroll on
+  // the following frame. The tip dismisses on scroll by design; pin after
+  // this activation-induced scroll instead of cancelling that behavior.
+  const {currentTarget,clientY} = event;
+  cancelAnimationFrame(reviewPinFrame);
+  reviewPinFrame = requestAnimationFrame(() => {
+    if (!currentTarget.isConnected || !segment.matches.every(item => props.items.some(i => i.itemId === item.itemId && i.reviewOnly))) return;
+    tip.value?.show(segment,{currentTarget,clientY},true);
+  });
+}
 function selectText() {
   if (!props.selectable) return;
   const selection = window.getSelection();
@@ -44,7 +69,8 @@ function selectText() {
   const start = Array.from(prefix.toString()).length;
   const end = start + Array.from(text).length;
   if (props.picked?.start === start && props.picked?.end === end) return;
-  emit("select", { start, end, text });
+  if (!props.task || props.items.some(i=>i.spans.some(s=>s.start<end && start<s.end))) return;
+  tip.value?.create({start,end,text,task:props.task},range.getBoundingClientRect());
 }
 let down = null;
 function startGesture(event) {
@@ -65,7 +91,32 @@ function finishGesture(event) {
   } else selectText();
 }
 function cancelGesture() { down = null; }
+// Native line boxes include the reading gutter. Paint only selected glyph lines.
+const marks=ref([])
+let frame
+function paintSelection(){
+  cancelAnimationFrame(frame)
+  frame=requestAnimationFrame(()=>{
+    const el=canvas.value,selection=window.getSelection()
+    marks.value=[]
+    if(!el||!selection?.rangeCount||selection.isCollapsed)return
+    const range=selection.getRangeAt(0)
+    if(!range.intersectsNode(el))return
+    const box=el.getBoundingClientRect(),height=parseFloat(getComputedStyle(el).fontSize)*1.09
+    const result=[]
+    for(const rect of range.getClientRects()){
+      if(!rect.width||rect.left<box.left-1||rect.right>box.right+1||rect.top<box.top-1||rect.bottom>box.bottom+1)continue
+      const top=rect.top-box.top+(rect.height-height)/2
+      const last=result.at(-1)
+      if(last&&Math.abs(last.top-top)<3&&rect.left<=last.right+2){
+        last.right=Math.max(last.right,rect.right)
+      }else result.push({top,left:rect.left-box.left,right:rect.right})
+    }
+    marks.value=result.map(r=>({top:r.top+'px',left:r.left+'px',width:r.right-box.left-r.left+'px',height:height+'px'}))
+  })
+}
 function selectionChanged() {
+  paintSelection()
   if (!down && !props.pointMode) selectText();
 }
 onMounted(() => {
@@ -74,23 +125,13 @@ onMounted(() => {
   document.addEventListener("selectionchange", selectionChanged);
 });
 onUnmounted(() => {
+  cancelAnimationFrame(frame);
+  cancelAnimationFrame(reviewPinFrame);
   document.removeEventListener("pointerup", finishGesture);
   document.removeEventListener("pointercancel", cancelGesture);
   document.removeEventListener("selectionchange", selectionChanged);
 });
-function showTip(segment, event) {
-  if (props.selectable || !segment.matches.length) {
-    tip.value = null;
-    return;
-  }
-  const rectangle = event.currentTarget.getBoundingClientRect();
-  tip.value = {
-    ...segment,
-    text: segment.sourceText || segment.text,
-    x: event.clientX ?? rectangle.left,
-    y: event.clientY ?? rectangle.bottom,
-  };
-}
+
 </script>
 <template>
   <div
@@ -100,20 +141,22 @@ function showTip(segment, event) {
     :style="{
       fontFamily: preferences?.fontFamily,
       fontSize: `${preferences?.fontSize || 19}px`,
-      lineHeight: preferences?.lineHeight || 2.1,
+      lineHeight: items.some(i=>i.task==='ner') ? Math.max(2,preferences?.lineHeight || 2.1) : preferences?.lineHeight || 2.1,
     }"
     @pointerdown="startGesture"
     @keyup="selectText"
-    @pointerleave="tip = null"
-    @wheel="tip = null"
+    @pointerleave="tip?.leave()"
+    @wheel="tip?.hide()"
   >
     <span
       v-for="(segment, index) in segments"
       :key="`${revealKey}-${segment.start}`"
       :data-start="segment.start"
+      :data-entity="entityTag(segment)"
       :class="[
-        segment.classes,
+        segment.classes, entityClass(segment),
         {
+          'speech-review-mark': segment.matches.some(item => item.reviewOnly),
           'semantic-break': segment.breakBefore,
           'studio-picked': picked && segment.start >= picked.start && segment.end <= picked.end,
           'has-annotation': segment.matches.some(item => item.task !== 'paragraphs'),
@@ -125,6 +168,7 @@ function showTip(segment, event) {
         },
       ]"
       :style="{
+        '--label-width': (entityTag(segment)?.length||0)*10+7+'px',
         '--reveal-delay': `${(index / Math.max(1, segments.length)) * Math.min(1600, segments.length * 18)}ms`,
       }"
       :tabindex="
@@ -137,14 +181,14 @@ function showTip(segment, event) {
           ? segment.matches
               .map(
                 (item) =>
-                  `${taskNames[item.task]} ${entityNames[item.label] || labelNames[item.label] || item.label || ''}`,
+                  `${item.reviewOnly ? '待核对候选 ' : ''}${taskNames[item.task]} ${entityNames[item.label] || labelNames[item.label] || item.label || ''}`,
               )
               .join('；')
           : undefined
       "
-      @pointermove="showTip(segment, $event)"
-      @focus="showTip(segment, $event)"
-      @blur="tip = null"
+      @pointerenter="tip?.show(segment, $event)" @pointerleave="tip?.leave()" @pointerup="pinAnnotation(segment,$event)"
+      @focus="tip?.show(segment, $event)"
+      @blur="tip?.leave()"
       @click="
         !pointMode && segment.matches.length &&
         emit(
@@ -160,18 +204,14 @@ function showTip(segment, event) {
       "
       >{{ segment.text }}</span
     >
+    <i v-for="(style,i) in marks" :key="i" :style="style" class="glyph-highlight" aria-hidden="true"></i>
   </div>
-  <PointerTip :anchor="selectable ? null : tip" variant="annotation" :min-height="tipHeight"
-    ><strong>{{ tip?.text }}</strong>
-    <div v-for="item in tip?.matches" :key="item.itemId" class="popover-row">
-      <span><i :class="`tip-dot tip-dot--${item.task}`" aria-hidden="true"></i>{{ taskNames[item.task] }}</span
-      ><b>{{
-        entityNames[item.label] ||
-        labelNames[item.label] ||
-        item.label ||
-        (item.rank ? `第 ${item.rank} 位` : "词项")
-      }}</b><small>{{ (item.spans || []).filter(span => span.start <= tip.start && span.end >= tip.end).map(span => `${span.start}–${span.end}`).join('、') }}</small>
-    </div>
-    </PointerTip
-  >
+  <AnnotationTip ref="tip" @add="(range,label)=>emit('add',range,label)" :key="[revealKey,task,selectable].join()" :editable="editable" @relabel="(item,label)=>emit('relabel',item,label)"/>
 </template>
+
+<style scoped>
+.annotation-canvas{position:relative}
+.annotation-canvas .speech-review-mark { text-decoration:underline dashed currentColor; text-underline-offset:.22em; }
+.glyph-highlight{position:absolute;pointer-events:none;user-select:none;background:#21adae33;border-radius:2px}
+@media(forced-colors:none){.annotation-canvas::selection,.annotation-canvas span[data-start]::selection{background:transparent!important;color:inherit}}
+</style>

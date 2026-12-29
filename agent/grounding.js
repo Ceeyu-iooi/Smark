@@ -1,12 +1,14 @@
 import { positions, requireValue } from "./contract.js";
 import { canonicalTokenMatcher } from "./unicodeEvidence.js";
+import { explicitModelSymbol } from "./modelSymbolPos.js";
 
 /** Only model-added punctuation can be discarded. Every original nonspace character still must match. */
-export function groundTokens(tuples, text, { canonical = true } = {}) {
+export function groundTokens(tuples, text, { canonical = true, preserveModelSymbols = false } = {}) {
   requireValue(Array.isArray(tuples), "missingTokens");
   const chars = Array.from(text),
     result = [];
-  let cursor = 0, matchCanonical;
+  const attestedSymbols = [];
+  let cursor = 0, matchCanonical, repairedPunctuation = false;
   const whitespace = () => {
     while (cursor < chars.length && /\s/u.test(chars[cursor])) cursor++;
   };
@@ -21,12 +23,16 @@ export function groundTokens(tuples, text, { canonical = true } = {}) {
       whitespace();
       if (/^\p{P}$/u.test(piece)) {
         if (chars[cursor] === piece) {
-          result.push([piece, "PUNCT"]);
+          // A composite tuple or reinserted mark did not supply this label.
+          const explicit = preserveModelSymbols && tuple[0] === piece && explicitModelSymbol(piece,tuple[1]);
+          if (explicit) attestedSymbols.push(result.length);
+          result.push([piece, explicit ? "SYM" : "PUNCT"]);
           cursor++;
-        }
+        } else repairedPunctuation = true;
         continue;
       }
       while (cursor < chars.length && /^\p{P}$/u.test(chars[cursor])) {
+        repairedPunctuation = true;
         result.push([chars[cursor++], "PUNCT"]);
         whitespace();
       }
@@ -45,10 +51,14 @@ export function groundTokens(tuples, text, { canonical = true } = {}) {
   }
   whitespace();
   while (cursor < chars.length && /^\p{P}$/u.test(chars[cursor])) {
+    repairedPunctuation = true;
     result.push([chars[cursor++], "PUNCT"]);
     whitespace();
   }
   requireValue(cursor === chars.length, "incompleteTokens");
+  // Repaired layout is still valid segmentation, but may not pin a reported
+  // symbol to a unique occurrence (e.g. one echoed % for source %%).
+  if (repairedPunctuation) for (const index of attestedSymbols) result[index][1] = "PUNCT";
   return result;
 }
 /** Prefer a complete set of exact positions. Otherwise source order can
@@ -184,10 +194,60 @@ export function datedEventRoles(entry, text) {
   }));
 }
 
-/** Resolve repeated bare actors only when a single clause literally has
- * <subject><predicate>[了/过]<object>. Passive voice, context, and competing
- * clauses are deliberately not inferred here. */
-export function clauseActors(entry, subject, object, text) {
+// Repeated time/place words must belong to the very same action. Match the
+// entire clause, with no dropped modifiers, inferred arguments or reordering.
+export function scopedEventMatches(entry, text) {
+  const { roles, label, itemText } = entry;
+  if (!roles?.subject || (!roles.time && !roles.location) ||
+      typeof label !== "string" || !/^[\p{Script=Han}]{2,12}$/u.test(label)) return [];
+  const fields = Object.keys(roles);
+  if (!fields.every(key => ["subject","time","location","object"].includes(key) &&
+      roles[key].length === 1 && typeof roles[key][0] === "string" &&
+      /^[\p{L}\p{N}·]+$/u.test(roles[key][0]))) return [];
+  if (!fields.some(key => positions(itemText,roles[key][0]).length > 1)) return [];
+  const base = positions(text,itemText)[entry.occurrence ?? 0];
+  if (!Number.isInteger(base)) return [];
+  const offsets = {};
+  let expected = "";
+  const append = key => {
+    offsets[key] = Array.from(expected).length;
+    expected += roles[key][0];
+  };
+  if (roles.time) append("time");
+  append("subject");
+  if (roles.location) { expected += "在"; append("location"); }
+  expected += label;
+  if (roles.object) append("object");
+  const matches = [];
+  for (const clause of itemText.matchAll(/[^，,；;。！？!?\r\n]+/gu)) {
+    const prefix = clause[0].match(/^[\s“「『]+/u)?.[0] ?? "";
+    const body = clause[0].slice(prefix.length).replace(/[\s”」』]+$/u,"");
+    if (body !== expected) continue;
+    const start = base + Array.from(itemText.slice(0,clause.index + prefix.length)).length;
+    matches.push(Object.fromEntries(fields.map(key => {
+      const word = roles[key][0];
+      const occurrence = positions(text,word).indexOf(start + offsets[key]);
+      requireValue(occurrence >= 0, "invalidRoleOccurrence");
+      return [key,[{itemText:word,occurrences:[occurrence]}]];
+    })));
+  }
+  return matches;
+}
+
+export function scopedEventRoles(entry, text) {
+  const matches = scopedEventMatches(entry, text);
+  requireValue(matches.length <= 1, "ambiguousRole");
+  return matches[0];
+}
+
+/** Match a literal active, 把 or 被 clause, constrained by any single explicit anchor.
+ * Never choose between multiple matches or rewrite an indexed reference. */
+export function clauseActors(entry, subjectRef, objectRef, text) {
+  const literal = ref => typeof ref === "string";
+  if (!literal(subjectRef) && !literal(objectRef)) return null;
+  const surface = ref => literal(ref) ? ref :
+    Array.isArray(ref?.occurrences) && ref.occurrences.length === 1 ? ref.itemText : null;
+  const subject = surface(subjectRef), object = surface(objectRef);
   if (typeof subject!=="string" || typeof object!=="string" || !subject.trim() ||
       !object.trim() || subject===object || typeof entry.label!=="string" ||
       !/^[\p{Script=Han}]{2,12}$/u.test(entry.label)) return null;
@@ -203,19 +263,34 @@ export function clauseActors(entry, subject, object, text) {
     const before=clause.slice(0,first).trimEnd();
     const afterRaw=clause.slice(first+label.length);
     const after=afterRaw.trimStart();
-    const suffix=after.trimEnd();
-    if (!before.endsWith(subject) ||
-        !/^[\p{P}\p{S}\p{Cf}\s]*$/u.test(before.slice(0,before.length-subject.length)) ||
+    const suffix=after.trimEnd().replace(/[”’」』]+$/u,"").trimEnd();
+    // Exact disposal/passive constructions can resolve duplicate arguments in either order.
+    // Do not cross negation, modality, a different verb, or a modifier of either noun.
+    const intro=before.match(/^[\s“「『]*(?:(?:随后|之后|接着|次日|当天|当日)\s*)?/u)[0];
+    const bare=before.slice(intro.length);
+    const disposal=bare===subject+"把"+object||bare===subject+"将"+object;
+    const passive=bare===object+"被"+subject;
+    let subjectStart,objectStart;
+    if((disposal||passive)&&["","了","过"].includes(suffix)){
+      const start=evidenceStart+Array.from(evidence.slice(0,m.index)+intro).length;
+      subjectStart=passive?start+Array.from(object).length+1:start;
+      objectStart=passive?start:start+Array.from(subject).length+1;
+    }else{
+      if (!before.endsWith(subject) ||
+        !/^[\p{P}\p{S}\p{Cf}\s]*(?:(?:随后|之后|接着|次日|当天|当日)\s*)?$/u.test(before.slice(0,before.length-subject.length)) ||
         ![object,"了"+object,"过"+object].includes(suffix)) continue;
-    const clauseStart=evidenceStart+Array.from(evidence.slice(0,m.index)).length;
-    const subjectStart=clauseStart+Array.from(before.slice(0,before.length-subject.length)).length;
-    const objectStart=clauseStart+Array.from(clause.slice(0,first+label.length)).length+
+      const clauseStart=evidenceStart+Array.from(evidence.slice(0,m.index)).length;
+      subjectStart=clauseStart+Array.from(before.slice(0,before.length-subject.length)).length;
+      objectStart=clauseStart+Array.from(clause.slice(0,first+label.length)).length+
       Array.from(afterRaw.slice(0,afterRaw.length-after.length)).length+(suffix===object?0:1);
+    }
     const subjectOccurrence=positions(text,subject).indexOf(subjectStart);
     const objectOccurrence=positions(text,object).indexOf(objectStart);
-    if (subjectOccurrence>=0 && objectOccurrence>=0)
-      matches.push([{itemText:subject,occurrences:[subjectOccurrence]},
-                    {itemText:object,occurrences:[objectOccurrence]}]);
+    if (subjectOccurrence<0 || objectOccurrence<0 ||
+        (!literal(subjectRef) && subjectRef.occurrences[0]!==subjectOccurrence) ||
+        (!literal(objectRef) && objectRef.occurrences[0]!==objectOccurrence)) continue;
+    matches.push([literal(subjectRef) ? {itemText:subject,occurrences:[subjectOccurrence]} : subjectRef,
+                  literal(objectRef) ? {itemText:object,occurrences:[objectOccurrence]} : objectRef]);
   }
   return matches.length===1 ? matches[0] : null;
 }
@@ -297,6 +372,83 @@ export function placeBorrowRoles(entry,text) {
     [key,(key==="object" && correctObject?[match.book]:ws).map(ref)]))};
 }
 
+const quoteAspectForms = (a,label,b) => ["", "了", "过"].map(aspect => a+label+aspect+b);
+const decorativePrefix = /^\p{Extended_Pictographic}\uFE0F?\s*/u;
+
+/** Only legacy rows with this ambiguous alternating or repeated layout could
+ * have lost a quoted clause. Unrelated model and local cache entries stay valid. */
+function activePairClauses(entry) {
+  const {roles, label, itemText} = entry ?? {};
+  if (roles && (Object.keys(roles).length !== 2 || roles.subject?.length !== 1 || roles.object?.length !== 1)) return;
+  const word = role => typeof role === "string" ? role : role?.itemText;
+  const from = word(roles ? roles.subject[0] : entry?.subject), to = word(roles ? roles.object[0] : entry?.object);
+  if (![from,to].every(x => typeof x === "string" && /^[\p{L}\p{N}·]+$/u.test(x)) ||
+      from === to || typeof label !== "string" || !/^[\p{Script=Han}]{2,12}$/u.test(label) || typeof itemText !== "string") return;
+  const parts = itemText.replace(/[。！？!?]$/u,"").split(/[，,；;]/u);
+  if (parts.length < 2) return;
+  return {parts:parts.map(part => part.replace(decorativePrefix,"")),
+    forward:quoteAspectForms(from,label,to), reverse:quoteAspectForms(to,label,from)};
+}
+
+export function repeatedPairLayout(entry) {
+  const pair = activePairClauses(entry);
+  return pair && pair.parts.every(p => pair.forward.includes(p) || pair.reverse.includes(p))
+    ? pair.forward : undefined;
+}
+
+// An old normalized row can conceal which literal clause the provider cited.
+// Only a sentence with BOTH mirrored whole-clause shapes and extra material
+// needs this additional cache check. This is not a general SVO parser.
+export function mixedMirrorLayout(entry) {
+  const pair = activePairClauses(entry);
+  return Boolean(pair && pair.parts.some(p => pair.forward.includes(p)) &&
+    pair.parts.some(p => pair.reverse.includes(p)) &&
+    pair.parts.some(p => !pair.forward.includes(p) && !pair.reverse.includes(p)));
+}
+
+/** A literal model quote can select one particular clause even though the stored
+ * evidence must cover its sentence. Anchor before widening, but only for complete
+ * active clauses; do not infer an actor from a substring, or resolve explicit
+ * or multi-valued roles on the model's behalf. */
+export function quotedPair(entry, expanded, text, mixedOnly = false) {
+  if (entry.itemText === expanded.itemText) return;
+  const {roles} = entry;
+  if (roles && (Object.keys(roles).length !== 2 || roles.subject?.length !== 1 || roles.object?.length !== 1)) return;
+  const from = roles ? roles.subject[0] : entry.subject, to = roles ? roles.object[0] : entry.object;
+  if (typeof from !== "string" || typeof to !== "string") return;
+  const forward = !mixedOnly && repeatedPairLayout(expanded);
+  const mixed = !forward && mixedMirrorLayout(expanded);
+  if (!forward && !mixed) return;
+  const start = positions(text, entry.itemText)[entry.occurrence];
+  const base = positions(text, expanded.itemText)[expanded.occurrence];
+  const decorative = entry.itemText.match(decorativePrefix)?.[0] ?? "";
+  const body = entry.itemText.slice(decorative.length).replace(/[，,；;。！？!?]$/u,"");
+  const lexicalStart = start + Array.from(decorative).length, size = Array.from(body).length;
+  const offset = lexicalStart - base, chars = Array.from(expanded.itemText);
+  // The original quote may include a leading decoration and/or its right
+  // delimiter. It must include exactly the lexical clause, not a predicate
+  // fragment that happens to lie beside a compatible actor somewhere else.
+  const left = chars.slice(0,offset).join("").split(/[，,；;]/u).at(-1);
+  const whole = Number.isSafeInteger(offset) && offset >= 0 &&
+    left.replace(decorativePrefix,"") === "" &&
+    (offset+size === chars.length || /[，,；;。！？!?]/u.test(chars[offset+size] ?? ""));
+  if (mixed) {
+    // The cited complete clause says B→A. Do not silently substitute A→B
+    // from another clause. Never use this check to create a positive claim.
+    requireValue(!whole || !quoteAspectForms(to, entry.label, from).includes(body) ||
+      quoteAspectForms(from, entry.label, to).includes(body), "conflictingQuoteRoles");
+    return;
+  }
+  requireValue(whole && forward.includes(body), "ambiguousRole");
+  const ref = (word, point) => {
+    const index = positions(text,word).indexOf(point);
+    requireValue(index >= 0, "invalidRoleOccurrence");
+    return {itemText:word,occurrences:[index]};
+  };
+  const subject = ref(from,lexicalStart), object = ref(to,lexicalStart+size-Array.from(to).length);
+  return roles ? {...expanded,roles:{subject:[subject],object:[object]}} : {...expanded,subject,object};
+}
+
 /** Contextual evidence is expanded to its original sentence, without synthesizing or changing any text. */
 export function sentenceEvidence(raw, text) {
   const chars = Array.from(text);
@@ -329,19 +481,17 @@ export function sentenceEvidence(raw, text) {
   });
 }
 
-/** Stable source sentences used as input identifiers. The original slice is never rewritten. */
-export function sourceSentences(text, boundaries = /[。！？!?\r\n]+[”’」』]*/gu, keepBoundary = () => true) {
-  const result = [], starts = new Map();
-  let from = 0;
-  const append = (end) => {
-    const piece = text.slice(from, end);
-    const itemText = piece.trim();
+/** One forward pass retaining both exact source text and Unicode code-point coordinates. */
+export function sourceSentenceRanges(text, boundaries = /[。！？!?\r\n]+[”’」』]*/gu, keepBoundary = () => true) {
+  const result = [];
+  let from = 0, cp = 0;
+  const append = end => {
+    const piece = text.slice(from,end), tail = piece.trimStart(), itemText = tail.trimEnd();
     if (itemText) {
-      if (!starts.has(itemText)) starts.set(itemText, positions(text, itemText));
-      const utf16Start = from + piece.length - piece.trimStart().length;
-      const occurrence = starts.get(itemText).indexOf(Array.from(text.slice(0, utf16Start)).length);
-      result.push({ itemText, occurrence });
+      const start = cp + Array.from(piece.slice(0,piece.length - tail.length)).length;
+      result.push({itemText,start,end:start+Array.from(itemText).length});
     }
+    cp += Array.from(piece).length;
     from = end;
   };
   for (const match of text.matchAll(boundaries)) {
@@ -349,6 +499,15 @@ export function sourceSentences(text, boundaries = /[。！？!?\r\n]+[”’」
   }
   append(text.length);
   return result;
+}
+
+/** Occurrences include matches inside longer sentences, not just equal sentence rows. */
+export function sourceSentences(text, boundaries, keepBoundary) {
+  const starts = new Map();
+  return sourceSentenceRanges(text,boundaries,keepBoundary).map(({itemText,start}) => {
+    if (!starts.has(itemText)) starts.set(itemText,positions(text,itemText));
+    return {itemText,occurrence:starts.get(itemText).indexOf(start)};
+  });
 }
 
 /** Decimal-grouped quantities and HH:mm values are atomic within the

@@ -37,4 +37,4 @@
 
 六张框架图已更新并固定到实际功能提交，validate/deliver/check/browser-check 全部通过。已按解析后的绝对路径清理本次 npm/Maven 构建环境、临时组装文件及重复/编译/测试中间产物，保留最新成品、源码、锁、许可、正式原件、全部用户记录与本轮必要验证证据。清理后本机和 LAN 的工作台、开发者页面及资料均为 HTTP 200；没有停用运行依赖或清理其他项目/全局缓存。
 
-本轮功能在 feature/web-system 提交，继续更新目标 develop 的 [PR #2](https://github.com/Ceeyu-iooi/Semanote-Agent/pull/2)，保持未合并、未发布。当前工作空间中并发产生的人工测试文档/任务和结果均保留，未归为可删除的临时数据。
+本轮功能在 feature/web-system 提交，继续更新目标 develop 的 [PR #2](https://github.com/Ceeyu-iooi/Smark/pull/2)，保持未合并、未发布。当前工作空间中并发产生的人工测试文档/任务和结果均保留，未归为可删除的临时数据。

@@ -1,12 +1,20 @@
+# Use the paths of a verified certificate covering BOTH hostnames (SAN), or
+# separate TLS server blocks with their respective certificates in 1Panel.
+server {
+    listen 80;
+    server_name smark.ceeyuiooi.com;
+    location /.well-known/acme-challenge/ { root /www/sites/semanote/acme; }
+    location / { return 308 https://smark.ceeyuiooi.com$request_uri; }
+}
 server {
     listen 80;
     server_name semanote.ceeyuiooi.com;
     location /.well-known/acme-challenge/ { root /www/sites/semanote/acme; }
-    location / { return 301 https://semanote.ceeyuiooi.com$request_uri; }
+    location / { return 308 https://semanote.ceeyuiooi.com$request_uri; }
 }
 server {
     listen 443 ssl;
-    server_name semanote.ceeyuiooi.com;
+    server_name smark.ceeyuiooi.com semanote.ceeyuiooi.com;
     ssl_certificate /www/sites/semanote/tls/fullchain.pem;
     ssl_certificate_key /www/sites/semanote/tls/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;

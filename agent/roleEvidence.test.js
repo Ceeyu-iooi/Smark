@@ -571,3 +571,86 @@ test("带编号当事人不被模型返回的截断人名阻挡", async () => {
   assert.equal(r.status,"success");
   assert.deepEqual(r.layers.ner.result.items.map(i=>i.itemText),["秦某12","秦某12","秦某"]);
 });
+
+test("重复角色由唯一带时间连接词的主谓宾定位，保留引号与码点偏移",async()=>{
+  const source="开场。\r\n🎓“方宁拜访了明川书社，随后明川书社回访方宁。”";
+  const out=await check(source,{
+    relations:[[1,"回访","明川书社","方宁"]],
+    events:[[1,"回访",{subject:["明川书社"],object:["方宁"]}]],
+  });
+  for(const task of ["relations","events"]){
+    assert.equal(out.layers[task].status,"success");
+    const [row]=out.layers[task].result.items;
+    const actor=row.roles?.subject[0]??row.subject, target=row.roles?.object[0]??row.object;
+    assert.equal(actor.spans[0].start,Array.from(source.slice(0,source.lastIndexOf("明川书社"))).length);
+    assert.equal(target.spans[0].start,Array.from(source.slice(0,source.lastIndexOf("方宁"))).length);
+  }
+});
+
+test("同一动作出现两次时，显式客体位置和候选编号约束相应主体",async()=>{
+  const source="乔楚拜访白露，乔楚拜访白露。";
+  const out=await check(source,{
+    relations:[[0,"拜访","乔楚",ref("白露",1)]],
+    events:[[0,"拜访",{subject:["乔楚"],object:[0]}]],
+  },{rows:[[4,6,"PERSON"]]});
+  assert.equal(out.layers.relations.status,"success");
+  assert.equal(out.layers.events.status,"success");
+  assert.equal(out.layers.relations.result.items[0].subject.spans[0].start,7);
+  assert.equal(out.layers.events.result.items[0].roles.subject[0].spans[0].start,0);
+});
+
+test("语义编号和逐字证据支持界面标签与枚举拼写变体，未知标签仍拒绝",async()=>{
+  for(const [label,expected] of [["主题","TOPIC"],["列举分点","LIST_ITEM"],["说明","EXPLANATION"],
+    ["总结","CONCLUSION"],["其他","OTHER"],[" list-item ","LIST_ITEM"],["List Item","LIST_ITEM"]]){
+    for(const semantic of [{0:label},[["今日开会。",label,0]]]){
+      const out=await check("今日开会。",{semantic});
+      assert.equal(out.layers.semantic.status,"success",label);
+      assert.equal(out.layers.semantic.result.items[0].label,expected);
+    }
+  }
+  for(const label of ["UNSUPPORTED","原因","说明或总结","TOPIC/OTHER"]){
+    const out=await check("今日开会。",{semantic:{0:label}});
+    assert.equal(out.layers.semantic.error.code,"invalidLabel");
+  }
+});
+
+test("重复时间地点只绑定到含完整事件的分句，不拼接邻句",async()=>{
+  const source="周一李安在武汉交付画册，周一李安在武汉交付相机。";
+  const roles={subject:"李安",location:"武汉",time:"周一",object:"相机"};
+  const out=await check(source,{events:[[0,"交付",roles]]});
+  assert.equal(out.layers.events.status,"success");
+  const actual=out.layers.events.result.items[0].roles;
+  for(const [name,word] of Object.entries(roles))
+    assert.equal(actual[name][0].spans[0].start,source.lastIndexOf(word));
+  for(const negative of [source.replace("画册","相机"),source.replace("交付相机","未交付相机"),
+    source.replace("武汉交付相机","广州交付相机")]){
+    const rejected=await check(negative,{events:[[0,"交付",roles]]});
+    assert.equal(rejected.layers.events.status,"failed");
+  }
+});
+
+test("连接词不能消除两处相同动作的歧义，显式位置也不能跨分句拼接",async()=>{
+  const source="乔楚拜访白露，随后乔楚拜访白露。";
+  const out=await check(source,{relations:[[0,"拜访","乔楚","白露"]],
+    events:[[0,"拜访",{subject:"乔楚",object:"白露"}]]});
+  for(const task of ["relations","events"])assert.equal(out.layers[task].error.code,"ambiguousRole");
+  const mismatch=await check("乔楚拜访白露，白露送别乔楚。",{
+    relations:[[0,"拜访","乔楚",ref("白露",1)]]});
+  assert.equal(mismatch.layers.relations.error.code,"ambiguousRole");
+});
+
+test("混合模式语义编号映射在缓存复用后保持标签与码点，其他层失败时仍可用",async()=>{
+  const input={text:"先说主题，再作说明。",tasks:["semantic","relations"],requestId:randomUUID(),revisionId:randomUUID()};
+  const cfg={id:"fixture",apiKey:randomUUID(),model:"test",baseUrl:"https://example.org/v1",timeoutSeconds:10};
+  const first=await annotate(input,cfg,{providerCall:async()=>({
+    payload:{semanticLabels:{"1":"说明","0":"主题"},relations:[[0,"介绍","无源角色","主题"]]},log:{}
+  })});
+  validateResponse(input,first);
+  assert.equal(first.layers.relations.status,"failed");
+  const warm=await annotate({...input,tasks:["semantic"]},cfg,{providerCall:assert.fail});
+  for(const out of [first,warm]){
+    assert.deepEqual(out.layers.semantic.result.items.map(i=>[i.label,i.spans[0].start]),
+      [["TOPIC",0],["EXPLANATION",5]]);
+  }
+  assert.equal(warm.execution.networkCalls,0);
+});

@@ -32,11 +32,15 @@ services:
       SEMANOTE_DB_USER: semanote
       SEMANOTE_DB_PASSWORD: ${SEMANOTE_DB_PASSWORD:?required}
       SEMANOTE_BOOTSTRAP_PASSWORD: ${SEMANOTE_BOOTSTRAP_PASSWORD:?required}
-      SEMANOTE_PUBLIC_ORIGIN: https://semanote.ceeyuiooi.com
+      # Preserve the previous image's exact origin during cutover or rollback.
+      SEMANOTE_PUBLIC_ORIGIN: ${SEMANOTE_PUBLIC_ORIGIN:-https://smark.ceeyuiooi.com}
+      SEMANOTE_CANONICAL_ORIGIN: ${SEMANOTE_CANONICAL_ORIGIN:-${SEMANOTE_PUBLIC_ORIGIN:-https://smark.ceeyuiooi.com}}
+      SMARK_RELEASE_GATE: /run/smark-release/annotation.lock
       SEMANOTE_JOB_WORKERS: 2
       SEMANOTE_DB_POOL_SIZE: 8
     volumes:
       - ../../runtime:/app/profile
+      - ../../deploy-control:/run/smark-release:ro
       - ../.git:/app/.git:ro
     depends_on:
       database:

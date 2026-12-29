@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "projectName": "Semanote-Agent",
+  "projectName": "Smark",
   "baselineVersion": "0.1.0-docs.1",
   "updatedOn": "2026-12-10",
   "scope": "通用中文文本标注 B/S 系统；Vue/JavaScript/Bootstrap 前端、Java/Spring Boot 后端、MySQL 存储，活动智能体为 Node.js/JavaScript，使用 Node.js 工具组织构建、维护和验证，不保留 Python 实现。四类核心与分段、关系、事件、情感、意图、语义、错误共十一层，人工修正/JSON/批量纳入；多用户登录、任务分配、提交及验收已获授权。维护共享仪表盘设计规范与开发者中心。",

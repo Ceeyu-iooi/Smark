@@ -15,7 +15,7 @@ export function composePrompt(workflow, stage) {
       "。只阻止依赖未确认决定的工作；是否已到最迟确认阶段以 docs/decisions.md 为准。"
     : "无本阶段新增必决策项；其他未决项仍按原清单保留。";
   return [
-    `请在 Semanote-Agent 项目中执行 ${stage.id}：${stage.title}。`,
+    `请在 Smark 项目中执行 ${stage.id}：${stage.title}。`,
     "【项目边界】\n" + workflow.scope,
     "【本阶段目标】\n" + stage.goal,
     "【必读输入】\n" +
@@ -161,7 +161,7 @@ export async function renderViews(workflow, rawSource) {
       "utf8",
     );
   const html =
-    '<!doctype html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Semanote-Agent 开发步骤</title>\n<style>\n' +
+    '<!doctype html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Smark 开发步骤</title>\n<style>\n' +
     css +
     "\n</style>\n</head>\n<body>\n" +
     fragment +

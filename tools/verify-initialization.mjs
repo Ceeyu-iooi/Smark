@@ -106,6 +106,11 @@ async function verifyGit(expectGit) {
       "README.md",
       "AGENTS.md",
       "CHANGELOG.md",
+      // Existing tracked desktop/container launchers and project design contracts.
+      "DESIGN.md", "PRODUCT.md", "start.bat", ".impeccable/design.json",
+      "tools/uie/dual.py", "tools/uie/spelling.py",
+      "deploy/Dockerfile", "deploy/compose.yaml", "tools/uie/serve.py",
+      ".github/workflows/verify-hybrid-fallback.yml", ".github/workflows/verify-short-keyword.yml",
       "VERSION",
       "LICENSE",
       ".gitignore",
@@ -121,20 +126,33 @@ async function verifyGit(expectGit) {
       "assets/readme/faq.svg",
       "assets/readme/faq-compact.svg",
       "assets/readme/architecture.svg",
+      "assets/readme/online.svg",
+      "assets/readme/online-compact.svg",
       "assets/readme/server.svg",
       "assets/readme/server-compact.svg",
       "assets/readme/local.svg",
       "assets/readme/local-compact.svg",
+      "assets/readme/contributors.svg",
       "assets/readme/dashboard.png",
       "assets/readme/annotation-demo.png",
       "assets/readme/archify-system.png",
       "assets/readme/system-framework.svg",
-      "frontend/src/assets/semanote.svg",
+      // Exact approved SIL-OFL display subset and its mandatory redistribution license.
+      "frontend/src/assets/smark-brush-title.woff2",
+      "frontend/public/licenses/ma-shan-zheng-OFL.txt",
+      "frontend/src/assets/smark-logo.png",
+      "frontend/src/assets/smark-particles.png",
+      "frontend/src/assets/chat-preview.png",
       ...["png","jpg","png","jpg","png","png","png","jpg"].map((ext,i) => "frontend/public/avatars/"+i+"."+ext),
       "frontend/src/assets/deepseek.svg",
-      "frontend/src/assets/semanote-mark.svg",
     ]);
-  const tracked = (await git("ls-files")).split("\n");
+  // A feature audit checks the full proposed delta against the integration branch.
+  // The historical whole-tree audit remains the default and keeps its original scope.
+  const feature = process.argv.includes("--feature");
+  const tracked = (feature
+    ? await git("diff", "--cached", "--no-renames", "--diff-filter=ACMRT", "--name-only", "origin/develop")
+    : await git("ls-files")).split("\n").filter(Boolean);
+  if (feature && !tracked.length) throw new Error("No proposed files to check");
   for (const name of tracked) {
     if (
       !rootFiles.has(name) &&
@@ -194,8 +212,7 @@ async function verifyGit(expectGit) {
     throw new Error("Private ignore rules missing");
   if (expectGit) {
     if (
-      (await git("remote", "get-url", "origin")) !==
-      "https://github.com/Ceeyu-iooi/Semanote-Agent.git"
+      !/^https:\/\/github\.com\/Ceeyu-iooi\/(?:Smark|Semanote-Agent)(?:\.git)?\/?$/i.test(await git("remote", "get-url", "origin"))
     )
       throw new Error("Unexpected remote");
     for (const branch of ["main", "develop"])
@@ -203,7 +220,7 @@ async function verifyGit(expectGit) {
     if (await git("status", "--porcelain"))
       console.log("NOTE working tree has changes; no clean-state claim.");
   }
-  console.log(`PASS publication allowlist: ${tracked.length} tracked files.`);
+  console.log(`PASS publication allowlist: ${tracked.length} ${feature ? "feature" : "tracked"} files.`);
 }
 try {
   await verifyDocumentation();

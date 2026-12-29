@@ -1,7 +1,7 @@
 document.querySelectorAll('[data-demo]').forEach(button=>button.addEventListener('click',()=>{document.querySelector('#demoStatus').textContent=button.dataset.demo;}));
 
 // Scroll reveals never control data or interaction availability.
-const revealObserver = new IntersectionObserver(entries => {
+const revealObserver = typeof IntersectionObserver === "function" && new IntersectionObserver(entries => {
   for (const entry of entries) if (entry.isIntersecting) {
     entry.target.classList.add('scroll-visible'); revealObserver.unobserve(entry.target);
   }
@@ -9,7 +9,7 @@ const revealObserver = new IntersectionObserver(entries => {
 for (const card of document.querySelectorAll('.demo-card, .utility-card, .spec-extract')) {
   const siblings = [...card.parentElement.children];
   card.style.setProperty('--scroll-delay', `${Math.min(siblings.indexOf(card),5)*55}ms`);
-  card.classList.add('scroll-reveal'); revealObserver.observe(card);
+  if (revealObserver) { card.classList.add('scroll-reveal'); revealObserver.observe(card); }
 }
 document.querySelectorAll('[data-reading]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-reading]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));document.querySelector('#readingStatus').textContent=`当前选择：${button.dataset.reading}`;}));
 document.querySelector('#previewSearch').addEventListener('input',event=>{document.querySelector('#searchStatus').textContent=event.target.value?`正在查找：“${event.target.value}”`:'输入内容体验搜索反馈';});
@@ -33,3 +33,16 @@ document.querySelectorAll('[data-pointer-tip],[data-hint]').forEach(element=>{
 window.addEventListener('scroll',hidePointerDesignTip,true);window.addEventListener('resize',hidePointerDesignTip);document.addEventListener('keydown',event=>{if(event.key==='Escape')hidePointerDesignTip();});
 
 document.querySelector('#specReplay').addEventListener('click',()=>{const workspace=document.querySelector('#specImmersive');workspace.classList.remove('spec-replaying');requestAnimationFrame(()=>requestAnimationFrame(()=>workspace.classList.add('spec-replaying')));});
+
+function refreshSwatches() {
+  const probe = document.createElement('canvas').getContext('2d');
+  if (!probe) return;
+  document.querySelectorAll('.swatch').forEach(tile => {
+    const chip = tile.querySelector('.swatch-color'), value = tile.querySelector('code');
+    if (!chip || !value) return;
+    probe.fillStyle = getComputedStyle(chip).backgroundColor;
+    value.textContent = probe.fillStyle;
+  });
+}
+refreshSwatches();
+new MutationObserver(refreshSwatches).observe(document.documentElement, { attributes:true, attributeFilter:['data-theme','data-material'] });

@@ -27,7 +27,7 @@ PRD 的 AC01–AC16/E01–E08 是未来软件验收条件。未执行业务功�
 
 ## Git、清理和恢复
 
-沿用已有 feature/five-step-prompts 分支及目标 develop 的 [PR #1](https://github.com/Ceeyu-iooi/Semanote-Agent/pull/1)：分支包含尚未合入的五步流程和 P01 前置文档，复用保持设计输入一致，不直接提交长期分支。PR 是审阅入口；本次不合并 PR、不发布版本、不移动 v0.1.0-docs.1 标签。远程结果以实际核对为准。
+沿用已有 feature/five-step-prompts 分支及目标 develop 的 [PR #1](https://github.com/Ceeyu-iooi/Smark/pull/1)：分支包含尚未合入的五步流程和 P01 前置文档，复用保持设计输入一致，不直接提交长期分支。PR 是审阅入口；本次不合并 PR、不发布版本、不移动 v0.1.0-docs.1 标签。远程结果以实际核对为准。
 
 开始时用户已有 AGENTS.md 进度条空格修改，其摘要与本轮开始时保持一致，不纳入本步暂存。提交限于本次明确文档白名单，不含 profile、课程附件、真实语料/标注、截图、课程报告、备份、凭据或密钥。
 

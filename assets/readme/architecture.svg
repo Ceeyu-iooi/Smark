@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="574" viewBox="0 0 1200 574" font-family="Segoe UI, Microsoft YaHei, PingFang SC, sans-serif" fill="#182635">
-<title>Semanote 服务与部署架构</title>
+<title>Smark 服务与部署架构</title>
 <defs>
  <filter id="lift" x="-25%" y="-50%" width="150%" height="210%" color-interpolation-filters="sRGB">
   <feDropShadow dx="0" dy="9" stdDeviation="9" flood-color="#213954" flood-opacity=".12"/>

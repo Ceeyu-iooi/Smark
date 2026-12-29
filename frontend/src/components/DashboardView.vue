@@ -4,7 +4,8 @@ import AppIcon from "./AppIcon.vue";
 import LingxiChart from "./charts/LingxiChart.vue";
 import AnimatedNumber from "./AnimatedNumber.vue";
 import { dashboardModel } from "../dashboardModel.js";
-import { documentStatus } from "../annotationPresentation.js";
+import DashboardActivityHours from "./DashboardActivityHours.vue";
+import TeamActivity from "./TeamActivity.vue";
 
 const props = defineProps({
   documents: Array,
@@ -15,21 +16,12 @@ const emit = defineEmits(["navigate", "open", "create"]);
 const model = computed(() =>
   dashboardModel(props.documents, props.jobs, props.statistics),
 );
-const recent = computed(() => model.value.recent);
 const running = computed(() => model.value.running);
-const failed = computed(() => model.value.failed);
-const rows = computed(() => model.value.rows);
+const annotatedShare = computed(() => model.value.annotation.ratio);
+const waiting=computed(()=>props.jobs.filter(job=>job.state==="queued").length);
+
 const entities = computed(() => model.value.entities);
 const entityTotal = computed(() => model.value.entityTotal);
-function date(value) {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? "—"
-    : new Intl.DateTimeFormat("zh-CN", {
-        month: "2-digit",
-        day: "2-digit",
-      }).format(parsed);
-}
 </script>
 
 <template>
@@ -73,13 +65,10 @@ function date(value) {
         </div>
         <div class="balance-details">
           <div>
-            <span>已保存快照</span><strong>{{ model.savedCount.toLocaleString() }}</strong>
+            <span>已标注文本</span><strong><AnimatedNumber :value="model.annotation.annotated"/></strong>
           </div>
           <div>
-            <span>未保存快照</span
-            ><strong>{{
-              Math.max(0, model.activeCount - model.savedCount).toLocaleString()
-            }}</strong>
+            <span>待标注文本</span><strong><AnimatedNumber :value="model.annotation.pending"/></strong>
           </div>
         </div>
       </article>
@@ -92,106 +81,20 @@ function date(value) {
               统计详情 <AppIcon name="arrow" />
             </button>
           </div>
-          <span>已保存标注文本</span
-          ><strong>{{ statistics?.savedCount ?? 0 }}</strong
-          ><small>份文本</small>
+          <span>文本标注率</span><strong><AnimatedNumber v-if="annotatedShare!==null" :value="annotatedShare" :format="{style:'percent',minimumFractionDigits:1,maximumFractionDigits:1}"/><template v-else>—</template></strong>
+          <div class="save-track" aria-hidden="true"><i :style="{width:((annotatedShare || 0)*100)+'%'}"/></div>
         </div>
         <div class="summary-block">
           <div class="summary-head">
             <AppIcon name="jobs" /><button @click="emit('navigate', 'jobs')">
-              查看任务 <AppIcon name="arrow" />
+              查看队列 <AppIcon name="arrow" />
             </button>
           </div>
-          <span>进行中的任务</span><strong>{{ running }}</strong
-          ><small v-if="failed">{{ failed }} 项需关注</small
-          ><small v-else>暂无失败或中断</small>
+          <span>自动标注</span><strong><AnimatedNumber :value="running"/></strong><small>执行中 {{running-waiting}} · 排队 {{waiting}}</small>
         </div>
       </article>
-      <article class="dashboard-panel dashboard-recent">
-        <div class="panel-heading">
-          <div>
-            <h2>最近文本</h2>
-            <p>按最近更新排序</p>
-          </div>
-          <button class="dashboard-link" @click="emit('navigate', 'library')">
-            全部文本 <AppIcon name="arrow" />
-          </button>
-        </div>
-        <div class="dashboard-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>更新</th>
-                <th>标题</th>
-                <th>状态</th>
-                <th><span class="visually-hidden">操作</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="document in recent" :key="document.id">
-                <td>{{ date(document.updatedAt) }}</td>
-                <td>
-                  <button
-                    class="document-link"
-                    @click="emit('open', document.id)"
-                  >
-                    {{ document.title }}
-                  </button>
-                </td>
-                <td>
-                  <span
-                    class="status-dot"
-                    :class="{ saved: document.currentSnapshotId }"
-                  ></span
-                  >{{ documentStatus(document, jobs) }}
-                </td>
-                <td>
-                  <button
-                    class="table-open"
-                    :aria-label="`打开 ${document.title}`"
-                    @click="emit('open', document.id)"
-                  >
-                    <AppIcon name="arrow" />
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-          <p v-if="!recent.length" class="dashboard-empty">
-            还没有文本，创建或导入后会显示在这里。
-          </p>
-        </div>
-      </article>
-      <article class="dashboard-panel dashboard-distribution">
-        <div class="panel-heading">
-          <div>
-            <h2>标注图层</h2>
-            <p>当前修订的已保存条目</p>
-          </div>
-          <button
-            class="dashboard-link"
-            @click="emit('navigate', 'statistics')"
-          >
-            查看统计 <AppIcon name="arrow" />
-          </button>
-        </div>
-        <LingxiChart
-          v-if="rows.length"
-          type="bar"
-          :rows="
-            rows.map((item) => ({
-              date: item.name,
-              label: item.name,
-              total: item.value,
-            }))
-          "
-          unit="条"
-          title="标注图层"
-        />
-        <p v-else class="dashboard-empty">
-          保存标注后，这里会展示各图层条目数。
-        </p>
-      </article>
+      <TeamActivity @open="emit('open',$event)" @team="emit('navigate','collaboration')"/>
+      <DashboardActivityHours/>
       <article class="dashboard-panel dashboard-entities">
         <div class="panel-heading">
           <div>
@@ -213,9 +116,45 @@ function date(value) {
           "
           unit="处"
           title="实体类别"
+          legend-label="实体类别图例"
         />
         <p v-else class="dashboard-empty">暂无已保存实体</p>
       </article>
     </section>
   </div>
 </template>
+
+<style scoped>
+.dashboard-grid { --overview-plot-height: clamp(190px, 19vw, 285px); }
+.dashboard-entities { container-type: inline-size; }
+.dashboard-entities :deep(.lingxi-chart) {
+  display: grid;
+  align-content: center;
+  flex: 1;
+  margin-block: 0;
+}
+.dashboard-entities :deep(.usage-pie-layout) {
+  grid-template-columns: minmax(0, 0.85fr) minmax(9.25rem, 1fr);
+  gap: clamp(8px, 2.8cqi, 18px);
+}
+.dashboard-entities :deep(.usage-legend) {
+  max-block-size: var(--overview-plot-height);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  padding: 2px;
+  align-content: start;
+  gap: 3px;
+}
+.dashboard-entities :deep([data-pie-legend]) {
+  min-block-size: 32px;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  gap: 8px;
+}
+.dashboard-entities :deep(.usage-model-provider:empty) { display: none; }
+@container (max-width: 285px) {
+  .dashboard-entities :deep(.usage-pie-layout) { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-entities :deep(.usage-donut) { max-inline-size: 112px; }
+  .dashboard-entities :deep(.usage-legend) { max-block-size: 152px; }
+}
+</style>

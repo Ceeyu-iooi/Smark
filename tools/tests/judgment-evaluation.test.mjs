@@ -78,7 +78,7 @@ for (const fixture of cases) test("司法离线回放：" + fixture.name, async 
     assert.ok(events.some(item => item.label === label && item.itemText.includes(cue)), label);
 });
 
-test("本地档走 Java 使用的 Node 桥：只增补实体，不启用关系、事件或外发", () => {
+test("本地档走 Java 使用的 Node 桥：按原文识别司法关系和事件且不外发", () => {
   const request = requestFor(civil.text, "local");
   const proc = spawnSync(process.execPath, [fileURLToPath(new URL("../../agent/bridge.mjs", import.meta.url))], {
     input: JSON.stringify({ action: "annotate", request, localNlp, remoteConsent: false }),
@@ -89,8 +89,13 @@ test("本地档走 Java 使用的 Node 桥：只增补实体，不启用关系�
   validateResponse(request, response);
   assert.equal(response.execution.networkCalls, 0);
   checkNames(response.layers.ner.result.items, expectedParties(civil));
-  for (const task of ["relations", "events"])
-    assert.equal(response.layers[task].error.code, "localTaskUnsupported");
+  for (const task of ["relations", "events"]) {
+    const rows = response.layers[task].result.items;
+    assert.equal(response.layers[task].attempts.at(-1).model, "localRules");
+    for (const row of rows) checkEvidence(row);
+    assert.deepEqual(rows.filter(row => row.label !== "诉讼身份").map(row => row.label).sort(),
+      civil[task].map(([label]) => label).sort());
+  }
 });
 
 test("纯模型档不把本地补漏当成模型输出", async () => {
@@ -98,11 +103,16 @@ test("纯模型档不把本地补漏当成模型输出", async () => {
   for (const task of tasksUnderTest) assert.deepEqual(response.layers[task].result.items, []);
 });
 
-test("缺层不能伪装成已判定的空层或用本地结果替代", async () => {
+test("混合缺层使用独立校验的本地结果并记录来源，纯模型缺层仍然失败", async () => {
   const response = await replay(requestFor(civil.text, "hybrid"), { ner: [] });
+  const isolated = await replay(requestFor(civil.text, "model"), { ner: [] });
   for (const task of ["relations", "events"]) {
-    assert.equal(response.layers[task].status, "failed");
-    assert.equal(response.layers[task].result, null);
+    assert.equal(isolated.layers[task].status, "failed");
+    assert.equal(isolated.layers[task].result, null);
+    assert.equal(response.execution.localFallbackReasons[task], "missingLayer");
+    assert.equal(response.layers[task].attempts.at(-1).provider, "local");
+    assert.ok(response.layers[task].result.items.length > 0);
+    for (const row of response.layers[task].result.items) checkEvidence(row);
   }
   checkNames(response.layers.ner.result.items, expectedParties(civil));
 });

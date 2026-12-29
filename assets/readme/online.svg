@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="120" viewBox="0 0 1200 120" font-family="Segoe UI, Microsoft YaHei, PingFang SC, sans-serif" fill="#182635">
+  <title>在线体验：打开 Smark 工作台</title>
+  <defs><filter id="lift" x="-5%" y="-50%" width="110%" height="210%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="9" stdDeviation="9" flood-color="#213954" flood-opacity=".12"/></filter></defs>
+  <rect x="20" y="12" width="1160" height="84" rx="22" fill="white" stroke="#dde6eb" filter="url(#lift)"/>
+  <g fill="none" stroke="#087c73" stroke-width="2.9" stroke-linecap="round"><circle cx="75" cy="54" r="18"/><ellipse cx="75" cy="54" rx="8" ry="18"/><path d="M57 54h36"/></g>
+  <text x="120" y="63" font-size="27" font-weight="600">在线体验</text>
+  <rect x="302" y="34" width="246" height="40" rx="10" fill="#eff5f8"/><text x="425" y="61" font-size="21" text-anchor="middle">浏览器 · 免安装</text>
+  <text x="1100" y="62" text-anchor="end" font-size="23" fill="#08746d">打开工作台</text><path d="m1120 64 15-15m-14 0h14v14" fill="none" stroke="#08746d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

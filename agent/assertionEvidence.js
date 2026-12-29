@@ -1,6 +1,7 @@
-import { convertItems, requireValue, toRaw } from "./contract.js";
+import { smarkEnv } from "./env.js";
+import { convertItems, positions, requireValue, toRaw } from "./contract.js";
 import { maskedPeople } from "./entityEvidence.js";
-import { clearlyConditionalAssertion, clearlyDocumentOnlyPayment, clearlyNegatedAssertion } from "./grounding.js";
+import { clauseActors, scopedEventMatches, clearlyConditionalAssertion, clearlyDocumentOnlyPayment, clearlyNegatedAssertion } from "./grounding.js";
 
 const roleNames = ["subject", "object", "time", "location", "cause", "result"];
 const partyName = /^(?:(?:原告|被告|上诉人|申请人|被申请人|诉讼代理人|委托代理人)[：: ]*)?([\p{Script=Han}]某{1,2})([0-9]{0,4})$/u;
@@ -61,6 +62,57 @@ function orderRoles(item, row, people) {
     roles[key] = [...seen.values()].sort(roleOrder);
   }
   item.roles = roles;
+}
+
+/** Refuse only when a closed original clause gives a contradictory
+ * position proof. Explicit coordinates are not a license to combine two
+ * occurrences from different clauses. Leave unproven, cross-sentence and
+ * multi-position/multi-actor references exactly as before; never relocate. */
+function verifyRoleCoordinateEvidence(item, text) {
+  if (smarkEnv("ROLE_POSITION_CHECK") === "0") return;
+  const [evidence] = item.spans;
+  const occurrence = positions(text,item.itemText).indexOf(evidence.start);
+  if (occurrence < 0) return;
+  const entry = { itemText:item.itemText, occurrence, label:item.label };
+  const inside = role => {
+    if (role?.spans?.length !== 1) return null;
+    const [span] = role.spans;
+    if (span.start < evidence.start || span.end > evidence.end) return null;
+    const index = positions(text,role.itemText).indexOf(span.start);
+    return index < 0 ? null : {itemText:role.itemText,occurrences:[index]};
+  };
+  const same = (a,b) => a.itemText === b.itemText &&
+    a.occurrences.length === 1 && b.occurrences.length === 1 && a.occurrences[0] === b.occurrences[0];
+  const conflict = () => requireValue(false,"conflictingSentenceAction",
+    "显式角色位置与原文同一动作分句的证据不相符，请明确角色位置。");
+  let subject = item.subject, object = item.object;
+  if (item.roles) {
+    const keys = Object.keys(item.roles);
+    if (!keys.every(key => item.roles[key].length === 1)) return;
+    if (keys.every(key => ["subject","object","time","location"].includes(key)) &&
+        (item.roles.time || item.roles.location) && item.roles.subject) {
+      const refs = Object.fromEntries(keys.map(key => [key,inside(item.roles[key][0])]));
+      // Only exact single in-evidence references may contradict a known clause.
+      if (Object.values(refs).some(ref => !ref)) return;
+      const literal = Object.fromEntries(keys.map(key => [key,[refs[key].itemText]]));
+      const matches = scopedEventMatches({...entry,roles:literal},text);
+      if (matches.length && !matches.some(match => keys.every(key => same(match[key][0],refs[key])))) conflict();
+      return;
+    }
+    // A more complex event is outside this deliberately narrow proof.
+    if (keys.length !== 2 || !item.roles.subject || !item.roles.object) return;
+    subject = item.roles.subject[0]; object = item.roles.object[0];
+  }
+  const from = inside(subject), to = inside(object);
+  if (!from || !to) return;
+  // The already supported exact active/passive/把 grammar can prove either
+  // a unique pair, or a unique complement to one of the supplied anchors.
+  const candidates = [
+    clauseActors(entry,from.itemText,to.itemText,text),
+    clauseActors(entry,from,to.itemText,text),
+    clauseActors(entry,from.itemText,to,text),
+  ].filter(Boolean);
+  if (candidates.some(pair => !same(pair[0],from) || !same(pair[1],to))) conflict();
 }
 
 // Coordinates refer to one unchanged source. They distinguish repeated
@@ -126,6 +178,7 @@ export function convertAssertions(task, rows, text) {
   const unique = new Map();
   convertItems(task, asserted, text).forEach((item, index) => {
     orderRoles(item, asserted[index], people);
+    verifyRoleCoordinateEvidence(item,text);
     const key = assertionSignature(item);
     if (!unique.has(key)) unique.set(key, item);
   });

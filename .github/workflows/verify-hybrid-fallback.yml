@@ -1,0 +1,31 @@
+name: Verify hybrid fallback candidate
+on:
+  push:
+    branches:
+      - fix/hybrid-local-fallback
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify annotation and hybrid fallback regressions
+        run: node --test agent/*.test.js frontend/tests/*.test.js
+      - name: Build and verify the application image
+        run: docker build --network host -f deploy/Dockerfile -t smark-verify-web .
+      - name: Build the pinned local model image
+        run: docker build --network host -t smark-verify-uie tools/uie
+      - name: Probe both local routes with production limits and no network
+        shell: bash
+        run: |
+          set -euo pipefail
+          worker="$(docker run -d --network none --read-only --init --cpus 1.25 --memory 1536m --memory-swap 1536m --tmpfs /tmp:rw,size=100m,mode=1777 --cap-drop ALL --security-opt no-new-privileges smark-verify-uie)"
+          trap 'docker rm -f "$worker" >/dev/null' EXIT
+          timeout 165 docker run --rm --network "container:$worker" --read-only --cap-drop ALL --security-opt no-new-privileges --env SEMANOTE_DUAL_NLP=1 --env SEMANOTE_UIE_HINTS=1 --entrypoint node smark-verify-web /app/agent/verifyUieWorker.mjs --wait
+          timeout 20 docker run --rm --network "container:$worker" --read-only --cap-drop ALL --security-opt no-new-privileges --entrypoint node smark-verify-web /app/agent/verifyKeywordWorker.mjs
+          [[ "$(docker inspect "$worker" --format '{{.State.OOMKilled}} {{.RestartCount}}')" == 'false 0' ]]

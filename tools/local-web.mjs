@@ -1,4 +1,5 @@
 /** Windows project-local MySQL, Spring Boot, backup and explicitly authorized LAN lifecycle. */
+import { provisionAccounts, showAccounts } from "./lib/local-accounts.mjs";
 import { spawn } from "node:child_process";
 import {
   open,
@@ -98,7 +99,7 @@ async function launchManaged(command, args, logName, env = process.env, cwd = pr
 const mysqlDriveRecord = resolve(runtimeRoot, "mysql-drive.json");
 async function driveState(letter) {
   const result = await powershell(
-    `Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class SemanoteDrive { [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern uint QueryDosDevice(string name, StringBuilder target, int max); }'; $b=[Text.StringBuilder]::new(2048); $n=[SemanoteDrive]::QueryDosDevice($env:SEMANOTE_DRIVE,$b,$b.Capacity); if (!$n) { 'free' } elseif ($b.ToString().Equals(('\\??\\'+$env:SEMANOTE_TARGET),[StringComparison]::OrdinalIgnoreCase)) { 'match' } else { 'occupied' }`,
+    `Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; public static class SmarkDrive { [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern uint QueryDosDevice(string name, StringBuilder target, int max); }'; $b=[Text.StringBuilder]::new(2048); $n=[SmarkDrive]::QueryDosDevice($env:SEMANOTE_DRIVE,$b,$b.Capacity); if (!$n) { 'free' } elseif ($b.ToString().Equals(('\\??\\'+$env:SEMANOTE_TARGET),[StringComparison]::OrdinalIgnoreCase)) { 'match' } else { 'occupied' }`,
     { env: { ...process.env, SEMANOTE_DRIVE: `${letter}:`, SEMANOTE_TARGET: projectRoot } },
   );
   return result.stdout.toString("utf8").trim();
@@ -107,10 +108,13 @@ async function mysqlDrive() {
   const record = await readJson(mysqlDriveRecord, null);
   if (record && (!/^[D-Z]$/.test(record.letter) || record.projectRoot !== projectRoot))
     throw new Error("Invalid MySQL drive mapping record");
-  const candidates = record ? [record.letter] : "ZYXWVUTSRQPONMLKJIHGFED".split("");
+  const allLetters = "ZYXWVUTSRQPONMLKJIHGFED".split("");
+  const candidates = record
+    ? [record.letter, ...allLetters.filter((letter) => letter !== record.letter)]
+    : allLetters;
   for (const letter of candidates) {
     const state = await driveState(letter);
-    if (state === "occupied" || (state === "match" && !record)) continue;
+    if (state === "occupied" || (state === "match" && (!record || record.letter !== letter))) continue;
     if (state === "free") {
       const result = await run("subst.exe", [`${letter}:`, projectRoot], { check: false });
       if (result.code !== 0 || await driveState(letter) !== "match")
@@ -150,6 +154,12 @@ async function mappedMysqlConfig(drive) {
   content = rewriteMysqlOptions(content, drive);
   await writeFile(optionPath, content, { encoding: "utf8", mode: 0o600 });
   return `${drive}/profile/runtime/mysql-managed.cnf`;
+}
+async function installDemo(){
+  const source=await readFile(resolve(projectRoot,"examples/classroom.sql"),"utf8");
+  const result=await mysql(["semanote"],source);
+  if(result.code!==0)throw new Error("请先启动本机应用完成建表，再初始化演示数据。");
+  console.log("演示文本已就绪。已有修订和账号保持不变。");
 }
 export async function startDatabase() {
   const { config } = await paths();
@@ -227,7 +237,7 @@ export async function lanInterfaces() {
       };
     });
 }
-export async function backendEnvironment() {
+export async function backendEnvironment({isolatedTest=false}={}) {
   const { config } = await paths();
   const env = {
     ...process.env,
@@ -235,6 +245,13 @@ export async function backendEnvironment() {
     SEMANOTE_NODE: process.execPath,
     SEMANOTE_DB_PASSWORD: config.appPassword,
     SEMANOTE_DB_USER: "semanote",
+    SEMANOTE_DB_URL: "jdbc:mysql://127.0.0.1:3307/semanote?useUnicode=true&characterEncoding=UTF-8&connectionCollation=utf8mb4_0900_bin&serverTimezone=UTC",
+    SEMANOTE_AUTH_ENABLED: "true",
+    SEMANOTE_SECURE_COOKIE: "false",
+    SEMANOTE_SEED_CORPUS: "false",
+    SEMANOTE_BOOTSTRAP_PASSWORD: "",
+    SEMANOTE_DEMO_MEMBER_PASSWORD: "",
+    ...(isolatedTest ? {SEMANOTE_AUTH_ENABLED:"false"} : await provisionAccounts(mysql)),
   };
   if (config.networkMode === "lan") {
     const interfaces = await lanInterfaces();
@@ -253,13 +270,15 @@ export async function backendEnvironment() {
     });
   return env;
 }
-const releasePort = 8090, developmentPort = 8081;
+const releasePort = Number(process.env.SEMANOTE_LOCAL_PORT || 8090), developmentPort = 8081;
+if (!Number.isInteger(releasePort) || releasePort<1024 || releasePort>65535 || [3307,8081].includes(releasePort))
+  throw new Error("Invalid SEMANOTE_LOCAL_PORT");
 const backendRecord = resolve(runtimeRoot, "backend-pid.json");
 const previousNodeEntry = resolve(projectRoot, "backend/server.mjs");
 export async function releaseArtifact() {
   const version = (await readFile(resolve(projectRoot, "VERSION"), "utf8")).trim();
   if (!/^\d+\.\d+\.\d+(?:\.\d+)?$/.test(version)) throw new Error("Invalid release version");
-  return resolve(projectRoot, "backend/target/semanote-web-" + version + ".jar");
+  return resolve(projectRoot, "backend/target/smark-web-" + version + ".jar");
 }
 // Windows' Java launcher can lose non-ANSI characters in command-line paths.
 // Keep the JAR relative to the project cwd and bind its identity to this checkout.
@@ -276,6 +295,7 @@ function ownedBackend(record, command) {
 const healthUrl = (port) => "http://127.0.0.1:" + port + "/api/v1/health";
 async function printWebAddresses(port) {
   console.log("Web ready: http://127.0.0.1:" + port);
+  if(await exists(resolve(runtimeRoot,"demo-accounts.dpapi"))) console.log("本机初始账号请在此目录运行 node tools/local-web.mjs accounts 查看");
   const { config } = await paths();
   if (port === releasePort && config.networkMode === "lan")
     for (const item of config.lanInterfaces || [])
@@ -292,8 +312,8 @@ export async function startBackend(port = releasePort) {
   const record = await readJson(backendRecord, null);
   const artifact = await releaseArtifact();
   if (record && ownedBackend(record, await activeProcess(record))) {
-    if (record.artifact !== artifact) throw new Error("Stop the previous Semanote backend before upgrading");
-    if (record.port !== port) throw new Error("Stop the existing Semanote backend before switching modes");
+    if (record.artifact !== artifact) throw new Error("Stop the previous Smark backend before upgrading");
+    if (record.port !== port) throw new Error("Stop the existing Smark backend before switching modes");
     // Spring can outlive its managed database. Reconnect only to an existing
     // installation; do not initialize a replacement beneath a live backend.
     if (await exists(resolve(runtimeRoot, "mysql-pid.json")) &&
@@ -311,7 +331,7 @@ export async function startBackend(port = releasePort) {
   }
   for (const candidate of [releasePort, developmentPort]) {
     const health = await getJson(healthUrl(candidate)).catch(() => null);
-    if (health?.status === "ready") throw new Error("A Semanote process already uses port " + candidate);
+    if (health?.status === "ready") throw new Error("A Smark process already uses port " + candidate);
   }
   if (!(await exists(resolve(projectRoot, "frontend/dist/index.html"))) ||
       !(await exists(artifact)))
@@ -322,11 +342,14 @@ export async function startBackend(port = releasePort) {
   const token = randomBytes(32).toString("hex");
   // Respect an explicitly selected portable JDK. Its own DLL lookup also
   // needs the verified ASCII path on Windows with a non-Unicode code page.
-  const portable = process.env.JAVA_HOME && resolve(process.env.JAVA_HOME) === resolve(toolRoot, "jdk");
+  const portable = Boolean(process.env.JAVA_HOME) &&
+    (process.platform === "win32"
+      ? resolve(process.env.JAVA_HOME).toLowerCase() === resolve(toolRoot, "jdk").toLowerCase()
+      : resolve(process.env.JAVA_HOME) === resolve(toolRoot, "jdk"));
   const java = portable && process.platform === "win32"
     ? resolve(await verifiedProjectDirectory(), "profile/tools/jdk/bin/java.exe") : "java";
   const pid = await launchManaged(java, backendArgs(artifact), "backend-spring.log", {
-    ...env, SEMANOTE_PORT: String(port), SEMANOTE_MANAGED_TOKEN: token,
+    ...env, SEMANOTE_PORT: String(port), SEMANOTE_MANAGED_TOKEN: token, SMARK_FORWARD_HEADERS_STRATEGY: "none",
   });
   await writeJson(backendRecord, { pid, port, token, artifact });
   for (let i = 0; i < 100; i++) {
@@ -448,6 +471,8 @@ if (
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
   const actions = {
+    accounts: showAccounts,
+    demo: installDemo,
     database: startDatabase,
     start: startBackend,
     dev: () => startBackend(developmentPort),
@@ -467,7 +492,7 @@ if (
   try {
     const action = actions[process.argv[2]];
     if (!action)
-      throw new Error("Use database, start, dev, stop, stop-database, backup, lan or local");
+      throw new Error("Use accounts, demo, database, start, dev, stop, stop-database, backup, lan or local");
     await action();
   } catch (error) {
     console.error(error.message);

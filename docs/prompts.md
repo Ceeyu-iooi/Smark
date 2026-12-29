@@ -1,4 +1,4 @@
-<!-- Generated from workflow.json; SHA-256: 7c2e31eae32408919a5be4a4654766da7db0e4de346c8e7991ca68a0a2c3d049. Do not edit this generated file. -->
+<!-- Generated from workflow.json; SHA-256: 421489881b96cc64c403a960564f4d759eff7019a28295a861ef6998a629bfa3. Do not edit this generated file. -->
 
 # 五步开发提示词
 
@@ -11,7 +11,7 @@
 ## P01 设计数据库
 
 ```text
-请在 Semanote-Agent 项目中执行 P01：设计数据库。
+请在 Smark 项目中执行 P01：设计数据库。
 
 【项目边界】
 通用中文文本标注 B/S 系统；Vue/JavaScript/Bootstrap 前端、Java/Spring Boot 后端、MySQL 存储，活动智能体为 Node.js/JavaScript，使用 Node.js 工具组织构建、维护和验证，不保留 Python 实现。四类核心与分段、关系、事件、情感、意图、语义、错误共十一层，人工修正/JSON/批量纳入；多用户登录、任务分配、提交及验收已获授权。维护共享仪表盘设计规范与开发者中心。
@@ -67,7 +67,7 @@ TBD[D03]、TBD[D07]、TBD[D13]、TBD[D14]。只阻止依赖未确认决定的工
 ## P02 写需求文档
 
 ```text
-请在 Semanote-Agent 项目中执行 P02：写需求文档。
+请在 Smark 项目中执行 P02：写需求文档。
 
 【项目边界】
 通用中文文本标注 B/S 系统；Vue/JavaScript/Bootstrap 前端、Java/Spring Boot 后端、MySQL 存储，活动智能体为 Node.js/JavaScript，使用 Node.js 工具组织构建、维护和验证，不保留 Python 实现。四类核心与分段、关系、事件、情感、意图、语义、错误共十一层，人工修正/JSON/批量纳入；多用户登录、任务分配、提交及验收已获授权。维护共享仪表盘设计规范与开发者中心。
@@ -124,7 +124,7 @@ TBD[D05]、TBD[D06]、TBD[D07]、TBD[D10]、TBD[D12]、TBD[D13]。只阻止依�
 ## P03 智能体开发
 
 ```text
-请在 Semanote-Agent 项目中执行 P03：智能体开发。
+请在 Smark 项目中执行 P03：智能体开发。
 
 【项目边界】
 通用中文文本标注 B/S 系统；Vue/JavaScript/Bootstrap 前端、Java/Spring Boot 后端、MySQL 存储，活动智能体为 Node.js/JavaScript，使用 Node.js 工具组织构建、维护和验证，不保留 Python 实现。四类核心与分段、关系、事件、情感、意图、语义、错误共十一层，人工修正/JSON/批量纳入；多用户登录、任务分配、提交及验收已获授权。维护共享仪表盘设计规范与开发者中心。
@@ -182,7 +182,7 @@ TBD[D04]、TBD[D07]、TBD[D09]、TBD[D10]、TBD[D13]、TBD[D14]。只阻止依�
 ## P04 后端开发
 
 ```text
-请在 Semanote-Agent 项目中执行 P04：后端开发。
+请在 Smark 项目中执行 P04：后端开发。
 
 【项目边界】
 通用中文文本标注 B/S 系统；Vue/JavaScript/Bootstrap 前端、Java/Spring Boot 后端、MySQL 存储，活动智能体为 Node.js/JavaScript，使用 Node.js 工具组织构建、维护和验证，不保留 Python 实现。四类核心与分段、关系、事件、情感、意图、语义、错误共十一层，人工修正/JSON/批量纳入；多用户登录、任务分配、提交及验收已获授权。维护共享仪表盘设计规范与开发者中心。
@@ -246,7 +246,7 @@ TBD[D02]、TBD[D03]、TBD[D06]、TBD[D08]、TBD[D13]、TBD[D14]。只阻止依�
 ## P05 开发前端
 
 ```text
-请在 Semanote-Agent 项目中执行 P05：开发前端。
+请在 Smark 项目中执行 P05：开发前端。
 
 【项目边界】
 通用中文文本标注 B/S 系统；Vue/JavaScript/Bootstrap 前端、Java/Spring Boot 后端、MySQL 存储，活动智能体为 Node.js/JavaScript，使用 Node.js 工具组织构建、维护和验证，不保留 Python 实现。四类核心与分段、关系、事件、情感、意图、语义、错误共十一层，人工修正/JSON/批量纳入；多用户登录、任务分配、提交及验收已获授权。维护共享仪表盘设计规范与开发者中心。

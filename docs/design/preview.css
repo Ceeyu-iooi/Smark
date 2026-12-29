@@ -45,7 +45,7 @@ section { scroll-margin-top: 12px; }
 .spec-topnav a{white-space:nowrap}
 @supports(animation-timeline:view()){
  @media(prefers-reduced-motion:no-preference){
-  html:not([data-motion=reduced]) .scroll-reveal{animation:spec-enter linear both;animation-timeline:view();animation-range:entry 0% entry 32%}
-  @keyframes spec-enter{from{opacity:.25;transform:translateY(16px)}to{opacity:1;transform:none}}
+  html:not([data-motion=reduced]) .scroll-reveal{animation:spec-enter linear both;animation-timeline:view();animation-range:entry 0% entry 24%}
+  @keyframes spec-enter{from{opacity:.25;transform:translateY(-12px)}to{opacity:1;transform:none}}
  }
 }

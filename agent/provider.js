@@ -1,3 +1,4 @@
+import { smarkEnv } from "./env.js";
 import { readFile, mkdir, writeFile, rename, unlink } from "node:fs/promises";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -7,13 +8,16 @@ import { hash, requireValue } from "./contract.js";
 import {
   systemPrompt,
   promptVersion,
+  hybridNerReferenceRepairVersion,
   promptForTasks,
   buildUserMessage,
 } from "./prompts.js";
-import { readAnnotationCompletion, readProviderEnvelope } from "./providerCompletion.js";
+import { readAnnotationCompletion } from "./providerCompletion.js";
+
+import { readCompletion } from "./chatStream.js";
 
 export const runtimeRoot = resolve(
-  process.env.SEMANOTE_RUNTIME_ROOT || "profile/runtime",
+  smarkEnv("RUNTIME_ROOT") || "profile/runtime",
 );
 export async function readJson(path, fallback) {
   try {
@@ -131,10 +135,20 @@ export function buildRequest(config, text, tasks, context = {}) {
     max_tokens: config.maxOutputTokens || 8192,
     stream: false,
   };
-  if (config.jsonMode !== false)
+  if (context.assistant) {
+    body.messages = context.assistant.messages;
+    if (context.assistant.onDelta && ["deepseek","aliyun"].includes(config.id)) {
+      body.stream = true;
+      body.stream_options = { include_usage: true };
+    }
+  }
+  // Use a short deliberation for structured checks only on models supporting this effort.
+  if (config.id==="aliyun" && context.assistant?.thinking && context.assistant.reviewing &&
+      /^deepseek-v4\.1-flash(?:-\d{4})?$/.test(config.model)) body.reasoning_effort="low";
+  if (!context.assistant && config.jsonMode !== false)
     body.response_format = { type: "json_object" };
-  if (config.id === "deepseek") body.thinking = { type: "disabled" };
-  if (config.id === "aliyun") body.enable_thinking = false;
+  if (config.id === "deepseek") body.thinking = { type: context.assistant?.thinking ? "enabled" : "disabled" };
+  if (config.id === "aliyun") body.enable_thinking = context.assistant?.thinking === true;
   return body;
 }
 
@@ -159,10 +173,11 @@ export async function generate(config, text, tasks, context = {}) {
     totalTokens: null,
     durationMs: null,
     errorCode: null,
-    promptVersion,
+    promptVersion: context.assistant?.version ?? promptVersion,
+    ...(context.nerReferenceRepair === true && tasks.includes("ner") ? { repairPromptVersion:hybridNerReferenceRepairVersion } : {}),
     // 仅说明本次请求是否具备可复用的稳定前缀，以及估算长度（estimate，不是计费数字）。
     cacheScope: "prefix",
-    stablePrefixTokensEstimate: estimateStablePrefixTokens(systemPrompt),
+    stablePrefixTokensEstimate: estimateStablePrefixTokens(context.assistant?.prefix ?? systemPrompt),
   };
   const logPath = resolve(runtimeRoot, "model-logs", id + ".json");
   await atomicJson(logPath, log);
@@ -176,6 +191,7 @@ export async function generate(config, text, tasks, context = {}) {
       "供应商地址必须解析到公开网络。",
     );
     const body = buildRequest(config, text, tasks, context);
+    log.thinking = context.assistant?.thinking === true;
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {
@@ -183,7 +199,7 @@ export async function generate(config, text, tasks, context = {}) {
         Authorization: "Bearer " + config.apiKey,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(config.timeoutSeconds * 1000),
+      signal: AbortSignal.any([AbortSignal.timeout(config.timeoutSeconds * 1000),context.assistant?.signal].filter(Boolean)),
       redirect: "error",
     });
     if (!response.ok) {
@@ -198,46 +214,25 @@ export async function generate(config, text, tasks, context = {}) {
         "模型服务请求失败，请核对配置或稍后显式重试。",
       );
     }
-    const reader = response.body.getReader(),
-      buffers = [];
-    let length = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      length += value.length;
-      if (length > 8 * 1024 * 1024) {
-        await reader.cancel();
-        requireValue(false, "responseTooLarge");
-      }
-      buffers.push(value);
-    }
-    const data = readProviderEnvelope(Buffer.concat(buffers)),
+    const data = await readCompletion(response, context.assistant?.onDelta),
       usage = data.usage || {};
     const count = (value) =>
       Number.isSafeInteger(value) && value >= 0 ? value : null;
-    log.promptTokens = count(usage.prompt_tokens);
-    log.completionTokens = count(usage.completion_tokens);
-    const hit = count(usage.prompt_cache_hit_tokens);
-    const miss = count(usage.prompt_cache_miss_tokens);
-    log.cachedTokens = (config.id === "deepseek" ? hit : null) ??
-      count(usage.prompt_tokens_details?.cached_tokens) ?? hit ??
-      (log.promptTokens !== null && miss !== null && miss <= log.promptTokens ? log.promptTokens - miss : null);
-    if (log.promptTokens === null && hit !== null && miss !== null)
-      log.promptTokens = count(hit + miss);
-    if (log.promptTokens !== null && log.cachedTokens > log.promptTokens) log.cachedTokens = null;
-    log.cache = log.cachedTokens === null ? "unknown" : log.cachedTokens > 0 ? "hit" : "miss";
+    log.promptTokens = count(usage.prompt_tokens) ?? count(usage.input_tokens);
+    log.completionTokens = count(usage.completion_tokens) ?? count(usage.output_tokens);
+    Object.assign(log, cacheUsage(usage, log.promptTokens));
     log.totalTokens = count(usage.total_tokens);
     log.providerRequestId =
       typeof data.id === "string" ? data.id.slice(0, 200) : null;
     log.resolvedModel =
       typeof data.model === "string" ? data.model.slice(0, 120) : null;
-    const payload = readAnnotationCompletion(data.choices[0], log);
+    const payload = readAnnotationCompletion(data.choices[0], log, !!context.assistant);
     log.state = "success";
     return { payload, log };
   } catch (error) {
     log.state = "failed";
     log.errorCode =
-      error.name === "TimeoutError"
+      context.assistant?.signal?.aborted ? "chatStopped" : error.name === "TimeoutError"
         ? "providerTimeout"
         : error.code || "providerUnavailable";
     throw Object.assign(new Error("模型调用未完成；没有自动重试。"), {
@@ -275,7 +270,7 @@ export async function recordCacheHit(config, tasks, jobId, text) {
     promptVersion,
   });
 }
-export function cacheIdentity(config, text) {
+export function cacheIdentity(config, text, isolatedProofread = false) {
   return hash(
     JSON.stringify([
       "source-contract-2.2",
@@ -285,9 +280,31 @@ export function cacheIdentity(config, text) {
       config.model,
       config.jsonMode,
       config.maxOutputTokens || 8192,
-      "grounding-2.12.0",
+      "grounding-2.20.0",
+      ...(isolatedProofread ? ["isolated-proofread-v1"] : []),
       hash(systemPrompt),
       hash(text),
     ]),
   );
+}
+
+// Compatible gateways can emit both vendor counters and placeholder detail fields.
+// An exact hit/miss partition is checkable independently of the configured provider ID.
+export function cacheUsage(usage,promptTokens) {
+  const count=value=>Number.isSafeInteger(value)&&value>=0?value:null;
+  const hit=count(usage.prompt_cache_hit_tokens), miss=count(usage.prompt_cache_miss_tokens);
+  if (promptTokens===null && hit!==null && miss!==null) promptTokens=count(hit+miss);
+  const exact=hit!==null && miss!==null && hit+miss===promptTokens;
+  const reports=[hit,count(usage.prompt_tokens_details?.cached_tokens),
+    count(usage.input_tokens_details?.cached_tokens),count(usage.cached_tokens)]
+    .filter(n=>n!==null);
+  let cachedTokens=exact ? hit : reports[0] ??
+    (promptTokens!==null && miss!==null && miss<=promptTokens ? promptTokens-miss : null);
+  // Ambiguous counters do not establish a measured hit or a measured miss.
+  const inconsistentMiss=miss!==null && promptTokens!==null &&
+    (miss>promptTokens || (reports.length>0 && reports[0]!==promptTokens-miss));
+  const conflict=!exact && (new Set(reports).size>1 || inconsistentMiss || (hit!==null && miss!==null));
+  if (conflict || (promptTokens!==null && cachedTokens>promptTokens)) cachedTokens=null;
+  return {promptTokens,cachedTokens,cache:cachedTokens===null?"unknown":cachedTokens>0?"hit":"miss",
+    cacheEvidence:conflict?"conflict":exact?"partition":reports.length?"reported":cachedTokens!==null?"missDifference":"unknown"};
 }

@@ -5,8 +5,37 @@ import OrbFace from "./OrbFace.vue";
 import AppIcon from "./AppIcon.vue";
 import {computed,ref,watch,nextTick} from "vue";
 import HoverCard from "./HoverCard.vue";
-const props=defineProps({submission:Object, recentImports:Array,jobs:Array,currentJob:Object,progress:Object,importing:Boolean});
-defineEmits(["queue"]);
+const props=defineProps({canAssist:Boolean,submission:Object, recentImports:Array,jobs:Array,currentJob:Object,progress:Object,importing:Boolean});
+const emit=defineEmits(["queue","assist","over"]);
+const drag=ref(null);
+let origin, suppress=false;
+function start(event){
+  if(!props.canAssist || event.button!==0 || !event.isPrimary || !event.target.closest(".utility-button")) return;
+  suppress=false;
+  origin={x:event.clientX,y:event.clientY,id:event.pointerId};
+  event.target.closest(".utility-button").setPointerCapture(event.pointerId);
+}
+function move(event){
+  if(origin?.id!==event.pointerId) return;
+  const {clientX:x,clientY:y}=event;
+  if(!drag.value && Math.hypot(x-origin.x,y-origin.y)<7)return;
+  card.value.close();
+  drag.value={x,y};
+  emit("over",!!document.elementFromPoint(x,y)?.closest(".document-page"));
+}
+function finish(event){
+  if(origin?.id!==event.pointerId)return;
+  origin=null;
+  if(!drag.value)return;
+  suppress=true;
+  drag.value=null;
+  emit("over",false);
+  if(event.type==="pointerup" && document.elementFromPoint(event.clientX,event.clientY)?.closest(".document-page"))emit("assist");
+}
+function guard(event){
+  if(suppress && event.detail){event.stopPropagation(); suppress=false;}
+}
+watch(()=>props.canAssist,()=>{origin=null;drag.value=null;emit("over",false)});
 const active=computed(()=>props.jobs.filter(job=>["queued","running"].includes(job.state)));
 const chunks=job=>job.id===props.currentJob?.id?props.currentJob.progress??job.progress:job.progress;
 const percent=computed(()=>props.progress?.total ? Math.floor(props.progress.completed*100/props.progress.total):null);
@@ -23,9 +52,10 @@ watch(()=>[props.submission?.start,props.progress?.name],async ([start,file],[la
 });
 </script>
 <template>
-  <div class="orb-anchor" :class="{working:importing||active.length||submission}">
+  <Teleport to="body"><div v-if="drag" class="assistant-orb ghost-orb" :style="{transform:'translate('+drag.x+'px,'+drag.y+'px)'}"><OrbFace/></div></Teleport>
+  <div class="orb-anchor" :data-draggable="canAssist" @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="finish" @lostpointercapture="finish" @click.capture="guard" :class="{working:importing||active.length||submission}">
     <HoverCard ref="card" center :label="'任务进度，'+active.length+' 项自动标注'">
-      <template #trigger><OrbFace/></template>
+      <template #trigger><OrbFace :state="importing||active.length||submission?'busy':jobs[0]?.state"/></template>
       <template #default="{close}">
         <div class="activity-list">
           <div class="switcher" v-slide><button v-for="mode in [false,true]" :aria-pressed="finished===mode" @click="finished=mode">{{mode?'已结束':'进行中'}}</button></div>
@@ -53,9 +83,18 @@ watch(()=>[props.submission?.start,props.progress?.name],async ([start,file],[la
               {{finished?'暂无已结束任务':'暂无进行中的任务'}}
             </div>
           </div>
-          <button class="btn btn-primary" @click="close();$emit('queue')">查看任务队列 →</button>
+          <div class="orb-actions">
+            <button class="btn btn-primary" @click="close();$emit('queue')">查看任务队列 →</button>
+            <button v-if="canAssist" class="btn btn-primary open-assistant" @click="close();emit('assist')">打开对话助手</button>
+          </div>
         </div>
       </template>
     </HoverCard>
   </div>
 </template>
+<style scoped>
+.orb-actions{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.orb-actions .btn.open-assistant{background:#106be4;color:#fff;border-color:#106be4;box-shadow:0 4px 12px #1267e62a}
+.orb-actions .btn.open-assistant:hover{background:#075ac8}
+@media(max-width:440px){.orb-actions .btn{padding-inline:10px;font-size:12px}}
+</style>

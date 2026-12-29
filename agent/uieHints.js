@@ -1,3 +1,5 @@
+import { smarkEnv } from "./env.js";
+import { hanlpRows } from "./localEvidence.js";
 import {request as httpRequest} from "node:http";
 import {Readable} from "node:stream";
 
@@ -71,14 +73,17 @@ function directLoopback(url,{method,headers,body,signal}) {
     const pending=httpRequest({
       hostname:"127.0.0.1",port:8089,path:"/v1/hints",method,agent:false,signal,
       headers:{...headers,"content-length":Buffer.byteLength(body)},
-    },incoming=>resolve({status:incoming.statusCode,ok:incoming.statusCode===200,body:Readable.toWeb(incoming)}));
+    }, incoming => resolve({
+      status: incoming.statusCode, ok: incoming.statusCode === 200,
+      contentEncoding: incoming.headers["content-encoding"], body: Readable.toWeb(incoming),
+    }));
     pending.once("error",reject);
     pending.end(body);
   });
 }
 
 export async function enrichUieHints(request, localNlp, {
-  enabled=process.env.SEMANOTE_UIE_HINTS==="1", fetcher=directLoopback, dual=process.env.SEMANOTE_DUAL_NLP==="1", timeoutMs=dual?500:4500,
+  enabled=smarkEnv("UIE_HINTS")==="1", fetcher=directLoopback, dual=smarkEnv("DUAL_NLP")==="1", timeoutMs=dual?500:4500,
   previousResponse=null, diagnose=()=>{},
 } = {}) {
   const tasks=dual?["ner","events","relations"]:["ner"];
@@ -93,13 +98,41 @@ export async function enrichUieHints(request, localNlp, {
   try {
     // Dual mode owns document segmentation and caching. Only Mini needs outer windows.
     const maxSource=dual?1280:480;
+    const independent=dual && request.mode==="local";
     const signal=AbortSignal.timeout(timeoutMs), unique=new Map();
+    let incompleteHeads;
+
     for(let start=0;start<chars.length;start+=maxSource-50) {
       const fragment=chars.slice(start,start+maxSource).join("");
       if (fragment.trim()) {
-        const payload=await fetchWindow(fragment,fetcher,signal,diagnose);
+        const headers=independent?{"x-smark-local":"ner-independent"}:{};
+        let transient=false, payload;
+        try {
+          payload=await fetchWindow(fragment,fetcher,signal,code=>{
+            diagnose(code); transient=code==="http-503";
+          },headers);
+        } catch(error) {
+          if (!independent || !(signal.aborted || ["ECONNRESET","EPIPE"].includes(error?.code))) throw error;
+          transient=true;
+        }
+        // The single-worker service fills its cache even if our first read times out.
+        // Retry only one short bounded time, never a rejected format or an external call.
+        if(independent && transient && hanlpRows(localNlp)===undefined && request.tasks.includes("ner") &&
+            previousResponse?.layers?.ner?.status!=="success"){
+          await new Promise(resolve=>setTimeout(resolve,80));
+          payload=await fetchWindow(fragment,fetcher,AbortSignal.timeout(timeoutMs),diagnose,headers);
+        }
         if (!payload) return withState("unavailable");
         if (payload.rows.length>96) return withState("unavailable");
+        if(Object.hasOwn(payload,"incompleteHeads")){
+          const failed=payload.incompleteHeads;
+          if(!independent || chars.length>80 || !Array.isArray(failed) || !failed.length ||
+              failed.length>4 || new Set(failed).size!==failed.length ||
+              failed.some(head=>!["names","ORGANIZATION","TIME","MONEY"].includes(head)) ||
+              payload.rows.some(row=>!row || !["hanlp2","uie-base"].includes(row.engine) ||
+                failed.includes(row.engine==="hanlp2"?"names":row.label))) return withState("unavailable");
+          incompleteHeads=failed;
+        }
         const rows=[];
         for(const row of payload.rows) {
           if(!row || !Number.isInteger(row.start) || !Number.isInteger(row.end) ||
@@ -112,6 +145,8 @@ export async function enrichUieHints(request, localNlp, {
       }
       if (start+maxSource>=chars.length) break;
     }
+    if(incompleteHeads) return {...localNlp,engine:localNlp?.engine??"unavailable",
+      uie:{state:"partial",rows:[...unique.values()],incompleteHeads}};
     return withState("ready",[...unique.values()].sort((a,b)=>a[0]-b[0] || b[1]-a[1]).slice(0,maxRows));
   } catch (error) {
     const codes = new Set(["ECONNREFUSED","ECONNRESET","EHOSTUNREACH","EPIPE"]);
@@ -121,14 +156,33 @@ export async function enrichUieHints(request, localNlp, {
   }
 }
 
-async function fetchWindow(text,fetcher,signal,diagnose) {
+// Separate timeout: a missing optional analysis must never discard NER.
+export async function localAnalysis(text,kind,fetcher=directLoopback) {
+  try {
+    // The optional masked-language head scores each token against the whole
+    // vocabulary. Give only longer spelling inputs a bounded extra budget.
+    const size=kind==="spelling" ? Array.from(text).length : 0;
+    const budget=450+Math.min(250,Math.max(0,size-128)*2);
+    return await fetchWindow(text,fetcher,AbortSignal.timeout(budget),()=>{},{"x-smark-local":kind});
+  } catch { return null; }
+}
+
+async function fetchWindow(text,fetcher,signal,diagnose,headers={}) {
   const reply=await fetcher(uieEndpoint,{
-    method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text}),
+    method:"POST",headers:{"content-type":"application/json","accept-encoding":"identity",...headers},body:JSON.stringify({text}),
     redirect:"error",signal,
   });
   if (!reply.ok || !reply.body) {
     diagnose(Number.isInteger(reply.status) ? `http-${reply.status}` : "http-unavailable");
     await reply.body?.cancel(); return null;
+  }
+  // The loopback worker serves plain UTF-8. A contradictory encoding can
+  // otherwise pass JSON validation when the received bytes happen to parse.
+  const encoding = reply.contentEncoding ?? reply.headers?.get?.("content-encoding");
+  if (encoding != null && encoding.trim().toLowerCase() !== "identity") {
+    diagnose("unsupported-encoding");
+    await reply.body.cancel();
+    return null;
   }
   const reader=reply.body.getReader(), chunks=[];
   let bytes=0;

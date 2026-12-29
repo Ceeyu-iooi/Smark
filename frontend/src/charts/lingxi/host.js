@@ -1,4 +1,4 @@
-/** Semanote host adapter: escape every data string before the upstream chart inserts markup. */
+/** Smark host adapter: escape every data string before the upstream chart inserts markup. */
 const escape = (value) =>
   String(value ?? "").replace(
     /[&<>"']/g,

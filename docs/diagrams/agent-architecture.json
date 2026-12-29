@@ -2,12 +2,12 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Semanote · JavaScript 智能体与缓存调度",
+    "title": "Smark · JavaScript 智能体与缓存调度",
     "locale": "zh-CN",
     "output": "docs/diagrams/agent-architecture.html",
     "quality_profile": "showcase",
     "repository": {
-      "url": "https://github.com/Ceeyu-iooi/Semanote-Agent.git",
+      "url": "https://github.com/Ceeyu-iooi/Smark.git",
       "revision": "5ec94e4e1823d0fe644782f613682ecf0d5099fa",
       "link_mode": "local-only"
     }
@@ -28,7 +28,7 @@
       ],
       "sources": [
         {
-          "path": "backend/src/main/java/io/semanote/agent/AgentBridge.java",
+          "path": "backend/src/main/java/io/smark/agent/AgentBridge.java",
           "line": 28,
           "end_line": 65
         }

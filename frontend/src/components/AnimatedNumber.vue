@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch, onMounted, onUnmounted } from "vue";
-const props = defineProps({ value: Number });
+const props = defineProps({ value: Number, format: Object });
 const displayed = ref(0), element = ref(null);
 let frame, current = 0, visible = false, observer;
 function animate(value) {
@@ -11,7 +11,7 @@ function animate(value) {
     const tick = now => {
       const progress = Math.max(0, Math.min(1, (now - start) / 280));
       current = from + (target - from) * (1 - (1 - progress) ** 3);
-      displayed.value = Math.round(current);
+      displayed.value = props.format ? current : Math.round(current);
       if (progress < 1) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -26,5 +26,5 @@ onMounted(() => {
 onUnmounted(() => { cancelAnimationFrame(frame); observer?.disconnect(); });
 </script>
 <template>
-  <span ref="element" class="animated-number" :aria-label="(value || 0).toLocaleString('zh-CN')"><span aria-hidden="true">{{ displayed.toLocaleString('zh-CN') }}</span></span>
+  <span ref="element" class="animated-number" :aria-label="(value || 0).toLocaleString('zh-CN', format)"><span aria-hidden="true">{{ displayed.toLocaleString('zh-CN', format) }}</span></span>
 </template>

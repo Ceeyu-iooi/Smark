@@ -1,6 +1,6 @@
 # JavaScript 智能体使用与维护
 
-活动实现为 agent/，Node.js 24 原生 ESM，无第三方运行依赖。Java/Spring Boot 通过受控 NDJSON 子进程调用 agent/bridge.mjs。旧 Python 交付仅在 [0.1.1 历史标签](https://github.com/Ceeyu-iooi/Semanote-Agent/tree/0.1.1) 保留，当前源码、工具和测试不需要 Python。
+活动实现为 agent/，Node.js 24 原生 ESM，无第三方运行依赖。Java/Spring Boot 通过受控 NDJSON 子进程调用 agent/bridge.mjs。旧 Python 交付仅在 [0.1.1 历史标签](https://github.com/Ceeyu-iooi/Smark/tree/0.1.1) 保留，当前源码、工具和测试不需要 Python。
 
 ## 在网页使用
 

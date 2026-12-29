@@ -42,7 +42,7 @@
 
 Vue/Bootstrap 运行代码已编入静态成品，不需要部署 node_modules；删除 npm 环境后已重新打开实际工作台。MySQL 裁剪后与后端均已重新启动验证。恢复开发执行 tools/build_web.py，会以 package-lock.json 运行 npm ci 并重新取得 Maven 依赖；便携工具缺失时先运行 download_web_tools.py。初始化 Git 标签仍为恢复基线，没有额外复制整份仓库。
 
-Git 使用 feature/web-system，已推送 origin；已创建并附加目标 develop 的 [草稿 PR #2](https://github.com/Ceeyu-iooi/Semanote-Agent/pull/2)，尚未合并。本地检查通过不代替用户验收、PR 合并或新版本发布。
+Git 使用 feature/web-system，已推送 origin；已创建并附加目标 develop 的 [草稿 PR #2](https://github.com/Ceeyu-iooi/Smark/pull/2)，尚未合并。本地检查通过不代替用户验收、PR 合并或新版本发布。
 
 ## 剩余边界
 

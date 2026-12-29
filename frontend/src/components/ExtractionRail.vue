@@ -2,42 +2,55 @@
 import HoverCard from "./HoverCard.vue";
 const hidden=defineModel("hidden",{default:()=>[]});
 import AppIcon from "./AppIcon.vue";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { extractionLayerState } from "../annotationPresentation.js";
 import { taskNames, entityNames, labelNames } from "../api.js";
 const props = defineProps({
   showReport: Boolean,
   tasks: Array,
   layers: Object,
+  editable: Boolean,
   side: String,
   activeTask: String,
   jobState: String,
   source: String,
   selectedTasks: Array,
 });
-const emit = defineEmits(["focus", "activate", "report"]);
+const emit = defineEmits(["focus", "activate", "report","editLayer"]);
 const opened = ref(
-  props.tasks?.includes(props.activeTask) ? props.activeTask : props.tasks?.[0],
+  props.tasks?.includes(props.activeTask) ? props.activeTask : null,
 );
+const posGroups = {
+  实词: ["ADJ","NOUN","PROPN","VERB","NUM","PRON","ADV"],
+  虚词: ["ADP","DET","AUX","CCONJ","SCONJ","PART","INTJ"],
+};
+function selectGroup(card,codes) {
+  hidden.value = clusters(card).filter(group=>!codes.includes(group.code)).map(group=>group.key);
+}
 function toggleTag(key){
   hidden.value=hidden.value.includes(key)?hidden.value.filter(value=>value!==key):[...hidden.value,key];
 }
 function toggle(card) {
   const next = opened.value === card.task ? null : card.task;
-  if (next) emit("activate", card.task);
+  emit("activate", next);
   opened.value = next;
 }
+watch(() => props.activeTask, task => { opened.value = props.tasks.includes(task) ? task : null });
+const tasks = computed(() => props.tasks);
+const groupedTasks = ["ner","pos","sentiment","intent","errors"];
+const limit = ref(12);
+watch([opened, () => props.layers?.[opened.value]?.result?.resultId], () => { limit.value=12; });
 const cards = computed(() =>
-  props.tasks.map((task, index) => {
+  tasks.value.map((task, index) => {
     const layer = props.layers?.[task];
-    const { status, description } = extractionLayerState(layer, props.selectedTasks?.includes(task), props.jobState);
+    const { status, description } = extractionLayerState(layer, props.selectedTasks?.includes(task), props.jobState, task);
     return {
       task,
       index,
       items: status === "success" ? layer.result?.items || [] : [],
       status,
       description,
-      warning: status === "failed" || status === "unavailable",
+      warning: ["failed","unavailable","noEvidence"].includes(status),
       key: layer?.result?.resultId || status,
     };
   }),
@@ -63,19 +76,24 @@ function clusters(card) {
     entries: [...group.entries.values()].sort((a,b) => b.count - a.count),
   }));
 }
-const titles = { left: "词项与证据", right: "标注索引" };
+const titles = { left: "词项与证据", right: "选择标注图层" };
 function label(item) {
   return entityNames[item.label] || labelNames[item.label] || item.label || "";
 }
 function previewText(task, item) {
+  if (task === "errors") return item.itemText + " → " + (item.suggestion || "删除");
   if (task === "relations")
     return `${item.subject?.itemText || "主体"} → ${item.object?.itemText || "客体"}`;
-  if (task === "events")
-    return `${item.label} · ${(item.roles?.time || []).map((entry) => entry.itemText).join("、") || "时间未标明"}`;
   return item.itemText;
 }
 function choose(card, item = null) {
   emit("focus", { task: card.task, itemId: item?.itemId || null });
+}
+function caption(task,item,index) {
+  if (task === "paragraphs") return "第 " + (index + 1) + " 段";
+  if (task === "keywords") return item.spans.length + " 处";
+  if (task === "segmentation") return "第 " + (index + 1) + " 词";
+  return label(item);
 }
 </script>
 <template>
@@ -87,8 +105,9 @@ function choose(card, item = null) {
     <header>
       <span class="rail-dot"></span>
       <h2>{{ titles[side] }}</h2>
-      <small>{{ source }}</small>
+
     </header>
+    <slot v-if="activeTask && !tasks.includes(activeTask)" name="editor"/>
     <article
       v-for="card in cards"
       :key="card.task"
@@ -134,13 +153,21 @@ function choose(card, item = null) {
       >
         <Transition name="extract" mode="out-in"
           ><div :key="card.key" class="extraction-card-content">
-            <template v-if="card.status === 'success'"
-              ><div v-if="card.items.length" class="extraction-groups">
-                <section v-for="(group, i) in clusters(card)" :key="group.key" class="tag-group"
+            <template v-if="opened===card.task">
+              <button v-if="editable" type="button" class="text-action" @click="emit('editLayer',card.task)">人工编辑本层</button>
+              <slot name="editor"/>
+            </template>
+            <template v-if="card.status === 'success' && opened === card.task">
+
+              <p v-if="!card.items.length" class="extraction-empty">
+                {{ card.task === "errors" && layers.errors.result?.producerKind === "automatic"
+                  ? "已检查，未检出疑似错误。" : "本层暂无标注条目" }}
+              </p>
+              <div v-else-if="groupedTasks.includes(card.task)" class="extraction-groups">
+                <div class="tag-actions"><template v-if="card.task==='pos'"><button v-for="(codes,name) in posGroups" :key="name" @click="selectGroup(card,codes)">{{name}}</button></template><button @click="hidden=[]">全选</button><button @click="hidden=clusters(card).map(g=>g.key)">全不选</button></div>
+                <section v-for="(group, i) in clusters(card)" :key="group.key" class="tag-group" :class="'tag-'+group.code"
                   :style="{ '--hue': (216 + i * 79) % 360 }" :data-label="group.code">
-                  <input :aria-label="'显示' + group.name" type="checkbox"
-                    :checked="!hidden.includes(group.key)" @change="toggleTag(group.key)" />
-                  <HoverCard :label="group.name + ' · ' + group.count">
+                  <HoverCard toggle :pressed="!hidden.includes(group.key)" @choose="toggleTag(group.key)" :label="group.name + ' · ' + group.count">
                     <template #default="{ close }">
                       <strong>{{ group.name }} · {{ group.count }} 项</strong>
                       <button v-for="entry in group.entries" :key="entry.text" class="extraction-chip"
@@ -151,17 +178,21 @@ function choose(card, item = null) {
                   </HoverCard>
                 </section>
               </div>
-              <p v-else class="extraction-empty">
-                本篇未发现{{ taskNames[card.task] }}
-              </p>
-              <button
-                v-if="showReport && card.items.length"
-                class="extraction-more"
-                @click="emit('report', card.task)"
-              >
-                查看{{ taskNames[card.task] }}频次
-                <AppIcon name="arrow" :size="15" />
-              </button></template
+              <div v-else class="evidence-list">
+                <div v-for="(item,index) in card.items.slice(0,limit)" :key="item.itemId" class="evidence-row">
+                  <button type="button" class="evidence-entry" title="定位到原文"
+                    @click="emit('focus',{task:card.task,itemId:item.itemId,locateSource:true})">
+                    <small>{{ caption(card.task,item,index) }}</small>
+                    <span>{{ previewText(card.task,item) }}</span>
+                  </button>
+                  <button v-if="['relations','events'].includes(card.task)" type="button"
+                    class="text-action" :aria-label="'在图中查看第 ' + (index+1) + ' 条' + taskNames[card.task]"
+                    @click="choose(card,item)">看图</button>
+                </div>
+                <button v-if="card.items.length > limit" type="button" class="extraction-more"
+                  @click="limit+=12">加载更多（剩余 {{ card.items.length - limit }} 条）</button>
+              </div>
+</template
             >
             <p v-else-if="card.warning" class="extraction-error">{{ card.description }}</p>
             <div v-else-if="card.status === 'waiting'" class="extraction-waiting">
@@ -174,3 +205,21 @@ function choose(card, item = null) {
     </article>
   </aside>
 </template>
+<style scoped>
+.token-toggle,.evidence-row { display:flex; align-items:center; gap:8px; }
+.token-toggle { color:var(--muted); font-size:13px; margin-bottom:10px; }
+.evidence-list { max-height:min(42vh,360px); overflow:auto; scrollbar-width:thin; }
+.evidence-row + .evidence-row { border-top:1px solid var(--line); }
+.evidence-row .text-action { flex:none; }
+.evidence-row .evidence-entry {
+  flex:1; min-width:0; min-height:44px; display:grid; gap:3px; padding:7px;
+  text-align:left; color:var(--text); font-size:13px; border:0;
+  background:transparent; border-radius:var(--radius-small); white-space:normal;
+}
+.evidence-entry:is(:hover,:focus-visible) { background:var(--color-primary-soft); }
+.evidence-entry small { color:var(--accent); overflow-wrap:anywhere; }
+.evidence-entry span {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  line-height:1.55; overflow:hidden; overflow-wrap:anywhere;
+}
+</style>

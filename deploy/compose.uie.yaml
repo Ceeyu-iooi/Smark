@@ -5,8 +5,9 @@ services:
     environment:
       SEMANOTE_UIE_HINTS: "1"
       SEMANOTE_DUAL_NLP: "1"
+      SEMANOTE_LOCAL_KEYWORD_RANKER: "1"
   uie:
-    image: semanote-uie:${SEMANOTE_IMAGE_TAG:-current}
+    image: semanote-uie:${SEMANOTE_UIE_IMAGE_TAG:-${SEMANOTE_IMAGE_TAG:-current}}
     build:
       context: ../tools/uie
       dockerfile: Dockerfile

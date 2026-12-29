@@ -1,15 +1,5 @@
-# 产品标识
+# Smark 立体标识
 
-当前使用手绘矢量路径 `frontend/src/assets/semanote.svg`。深色方形底上用白色 S 表示文本行，薄荷色圆点标记起笔位置。导航、登录、标签页和 README 共用图形。
+[透明 PNG](../../frontend/src/assets/smark-logo.png) 基于项目方提供的图稿制作。工作区、登录页、开发者中心、浏览器图标和 README 共用这份母版，保留深墨气泡和蓝色弧面，外沿及中间留空。深色主题只加轮廓阴影。开发者设计页单独使用[粒子图](../../frontend/src/assets/smark-particles.png)。中心图形保持静止，外围粒子各自轻微漂移和闪烁，移出视口后暂停。减少动效和离线图册显示原图。
 
-## 历史版本
-
-2026-12-10 用户要求生成新 Logo，并确认使用当前内置图像生成工具。工具未提供模型选择参数，因此本项目不将它标记为指定的“gptimage2.6”输出。
-
-当时的资源为 `frontend/src/assets/semanote-logo.png`，透明背景。业务导航、开发者导航、登录页和 README 共用同一文件；原 SVG 作为既有资源保留，历史也可由 Git 恢复。
-
-生成提示词：
-
-> Create a refined product logo MARK ONLY for Semanote, a Chinese text annotation collaboration application. A compact, memorable flat geometric mark combining two editorial annotation brackets with three short text lines, subtle negative-space S or interlocking note. Exact purposeful geometry, balanced optical proportions, extremely readable at 24px. Use deep ink purple #302842 as main color and one restrained teal #117e79 accent, matching an existing quiet professional annotation dashboard. Transparent background, centered mark with generous clearspace. No text or letters, no wordmark, no gradients, no shadows, no 3D, no glow, no sparkle, no brain/robot, no mockup. Deliver one single polished logo mark, not a grid.
-
-生成方式为内置图像工具，非外部命令行 API；未上传服务器截图、凭据或真实语料作为参考。
+动态灵动球表示运行状态，模型供应商沿用各自的标志。旧版矢量稿可从 Git 历史恢复。

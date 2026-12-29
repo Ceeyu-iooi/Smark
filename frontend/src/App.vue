@@ -1,7 +1,11 @@
 <script setup>
+import VersionDiff from "./components/VersionDiff.vue";
+import { outsideDialog } from './backdrop.js';
 import {version} from "../package.json";
 import {
   computed,
+  shallowRef,
+  defineAsyncComponent,
   nextTick,
   onMounted,
   onUnmounted,
@@ -9,34 +13,38 @@ import {
   ref,
   watch,
 } from "vue";
-import { selectionMap } from "./selectionRange.js";
 import AnnotationCanvas from "./components/AnnotationCanvas.vue";
-import { rawFromLayers, captureEdit, restoreEdit, parseWords, selectedItem, sourceDraftChanged } from "./manualDraft.js";
+import { rawFromLayers, captureEdit, restoreEdit, sourceDraftChanged } from "./manualDraft.js";
+import { draftFromReceipt, reviewFromSnapshot, mergeCandidateDraft, publishableLayers } from "./editableReview.js";
+import LayerReviewEditor from "./components/LayerReviewEditor.vue";
 import AppIcon from "./components/AppIcon.vue";
 import Hint from "./components/Hint.vue";
-import StatisticsView from "./components/StatisticsView.vue";
+const StatisticsView = defineAsyncComponent(() => import("./components/StatisticsView.vue"));
 import DocumentInsights from "./components/DocumentInsights.vue";
-import ModelLogs from "./components/ModelLogs.vue";
+const ModelLogs = defineAsyncComponent(() => import("./components/ModelLogs.vue"));
 import ModelProviders from "./components/ModelProviders.vue";
-import ExtraLayerEditor from "./components/ExtraLayerEditor.vue";
 import TextLibrary from "./components/TextLibrary.vue";
+import MaterialChooser from "./components/MaterialChooser.vue";
 import ThemeToggle from "./components/ThemeToggle.vue";
 import HoverCard from "./components/HoverCard.vue";
 import AvatarPicker from "./components/AvatarPicker.vue";
 import DocumentHistory from "./components/DocumentHistory.vue";
 import ModelPicker from "./components/ModelPicker.vue";
+import UpdatesDialog from "./components/UpdatesDialog.vue";
 import ToastStack from "./components/ToastStack.vue";
-import TextInsights from "./components/TextInsights.vue";
+const TextInsights = defineAsyncComponent(() => import("./components/TextInsights.vue"));
 import TopNavigation from "./components/TopNavigation.vue";
 import ExtractionRail from "./components/ExtractionRail.vue";
+import TaskBatch from "./components/TaskBatch.vue";
 import LayerStatus from "./components/LayerStatus.vue";
 import { activeJob, groupJobs } from "./jobGroups.js";
 import DatasetDialog from "./components/DatasetDialog.vue";
 import SaveMenu from "./components/SaveMenu.vue";
 import { alreadySaved, draftSignature, saveAction } from "./workbenchActions.js";
+import AnnotationChat from "./components/AnnotationChat.vue";
 import DashboardView from "./components/DashboardView.vue";
-import CollaborationView from "./components/CollaborationView.vue";
-import { sessionUser } from "./session.js";
+const CollaborationView = defineAsyncComponent(() => import("./components/CollaborationView.vue"));
+import { sessionUser, endSession } from "./session.js";
 import {
   request,
   send,
@@ -47,20 +55,34 @@ import {
   labelNames,
 } from "./api.js";
 import { createRequestId, createAnnotationSubmitter } from "./requestIdentity.js";
+import { createRetryRecovery } from "./retryRecovery.js";
 import {
   annotationRetryPlan,
+  makeRetryChoice,
+  isLocalNoEvidence,
+  localNoEvidenceReason,
+  modelPosFailureReason,
+  selectableAnnotationLayers,
   effectiveAnnotationTasks,
   sameHistoryView,
   resolveDisplayLayers,
   chooseCandidate,
+  draftEntityReview, independentLocalNerReview,
+  draftFailedBlockEntities,
+  draftModelAssertions, draftLocalSentimentReview, draftRoleOccurrenceOptions,
+  reviewLocation,
   executionSummary,
+  jobFailureSummary,
+  hybridFallbackSummary,
+  hybridLocalEntityComparison,
   sourcePositions as positions,
   visualBreaks as paragraphBreaks,
 } from "./annotationPresentation.js";
 
+const props = defineProps({ initialWorkspace: Promise });
 const page = ref("dashboard"),
   documents = ref([]),
-  jobs = ref([]),
+  jobs = shallowRef([]),
   statistics = ref(null),
   meta = ref(null);
 const canAnnotate = computed(
@@ -71,7 +93,7 @@ const loading = ref(true),
   loadError = ref(""),
   notice = ref(""),
   actionError = ref("");
-const current = ref(null);
+const current = shallowRef(null);
 watch(
   () => [page.value, current.value?.id],
   async () => {
@@ -81,7 +103,7 @@ watch(
       ?.scrollTo({ top: 0, behavior: "instant" });
   },
 );
-const candidate = ref(null),
+const candidate = shallowRef(null),
   historicalSnapshot = ref(null);
 const availableJob = computed(() => current.value && chooseCandidate(current.value, jobs.value));
 // Keep only a navigation pointer in this tab. All content is re-authorized and
@@ -96,7 +118,7 @@ const accountBusy = ref(false);
 const settingsSearch = ref("");
 const settingEntries = computed(() => [
   ["general", "通用", "模型 默认 开发者 退出 账户"],
-  ["appearance", "外观", "深色 浅色 主题 纸张 字体 字号 紧凑 动效"],
+  ["appearance", "外观", "深色 浅色 主题 界面风格 经典 新粗野主义 液态玻璃 纸张 字体 字号 紧凑 动效"],
   ["notifications", "通知", "任务 完成 提醒"],
   ["shortcuts", "快捷键", "键盘 撤销 实体 选区"],
   ["model", "模型 API", "供应商 密钥 key deepseek 阿里云 超时 token"],
@@ -115,7 +137,7 @@ async function switchAccount() {
   try {
     settingsTab.value = "general";
     settingsSearch.value = "";
-    await send("/auth/logout", {});
+    await endSession();
     location.reload();
   } catch (error) {
     actionError.value = message(error);
@@ -124,20 +146,8 @@ async function switchAccount() {
   }
 }
 function shortcut(event) {
-  if (editing.value && !saving.value && !event.repeat && !event.isComposing && !event.ctrlKey && !event.metaKey &&
-      !event.altKey && !document.querySelector("dialog[open]") &&
-      !event.target.closest('input,textarea,select,[contenteditable="true"]')) {
-    if (event.key === "Escape" && (anchor.value !== null || selection.value)) {
-      event.preventDefault();
-      return clearSelection();
-    }
-    if (selection.value && activeLayer.value === "ner" && /^[1-5]$/.test(event.key)) {
-      event.preventDefault();
-      return applyEntity(Object.keys(entityNames)[Number(event.key) - 1]);
-    }
-  }
   if (editing.value && !event.isComposing && !event.altKey &&
-      (event.ctrlKey || event.metaKey) && !document.querySelector("dialog[open]") &&
+      (event.ctrlKey || event.metaKey) && !document.querySelector("dialog:modal") &&
       !event.target.closest('input,textarea,select,[contenteditable="true"]') &&
       ["z", "y"].includes(event.key.toLowerCase())) {
     event.preventDefault();
@@ -145,7 +155,7 @@ function shortcut(event) {
     return;
   }
   if (
-    document.querySelector("dialog[open]") ||
+    document.querySelector("dialog:modal") ||
     !event.altKey ||
     event.ctrlKey ||
     event.metaKey ||
@@ -169,9 +179,6 @@ const activeLayer = ref("ner"),
   focusedIds = ref([]),
   editing = ref(false),
   draftLayers = ref({}),
-  selection = ref(null);
-const chosenLabel = ref("PERSON"),
-  segmentationInput = ref(""),
   allowPartial = ref(false);
 const savingDocumentIds = reactive(new Set());
 const saving = computed(() => savingDocumentIds.has(current.value?.id));
@@ -197,57 +204,48 @@ const editorConflict = ref(false),
   editorLatest = ref(null);
 const expandedTargets=ref(false);
 const modelTargets = ref([]),
-  remoteConsent = ref(false),
-  autoRepair = ref(false),
   provider = ref("deepseek"),
   annotationMode = ref("hybrid"),
   modelBusy = ref(false),
   retryTarget = ref(null);
+const retryEvidence = shallowRef(null), retryPlanBusy = ref(false), retryPlanError = ref("");
+let retryPlanSequence = 0;
+// Retry choices belong only to this dialog, not the normal new-job preferences.
+const retryChoice = reactive(makeRetryChoice());
+const dialogMode = computed(() => retryTarget.value ? retryChoice.mode : annotationMode.value);
+const dialogProvider = computed({
+  get: () => retryTarget.value ? retryChoice.provider : provider.value,
+  set: value => {
+    if (!retryTarget.value) { provider.value = value; return; }
+    if (retryChoice.provider !== value) {
+      Object.assign(retryChoice, { provider: value, remoteConsent: false, autoRepair: false });
+      modelError.value = "";
+    }
+  },
+});
+const hybridOptions = reactive({ remoteConsent: true, autoRepair: true });
+const modelOptions = reactive({ remoteConsent: true, autoRepair: true });
+const dialogOptions = computed(() => retryTarget.value ? retryChoice : dialogMode.value === "hybrid" ? hybridOptions : modelOptions);
 const automaticLayers = Object.fromEntries(Object.entries(taskNames).filter(([id])=>id!=="segmentation"));
 const selectedTasks = ref(Object.keys(automaticLayers));
-const localLayerKeys = new Set(["segmentation","keywords","pos","ner","paragraphs"]);
-const enabledLayerKeys = computed(()=>Object.keys(automaticLayers).filter(key=>annotationMode.value!=="local"||localLayerKeys.has(key)));
+const enabledLayerKeys = computed(() => selectableAnnotationLayers(Object.keys(automaticLayers), annotationMode.value));
 const localOnly=computed(()=>retryTarget.value
   ? retryPlan.value?.localOnly
   : annotationMode.value === "local" || (selectedTasks.value.length===1 && selectedTasks.value[0]==="paragraphs"));
 function changeAnnotationMode(mode) {
-  annotationMode.value = mode;
-  remoteConsent.value = false;
-  autoRepair.value = false;
   modelError.value = "";
-  if (mode==="local") selectedTasks.value = selectedTasks.value.filter(task=>localLayerKeys.has(task));
+  if (retryTarget.value) {
+    if (retryChoice.mode !== mode)
+      Object.assign(retryChoice, { mode, remoteConsent: false, autoRepair: false });
+    return;
+  }
+  annotationMode.value = mode;
+  if (mode === "local") selectedTasks.value = selectableAnnotationLayers(selectedTasks.value, mode);
 }
 const annotationModeLabels={local:"仅本地 NLP",hybrid:"本地 NLP + 第三方大模型",model:"仅第三方大模型"};
 const submission=ref(null), recentImports=ref([]);
-const extraEditIndices = reactive({}),
-  pendingExtraForms = reactive(new Set());
-const extraEditIndex = computed({
-  get: () => extraEditIndices[activeLayer.value] ?? null,
-  set: (value) => {
-    extraEditIndices[activeLayer.value] = value;
-  },
-});
-const frequencyMap = computed(() =>
-  displayItems.value.reduce((map, item) => {
-    const key = JSON.stringify([item.itemText, item.label]);
-    map.set(key, (map.get(key) || 0) + (item.spans?.length || 0));
-    return map;
-  }, new Map()),
-);
-const itemFrequency = (item) =>
-  frequencyMap.value.get(JSON.stringify([item.itemText, item.label])) || 0;
-const rowQuery = ref("");
-watch([editing, activeLayer], () => { rowQuery.value = ""; });
-const detailRows = computed(() => {
-  const rows = displayItems.value.map((item, index) => ({ item, index }));
-  const query = rowQuery.value.trim().toLowerCase();
-  if (!editing.value || !query) return rows;
-  return rows.filter(({ item }) => [item.itemText, item.label, entityNames[item.label], labelNames[item.label]]
-    .some(value => value?.toLowerCase().includes(query)));
-});
 watch(editing, (value) => {
   if (!value) {
-    pendingExtraForms.clear();
     resetHistory();
   }
 });
@@ -264,6 +262,7 @@ const activeCount = computed(
 const runningJobs = computed(() =>
   jobs.value.filter((job) => ["queued", "running"].includes(job.state)),
 );
+const inJobTab = (job, tab) => tab === 'all' || (job.state === 'success') === (tab === 'completed');
 const jobTab = ref("pending");
 const jobOrder = ref("createdAt"), jobDirection = ref(-1);
 function sortJobs(field) {
@@ -271,11 +270,20 @@ function sortJobs(field) {
   jobOrder.value = field;
 }
 const batches=computed(()=>groupJobs(jobs.value));
+const jobPage = ref(1);
+const jobPageSize = 25;
+watch([jobTab, jobOrder, jobDirection], () => { jobPage.value = 1; });
+const jobCollator = new Intl.Collator("zh-CN", { numeric: true });
 const visibleJobs = computed(() =>
   batches.value.filter(
-    (job) => (!activeJob(job)) === (jobTab.value === "completed"),
-  ).sort((a,b) => jobDirection.value * String(a[jobOrder.value]).localeCompare(String(b[jobOrder.value]),"zh-CN",{numeric:true})),
+    (job) => inJobTab(job, jobTab.value),
+  ).sort((a,b) => jobDirection.value * jobCollator.compare(a[jobOrder.value], b[jobOrder.value])),
 );
+const jobPages = computed(() => Math.max(1, Math.ceil(visibleJobs.value.length / jobPageSize)));
+watch(() => page.value === "jobs" ? jobPages.value : null, count => {
+  if (count) jobPage.value = Math.min(count, jobPage.value);
+});
+const pageJobs = computed(() => visibleJobs.value.slice((jobPage.value - 1) * jobPageSize, jobPage.value * jobPageSize));
 const displayText = computed(
   () =>
     historicalSnapshot.value?.revision.textBody ??
@@ -301,7 +309,6 @@ const visibleLayers = computed(() =>
     current.value?.snapshot,
   ),
 );
-const displayItems = computed(() => editing.value ? draftItems(activeLayer.value) : []);
 const displayRevisionNumber = computed(
   () =>
     historicalSnapshot.value?.revision.revisionNumber ??
@@ -342,17 +349,15 @@ function shortId(value) {
   return value?.slice(0, 8);
 }
 const beginJobRead = createJobListPublisher(rows => { jobs.value = rows; });
-async function refresh() {
+async function refresh(initial) {
   const sequence = ++refreshSequence;
   const publishJobs = beginJobRead();
   refreshBusy.value = true;
   try {
-    const [rows, nextJobs, stats, info] = await Promise.all([
-      request("/documents?page=1&size=16").then(data => data.rows),
-      request("/jobs"),
-      request("/statistics"),
-      request("/meta"),
-    ]);
+    const started = initial && initial === props.initialWorkspace ? await initial : null;
+    if (started?.error) throw started.error;
+    const { documents: rows, jobs: nextJobs, statistics: stats, meta: info } =
+      started?.data ?? await request("/workspace", { cache: "no-store" });
     if (sequence !== refreshSequence) return;
     publishJobs(nextJobs);
     documents.value = rows;
@@ -393,10 +398,11 @@ function viewFrequencies(task) {
   reportTask.value = task;
   navigate("insights");
 }
-function navigate(destination) {
+const libraryEntry = ref("all");
+function navigate(destination, libraryFilter = "all") {
   if (destination !== "insights") reportTask.value = null;
   if(["insights","workspace"].includes(destination) && page.value==="library" && preview.value) {
-    openDocument(preview.value.id,false,null,destination,preview.value);
+    openDocument(preview.value.id,destination==="workspace",null,destination,preview.value);
     return;
   }
 
@@ -407,23 +413,25 @@ function navigate(destination) {
   editing.value = false;
   sourceEditing.value = false;
   preview.value=null;
+  libraryEntry.value = libraryFilter === "unassigned" ? "unassigned" : "all";
   page.value = destination;
   actionError.value = "";
-  selection.value = null;
   if (destination === "statistics") refresh();
 }
 function displayDocument(document, restored = null, destination = "workspace") {
   current.value = document;
   candidate.value = restored;
   historicalSnapshot.value = null;
+  preview.value = null;
   focusedIds.value = [];
   editing.value = false;
   editSession++;
   conflictPending.value = false;
   conflictReviewed.value = true;
   allowPartial.value = false;
-  selection.value = null;
-  hiddenTags.value = [];
+  editorLayerOpen.value=null;
+  inspectLayer("ner");
+  segmented.value = false;
   page.value = destination;
 }
 async function openDocument(id, recover = true, preferredJob = null,destination="workspace",expected=null) {
@@ -437,6 +445,10 @@ async function openDocument(id, recover = true, preferredJob = null,destination=
   actionError.value = "";
   notice.value = "";
   try {
+    // Start a likely candidate read early. Recheck the document revision before displaying it.
+    const row = recover && (preview.value?.id === id ? preview.value : documents.value.find(item => item.id === id));
+    const hint = row && !row.currentSnapshotId && !preferredJob && chooseCandidate(row, jobs.value);
+    const pending = hint && request("/jobs/" + hint.id).then(detail => ({ detail }), error => ({ error }));
     const document = await request(`/documents/${id}`);
     if (sequence !== documentSequence || session !== editSession) return false;
     if(expected && (expected.currentSnapshotId!==document.currentSnapshotId ||
@@ -451,16 +463,29 @@ async function openDocument(id, recover = true, preferredJob = null,destination=
     const job = (target && chooseCandidate(document, [target], preferredJob)) || latest;
     if (job && (!document.snapshot || job.id === preferredJob)) {
       try {
-        const detail = await request(`/jobs/${job.id}`);
+        const prefetched = hint?.id === job.id ? await pending : null;
+        if (prefetched?.error) throw prefetched.error;
+        const detail = prefetched?.detail ?? await request("/jobs/" + job.id);
         if (detail.id === job.id && chooseCandidate(document, [detail], preferredJob)) restored = detail;
       } catch (error) {
         if (sequence === documentSequence) actionError.value = "候选加载失败，仍可从任务记录打开。" + message(error);
       }
       if (sequence !== documentSequence || session !== editSession) return false;
     }
+    // Keep a failed job available for retry without replacing a saved snapshot.
+    if (recover && !preferredJob && !document.snapshot && !document.archived && document.permissions?.annotate !== false) {
+      const newest = jobs.value.find(j => j.documentId === id && j.revisionId === document.currentRevisionId);
+      if (newest?.state === "failed") {
+        const detail = await request("/jobs/" + newest.id).catch(() => null);
+        if (sequence !== documentSequence || session !== editSession) return false;
+        if (detail?.id === newest.id && detail.documentId===document.id && detail.revisionId===document.currentRevisionId && detail.request?.text===document.revision?.textBody)
+          restored = detail;
+      }
+    }
     displayDocument(document, restored, destination);
     return true;
   } catch (error) {
+    if (sequence !== documentSequence || session !== editSession) return false;
     actionError.value = message(error);
     return false;
   }
@@ -523,6 +548,10 @@ function closeEditor() {
 }
 async function saveText() {
   if (editorBusy.value) return;
+  if (sourceEditing.value && editor.title.trim() === editor.originalTitle && editor.text === editor.originalText) {
+    sourceEditing.value = false;
+    return;
+  }
   const trimmedTitle = editor.title.trim();
   if (!trimmedTitle || Array.from(trimmedTitle).length > 200) {
     editorError.value = "标题需为 1–200 个字符。";
@@ -729,13 +758,18 @@ async function importFiles(files) {
 const archiveBusy = ref(false);
 async function archiveDocuments(rows) {
   if (archiveBusy.value) return;
-  if (!window.confirm('将选中的 ' + rows.length + ' 份文本移入回收站？可以恢复。')) return;
+  if (!window.confirm('将选中的 ' + rows.length + ' 份文本移入回收站？原文和标注历史可恢复；现有分配会解除，未完成的标注任务会终止。')) return;
   if (!leaveDraft()) return;
   archiveBusy.value = true;
   try {
     const {count} = await send("/documents/archive-selection", rows.map(({id, rowVersion}) => ({id, rowVersion})));
     archivedBatch.value++;
-    if (rows.some(row => row.id === current.value?.id)) current.value = null;
+    if (rows.some(row => row.id === current.value?.id)) {
+      returnCurrent();
+      editing.value = false;
+      sourceEditing.value = false;
+      current.value = null;
+    }
     await refresh();
     notice.value = "已将 " + count + " 份文本移入回收站。";
   } catch (error) {
@@ -743,9 +777,9 @@ async function archiveDocuments(rows) {
     await refresh();
   } finally { archiveBusy.value = false; }
 }
-function onPurged(id) {
+function onPurged(ids) {
   documentSequence++;
-  if(current.value?.id===id) {
+  if(ids.includes(current.value?.id)) {
     returnCurrent();
     current.value=null;
     editing.value=sourceEditing.value=false;
@@ -764,16 +798,41 @@ async function archiveDocument(document, archived) {
     });
     if (current.value?.id === document.id && session === editSession) {
       editing.value = false;
+      sourceEditing.value = false;
+      editorSession++;
+      if (archived) {
+        candidate.value = null;
+        historicalSnapshot.value = null;
+      }
       current.value = updated;
     }
-    if (archived) removedRow.value = {id: document.id};
+    removedRow.value = {id: document.id, archived, at: Date.now()};
     await refresh();
     notice.value = archived ? "文本已归档，可在归档列表恢复。" : "文本已恢复。";
   } catch (error) {
     actionError.value = message(error);
   } finally { archiveBusy.value = false; }
 }
+const submitRetry = createRetryRecovery(send, request, { viewer, storage: () => window.sessionStorage });
 let submitAnnotation;
+async function loadRetryPlan() {
+  const target = retryTarget.value;
+  if (!target) return;
+  const sequence = ++retryPlanSequence;
+  retryEvidence.value = null;
+  retryPlanError.value = "";
+  retryPlanBusy.value = true;
+  try {
+    const evidence = await request("/jobs/" + target.id + "/retry-plan", { cache:"no-store" });
+    if (sequence !== retryPlanSequence) return;
+    retryEvidence.value = evidence;
+    if (!retryPlan.value?.verified) throw new Error("补跑范围与本次文档或任务不符，请重新核对。");
+  } catch (error) {
+    if (sequence === retryPlanSequence) retryPlanError.value = message(error);
+  } finally {
+    if (sequence === retryPlanSequence) retryPlanBusy.value = false;
+  }
+}
 function showModel(targets, retryJob = null) {
   if(modelBusy.value) return;
   if (
@@ -793,15 +852,27 @@ function showModel(targets, retryJob = null) {
   submitAnnotation = createAnnotationSubmitter(send, request);
   modelTargets.value = targets;
   expandedTargets.value=false;
+  retryPlanSequence++;
+  retryEvidence.value = null;
+  retryPlanBusy.value = false;
+  retryPlanError.value = "";
   retryTarget.value = retryJob;
-  remoteConsent.value = false;
-  autoRepair.value = false;
+  if (retryJob) {
+    Object.assign(retryChoice, makeRetryChoice(retryJob, modelPreferences.value.providers, provider.value));
+    void loadRetryPlan();
+  }
   modelError.value = "";
   modelDialog.value.showModal();
 }
 async function startModel() {
-  if (modelBusy.value) return;
-  if (!localOnly.value && !remoteConsent.value) {
+  if (modelBusy.value || (retryTarget.value && !retryPlan.value?.verified)) return;
+  const mode = dialogMode.value;
+  if (!localOnly.value && !modelPreferences.value.providers.some(item => item.id === dialogProvider.value)) {
+    modelError.value = "请选择已配置的模型供应商。";
+    return;
+  }
+  const remoteConsent = !localOnly.value && dialogOptions.value.remoteConsent;
+  if (!localOnly.value && !remoteConsent) {
     modelError.value = "请先确认这些文本允许发送到所选模型。";
     return;
   }
@@ -809,23 +880,30 @@ async function startModel() {
     modelError.value = "请选择至少一项任务。";
     return;
   }
-  const tasks = [...new Set(selectedTasks.value.includes("pos") ? ["segmentation",...selectedTasks.value] : selectedTasks.value)], chosenProvider = annotationMode.value === "local" ? "local" : provider.value;
-  const repairRequested = !retryTarget.value && autoRepair.value && !localOnly.value;
+  const tasks = [...new Set(selectedTasks.value.includes("pos") ? ["segmentation",...selectedTasks.value] : selectedTasks.value)];
+  const chosenProvider = retryTarget.value && localOnly.value ? undefined
+    : mode === "local" ? "local" : dialogProvider.value;
+  const repairRequested = remoteConsent && dialogOptions.value.autoRepair;
   modelBusy.value = true;
   modelDialog.value.close();
   submission.value={start:Date.now(),total:modelTargets.value.length,count:0};
   modelError.value = "";
   const failures = [],
     submittedIds = [];
-  let unconfirmed = false;
+  let unconfirmed = false, recovered = null;
   try {
     for (const document of modelTargets.value) {
       try {
-        submittedIds.push(await submitAnnotation({
+        const input = {
           documentId: document.id, revisionId: document.currentRevisionId,
           tasks, provider: chosenProvider, previousJobId: retryTarget.value?.id,
-          autoRepair: repairRequested, mode: annotationMode.value, remoteConsent: !localOnly.value && remoteConsent.value,
-        }));
+          autoRepair: repairRequested, mode, remoteConsent,
+        };
+        if (input.previousJobId) {
+          const outcome = await submitRetry(input);
+          submittedIds.push(outcome.id);
+          if (outcome.recovered) recovered = outcome;
+        } else submittedIds.push(await submitAnnotation(input));
       } catch (error) {
         if (error.code === "unconfirmedSubmission") unconfirmed = true;
         failures.push(`${document.title}：${message(error)}`);
@@ -834,6 +912,7 @@ async function startModel() {
     }
     await refresh();
     if (unconfirmed) {
+      if (retryTarget.value) { modelError.value = "未能确认上次补跑是否已受理。下次提交将先核对原编号，不会另建任务。"; return; }
       modelError.value = `已确认 ${submittedIds.length} 个任务。${failures.join("；")} 请先核对任务队列，或在本窗口保持相同选项再次提交，沿用原请求编号。`;
       return;
     }
@@ -843,6 +922,10 @@ async function startModel() {
     }
     if (submittedIds.length === 1 && page.value==="workspace" && current.value?.id===modelTargets.value[0]?.id && !editing.value && !sourceEditing.value) await openCandidate(submittedIds[0]);
 
+    if (recovered) {
+      notice.value = `已找回上次补跑（${annotationModeLabels[recovered.mode]}），没有新建任务。`;
+      return;
+    }
     notice.value = `已提交 ${submittedIds.length} 个任务；完成后请审阅并保存候选。${failures.length ? ` ${failures.length} 个未提交：${failures.join("；")}` : ""}`;
   } catch (error) {
     modelError.value = message(error);
@@ -852,18 +935,134 @@ async function startModel() {
     if(modelError.value && !modelDialog.value.open) modelDialog.value.showModal();
   }
 }
-const entityReview = computed(() => {
-  const job = candidate.value;
-  if (isHistorical.value || current.value?.archived || !canAnnotate.value ||
-      job?.response?.layers?.ner?.status !== "failed" ||
-      job.request?.text !== current.value?.revision.textBody) return null;
-  return job.response.entityReview?.rows?.length ? job.response.entityReview : null;
-});
+const entityReview = computed(() => draftEntityReview(current.value, candidate.value, {
+  historical: isHistorical.value,
+  canAnnotate: canAnnotate.value,
+}));
+const independentLocalReview=computed(()=>independentLocalNerReview(current.value,candidate.value,{
+  historical:isHistorical.value,canAnnotate:canAnnotate.value,
+}));
+// Keep both sets of successful layers. If a saved and current layer disagree,
+ // or a saved NER already exists, preview only rather than silently choosing one.
+function combinedReviewDraft() {
+  if (!independentLocalReview.value) return null;
+  const saved=current.value?.snapshot;
+  const keep=saved?rawFromLayers(saved.layers,displayText.value):{};
+  if (keep.ner) return null;
+  const fresh=rawFromLayers(candidate.value.response.layers,displayText.value);
+  for(const [task,rows] of Object.entries(fresh)){
+    if(task==="ner" || (keep[task] && JSON.stringify(keep[task])!==JSON.stringify(rows)))return null;
+    if(!keep[task])keep[task]=rows;
+  }
+  return keep;
+}
+function importIndependentNer() {
+  const review=independentLocalReview.value;
+  if (!review || editing.value || saving.value || processing.value || sourceEditing.value ||
+      current.value?.snapshot?.layers?.ner?.status==="success") return;
+  const base=combinedReviewDraft();
+  if (!base) return;
+  beginEditing("ner",{preferSavedSnapshot:true});
+  if (!editing.value || draftLayers.value.ner) return;
+  draftLayers.value=base;
+  remember("ner");
+  draftLayers.value.ner=review.rows.map(({itemText,label,occurrence})=>({itemText,label,occurrence}));
+  activeLayer.value="ner";
+  notice.value="已带入独立本地候选，尚未保存。请逐条核对；远端失败状态不变。";
+}
+const localBlockEntities = computed(() => draftFailedBlockEntities(current.value, candidate.value, {
+  historical: isHistorical.value,
+  canAnnotate: canAnnotate.value,
+}));
+const modelAssertionDrafts = computed(() => draftModelAssertions(current.value, candidate.value, {
+  historical: isHistorical.value,
+  canAnnotate: canAnnotate.value,
+}));
+const roleOccurrenceDrafts=computed(()=>draftRoleOccurrenceOptions(current.value,candidate.value,{
+  historical:isHistorical.value,canAnnotate:canAnnotate.value,
+}));
+const roleOccurrenceNames={subject:"主体",object:"客体",time:"时间",location:"地点",cause:"原因",result:"结果"};
+const roleOccurrenceKinds={uniqueInCitation:"引证内唯一字面",multipleInCitation:"引证内多处，未选定",outsideCitation:"仅在引证外出现",modelSelected:"模型显式给定（未确认）",invalidExplicit:"模型位置编号无效",roleSentence:"模型所指句内候选"};
+async function locateRoleOccurrence(row, role, option) {
+  const version = displayRevisionId.value;
+  const job = candidate.value?.id;
+  const available = () => job && candidate.value?.id === job && displayRevisionId.value === version &&
+    roleOccurrenceDrafts.value.includes(row) && row.roles.includes(role) && role.options.includes(option) &&
+    !editing.value && !saving.value && !processing.value && !sourceEditing.value;
+  if (!available()) return;
+  inspectLayer(row.task);
+  // Switching layers clears the previous selection. Wait for that watcher
+  // before assigning the new range, then recheck this exact job and revision.
+  await nextTick();
+  if (!available() || activeLayer.value !== row.task) return;
+  const range = reviewLocation(displayText.value, {itemText:role.itemText,...option});
+  if (!range) return;
+  searchRange.value = range;
+  revealAnnotation(row.task, null, range.start);
+  notice.value = "已定位角色在原文中的位置，未添加或保存标注。";
+}
+const editorLayerOpen=ref(null);
+const activeManualEditor=computed(()=>activeLayer.value && !sourceEditing.value && !processing.value &&
+  editing.value && editorLayerOpen.value===activeLayer.value);
+function openManualLayer(task){
+  if(!canAnnotate.value || isHistorical.value || current.value?.archived || saving.value || processing.value || sourceEditing.value || !Object.hasOwn(taskNames,task))return;
+  if(!editing.value)beginEditing(task);
+  if(!editing.value)return;
+  editorLayerOpen.value=task;
+  inspectLayer(task);
+}
+function replaceLayerRows(rows,range=null){
+  const task=activeLayer.value;
+  if(!editing.value||saving.value||!Array.isArray(rows)||!Object.hasOwn(taskNames,task))return;
+  remember(task);
+  if(range && ["sentiment","intent","semantic"].includes(task)) {
+    rows=rows.map(row=>({row,start:positions(displayText.value,row.itemText)[row.occurrence??0]}))
+      .sort((a,b)=>a.start-b.start).map(entry=>entry.row);
+  }
+  draftLayers.value[task]=JSON.parse(JSON.stringify(rows));
+  if(task==="segmentation")delete draftLayers.value.pos;
+  clearSelection();
+}
+async function locateManualRange(range){
+  if(!range||!Number.isSafeInteger(range.start)||!Number.isSafeInteger(range.end))return;
+  searchRange.value={start:range.start,end:range.end,text:Array.from(displayText.value).slice(range.start,range.end).join("")};
+  await nextTick();revealAnnotation(activeLayer.value,null,range.start);
+}
+const localSentimentReview=computed(()=>draftLocalSentimentReview(current.value,candidate.value,{
+  historical:isHistorical.value,canAnnotate:canAnnotate.value,
+}));
+function locateSentimentReview(row) {
+  if(!localSentimentReview.value?.rows.includes(row)||editing.value||saving.value||processing.value||sourceEditing.value)return;
+  const range=reviewLocation(displayText.value,row);
+  if(!range)return;
+  inspectLayer("sentiment");
+  searchRange.value=range;
+  revealAnnotation("sentiment",null,range.start);
+  notice.value="已定位原句；仅供人工核对，未添加或保存标注。";
+}
+async function locateBlockEntity(row) {
+  if (!localBlockEntities.value.includes(row) || editing.value || saving.value || processing.value) return;
+  const range=reviewLocation(displayText.value,row), job=candidate.value?.id;
+  if (!range) return;
+  beginEditing("ner", {preferSavedSnapshot:true});
+  if (!editing.value) return;
+  const session=editSession;
+  await nextTick();
+  if (!editing.value || editSession!==session || candidate.value?.id!==job ||
+      !localBlockEntities.value.includes(row)) return;
+  adding.value=true;
+  searchRange.value=range;
+  revealAnnotation("ner",null,range.start);
+  notice.value = "已定位本地候选。请检查原文和类别，手动添加后才能保存。";
+}
 function importEntityReview() {
   const review = entityReview.value;
-  if (!review || saving.value || processing.value) return;
-  if (!editing.value) beginEditing("ner");
+  if (!review || saving.value || processing.value || (independentLocalReview.value && current.value?.snapshot?.layers?.ner?.status==="success")) return;
+  const base=independentLocalReview.value ? combinedReviewDraft() : null;
+  if (independentLocalReview.value && (editing.value || !base)) return;
+  if (!editing.value) beginEditing("ner", {preferSavedSnapshot:!!base});
   if (!editing.value || draftLayers.value.ner) return;
+  if (base) draftLayers.value=base;
   remember("ner");
   draftLayers.value.ner = review.rows.map(({ itemText, label, occurrence }) =>
     ({ itemText, label, occurrence }));
@@ -875,7 +1074,7 @@ function importEntityReview() {
 // Compare only at save time, not on every keystroke. An unpublished candidate
 // remains eligible for explicit review even when its items were not altered.
 let savedDraft = null;
-function beginEditing(task = "ner") {
+function beginEditing(task = "ner", {preferSavedSnapshot=false} = {}) {
   if (!canAnnotate.value) return;
   if (
     sourceEditing.value ||
@@ -885,25 +1084,24 @@ function beginEditing(task = "ner") {
     saving.value
   )
     return;
-  for (const task of Object.keys(extraEditIndices))
-    delete extraEditIndices[task];
-  pendingExtraForms.clear();
   resetHistory();
+  editorLayerOpen.value=null;
   activeLayer.value = task;
   focusedIds.value = [];
   editSession++;
   conflictPending.value = false;
   conflictReviewed.value = true;
   draftBaseSnapshotId.value = current.value.currentSnapshotId;
-  const draft = rawFromLayers(visibleLayers.value, displayText.value);
-  savedDraft = current.value.snapshot && (!candidate.value || candidate.value.id === current.value.snapshot.jobId)
+  const saved = current.value.snapshot;
+  const receipt = !preferSavedSnapshot && draftFromReceipt(current.value,candidate.value,{historical:isHistorical.value,canAnnotate:canAnnotate.value});
+  const restoredReview=reviewFromSnapshot(current.value);
+  const useSaved = !!saved && (preferSavedSnapshot || restoredReview?.sourceJobId===candidate.value?.id);
+  const draft = receipt ? mergeCandidateDraft(current.value,candidate.value,receipt)
+    : rawFromLayers(useSaved ? saved.layers : visibleLayers.value, displayText.value);
+  savedDraft = saved && (useSaved || !candidate.value || candidate.value.id === saved.jobId)
     ? draftSignature(draft) : null;
   draftLayers.value = draft;
-  segmentationInput.value = (draftLayers.value.segmentation || [])
-    .map((item) => item.itemText)
-    .join("\n");
   editing.value = true;
-  selection.value = null;
   actionError.value = "";
   allowPartial.value = false;
 }
@@ -928,6 +1126,11 @@ function draftItems(task) {
       if (text.slice(cursor, end).join("") === item.itemText)
         spans = [{ start: cursor, end, surfaceText: item.itemText }];
       cursor = end;
+    } else if (task === "paragraphs") {
+      const end = cursor + Array.from(item.itemText).length;
+      if (text.slice(cursor, end).join("") === item.itemText)
+        spans = [{ start: cursor, end, surfaceText: item.itemText }];
+      cursor = end;
     } else {
       let starts = positions(displayText.value, item.itemText);
       if (task !== "keywords")
@@ -938,7 +1141,7 @@ function draftItems(task) {
         surfaceText: item.itemText,
       }));
     }
-    const result = { ...item, itemId: `${task}-${index}`, spans };
+    const result = { ...item, ...(task==="keywords"?{rank:index+1}:{}), itemId: `${task}-${index}`, spans };
     const roleItem = (value) => {
       const word = typeof value === "string" ? value : value.itemText;
       let starts = positions(displayText.value, word);
@@ -970,169 +1173,89 @@ function draftItems(task) {
   });
 }
 const past = ref([]), future = ref([]);
-const wordInput = computed(() =>
-  (draftLayers.value.segmentation || []).map(item => item.itemText).join("\n"));
-const unappliedWords = computed(() =>
-  segmentationInput.value.split("\n").filter(Boolean).join("\n") !== wordInput.value);
-const historyLocked = computed(() => saving.value || pendingExtraForms.size > 0 ||
-  unappliedWords.value || Object.values(extraEditIndices).some(index => index != null));
-const selectionInfo = computed(() => selection.value && ["ner", "keywords"].includes(activeLayer.value)
-  ? selectedItem(displayText.value, selection.value, activeLayer.value,
-      chosenLabel.value, draftLayers.value[activeLayer.value])
-  : null);
-
+const historyLocked=saving;
 function resetHistory() {
   past.value = [];
   future.value = [];
 }
-function remember(task) {
-  past.value.push(captureEdit(draftLayers.value, task));
+function remember(task,group) {
+  past.value.push(captureEdit(draftLayers.value, task,group));
   if (past.value.length > 30) past.value.shift();
   future.value = [];
   actionError.value = "";
 }
 function travelHistory(redo) {
+  if (sourceEditing.value) {
+    if (editorBusy.value) return;
+    const state = (redo ? sourceFuture : sourcePast).value.pop();
+    if (state) {
+      (redo ? sourcePast : sourceFuture).value.push(sourceState());
+      Object.assign(editor,state);
+    }
+    return;
+  }
   if (!editing.value || historyLocked.value) return;
   const edit = (redo ? future : past).value.pop();
   if (!edit) return;
   (redo ? past : future).value.push(restoreEdit(draftLayers.value, edit));
   activeLayer.value = edit.task;
-  segmentationInput.value = wordInput.value;
+
   focusedIds.value = [];
   clearSelection();
   actionError.value = "";
   notice.value = (redo ? "已重做" : "已撤销") + taskNames[edit.task] + "修改";
 }
-const pointMode = ref(true), anchor = ref(null), focusReading = ref(false);
-const canPick = computed(() => editing.value && !["segmentation", "pos"].includes(activeLayer.value));
-const selectionMapForText = computed(() => selectionMap(displayText.value));
-const picked = computed(() => canPick.value && pointMode.value
-  ? (anchor.value == null ? selection.value : selectionMapForText.value.character(anchor.value)) : null);
-const edges = [
-  ["start", -1, "向左扩展开头"], ["start", 1, "向右收缩开头"],
-  ["end", -1, "向左收缩结尾"], ["end", 1, "向右扩展结尾"],
-];
-function pickCharacter(index) {
-  if (!canPick.value || saving.value) return;
-  if (anchor.value == null) {
-    clearSelection();
-    focusedIds.value = [];
-    anchor.value = index;
-  } else {
-    const value = selectionMapForText.value.between(anchor.value, index);
-    if (value) selectAnnotationRange(value);
-    else clearSelection();
+const segmented=ref(false),searchRange=ref(null)
+function clearSelection(){
+  searchRange.value=null
+  window.getSelection()?.removeAllRanges()
+}
+watch([editing,displayRevisionId],clearSelection)
+watch(activeLayer, task=>{
+  if(!inlineTasks.includes(task))enabledLayers.value=[]
+  else if(!enabledLayers.value.includes(task))inspectLayer(task)
+  clearSelection()
+})
+function relabel(item,label){
+  if(item.reviewOnly) return;
+  if(historyLocked.value || isHistorical.value || !canAnnotate.value || processing.value)return
+  if(!combinedItems.value.some(i=>i.task===item.task&&i.itemId===item.itemId))return
+  const startedEditing=!editing.value
+  if(startedEditing)beginEditing(item.task)
+  if(!editing.value)return
+  const index=draftItems(item.task).findIndex(i=>i.label===item.label && i.spans.some(s=>s.start===item.spans[0].start && s.end===item.spans[0].end))
+  if(index<0){if(startedEditing)editing.value=false;actionError.value="条目已变化，请重新选择";return}
+  if(!label && ['ner','errors'].includes(item.task)){
+    remember(item.task)
+    draftLayers.value[item.task].splice(index,1)
+    return
   }
+  if(!changeLabel(item.task,index,label)){if(startedEditing)editing.value=false;return}
+  if(item.task==='errors')Object.assign(draftLayers.value.errors[index],{suggestion:item.suggestion,explanation:item.explanation})
 }
-function adjustSelection(edge, step) {
-  const next = selectionMapForText.value.adjust(selection.value, edge, step);
-  window.getSelection()?.removeAllRanges();
-  if (next) selectAnnotationRange(next);
-}
-function applyEntity(label) {
-  chosenLabel.value = label;
-  useSelection();
-}
-watch([editing, activeLayer, displayRevisionId], () => { anchor.value = null; });
-watch(displayRevisionId, () => { focusReading.value = false; });
-watch(selection, value => {
-  if (!value || !editing.value) return;
-  nextTick(() => document.querySelector(".studio-dock")?.scrollIntoView({ block: "nearest" }));
-});
-function clearSelection() {
-  anchor.value = null;
-  selection.value = null;
-  searchRange.value = null;
-  searchText.value = "";
-  window.getSelection()?.removeAllRanges();
-}
-const searchText = ref(""), searchRange = ref(null);
-const hits = computed(() => searchText.value.trim() ? positions(displayText.value, searchText.value) : []);
-function locateMatch(index = 0) {
-  const start = hits.value[index];
-  if (start == null) return;
-  const range = { start, end: start + Array.from(searchText.value).length, text: searchText.value };
-  selectAnnotationRange(range);
-  searchRange.value = range;
-  revealAnnotation(activeLayer.value, null, start);
-}
-watch(searchText, () => {
-  if (searchRange.value) selection.value = null;
-  searchRange.value = null;
-});
-watch(editing, () => { searchText.value = ""; searchRange.value = null; });
-watch(activeLayer, (task, previous) => {
-  // The compact selector can change the meaning of the current range.
-  const quick = ["ner", "keywords"];
-  if (!quick.includes(previous) || !quick.includes(task)) clearSelection();
-});
 function changeLabel(task, index, label) {
   const item = draftLayers.value[task][index];
   if (task === "ner" && draftLayers.value.ner.some((other, i) => i !== index &&
       other.itemText === item.itemText && other.occurrence === item.occurrence && other.label === label)) {
     actionError.value = "同一位置已有该实体标签。";
-    return;
+    return false;
   }
   remember(task);
   item.label = label;
+  return true;
 }
 function cancelDraft() {
   if (saving.value || !leaveDraft()) return;
   editing.value = false;
   conflictPending.value = false;
   conflictReviewed.value = true;
+  editorLayerOpen.value = null;
   clearSelection();
   focusedIds.value = [];
   actionError.value = "";
 }
-function useSelection() {
-  const item = selectionInfo.value?.item;
-  if (!item || saving.value) return;
-  rowQuery.value = "";
-  const task = activeLayer.value;
-  remember(task);
-  (draftLayers.value[task] ??= []).push(item);
-  if (!enabledLayers.value.includes(task)) toggleLayer(task);
-  clearSelection();
-  notice.value = "已添加" + taskNames[task];
-}
-function applySegmentation() {
-  const { words, error } = parseWords(displayText.value, segmentationInput.value);
-  if (error) {
-    actionError.value = error;
-    return;
-  }
-  const normalized = words.map(item => item.itemText).join("\n");
-  actionError.value = "";
-  segmentationInput.value = normalized;
-  if (normalized === wordInput.value) return;
-  remember("segmentation");
-  draftLayers.value.segmentation = words;
-  delete draftLayers.value.pos;
-  notice.value = "已更新分词草稿；词性依赖已清除，可按新分词重新填写。";
-}
-function createPos() {
-  remember("pos");
-  draftLayers.value.pos = (draftLayers.value.segmentation || []).map(
-    (item, tokenIndex) => ({ tokenIndex, label: "" }),
-  );
-}
 async function saveAnnotation(automatic = false) {
   if (!current.value || primarySave.value.kind !== (automatic ? "candidate" : "manual")) return;
-  if (!automatic && (anchor.value !== null || (selection.value && ["ner","keywords"].includes(activeLayer.value)))) {
-    actionError.value = "当前选区尚未添加。请先添加标注或取消选区。";
-    return;
-  }
-  if (!automatic && pendingExtraForms.size) {
-    activeLayer.value = [...pendingExtraForms][0];
-    actionError.value = `请先应用或取消未完成的条目编辑：${[...pendingExtraForms].map((task) => taskNames[task]).join("、")}。`;
-    return;
-  }
-  if (!automatic && unappliedWords.value) {
-    activeLayer.value = "segmentation";
-    actionError.value = "分词输入尚未应用，请先应用分词或还原输入。";
-    return;
-  }
   if (!automatic && draftLayers.value.pos?.some(item => !item.label)) {
     actionError.value = "请补全词性，或撤销建立词性的操作。";
     activeLayer.value = "pos";
@@ -1146,9 +1269,11 @@ async function saveAnnotation(automatic = false) {
     notice.value = alreadySaved;
     return;
   }
-  const count = automatic ? completedLayers.value : draftLayerCount.value;
+  const publication=automatic?null:publishableLayers(draftLayers.value,displayText.value);
+  const count = automatic ? completedLayers.value : Object.keys(publication.layers).length;
   if (count < Object.keys(taskNames).length && !allowPartial.value) {
-    if (!window.confirm(`本次有 ${count} 个有效图层。仅保存这些图层为新快照？已有版本仍可在历史中查看。`)) return;
+    const suffix=publication?.omitted.length?"；未满足结构契约的层暂不提交："+publication.omitted.map(t=>taskNames[t]).join("、"):"";
+    if (!window.confirm(`本次保存 ${count} 个图层${suffix}。保存为新快照？`)) return;
     allowPartial.value = true;
   }
   actionError.value = "";
@@ -1166,11 +1291,13 @@ async function saveAnnotation(automatic = false) {
     const body = {
       rowVersion: current.value.rowVersion,
       revisionId: current.value.currentRevisionId,
+      userId: viewer,
       allowPartial: allowPartial.value,
+      directSave: true,
     };
     if (automatic) body.candidateId = candidate.value.id;
     else {
-      body.layers = draftLayers.value;
+      body.layers = publication.layers;
       body.baseSnapshotId = draftBaseSnapshotId.value;
       if (candidate.value) body.candidateJobId = candidate.value.id;
     }
@@ -1222,7 +1349,6 @@ async function viewHistory(snapshotId) {
   editing.value = false;
   sourceEditing.value = false;
   editorSession++;
-  extraEditIndex.value = null;
   historySequence++;
   const owner = historyView();
   if (!owner) return;
@@ -1255,7 +1381,6 @@ async function reloadKeepingDraft() {
       resetHistory();
       candidate.value = null;
       historicalSnapshot.value = null;
-      selection.value = null;
       draftBaseSnapshotId.value = null;
       conflictReviewed.value = false;
     }
@@ -1295,7 +1420,6 @@ function viewRevision(revision) {
   editing.value = false;
   sourceEditing.value = false;
   editorSession++;
-  extraEditIndex.value = null;
   candidate.value = null;
   historicalSnapshot.value = {
     id: null,
@@ -1313,7 +1437,7 @@ function returnCurrent() {
 let pollingJobs = false;
 let pollCount = 0;
 async function pollJobs() {
-  if (pollingJobs || document.hidden) return;
+  if (pollingJobs || refreshBusy.value || document.hidden) return;
   pollingJobs = true;
   try {
     if (!runningJobs.value.length && !processing.value) return;
@@ -1351,7 +1475,8 @@ function beforeUnload(event) {
 onMounted(async () => {
   const restore = window.history.state?.workspace;
   const sequence = documentSequence;
-  await Promise.all([refresh(), loadModelPreferences()]);
+  loadModelPreferences();
+  await refresh(props.initialWorkspace);
   if (restore?.id && restore.viewer === viewer && sequence === documentSequence &&
       page.value === "dashboard" && /^[a-f0-9-]{36}$/i.test(restore.id))
     await openDocument(restore.id, true, restore.jobId);
@@ -1363,22 +1488,72 @@ onUnmounted(() => {
   window.removeEventListener("beforeunload", beforeUnload);
 });
 
-watch(provider, () => { remoteConsent.value = false; autoRepair.value = false; });
+const updates = ref(null);
+function exploreUpdate(destination) {
+  if (["metrics", "erd"].includes(destination)) {
+    location.assign("/developer?view=" + destination);
+    return;
+  }
+  if (destination === "appearance" || destination === "settings") {
+    settingsTab.value = destination === "appearance" ? "appearance" : "general";
+    openSettings();
+  } else navigate(destination);
+}
+const settingsOpen = ref(false);
 const sourceEditing = ref(false),
   settingsDialog = ref(null),
   settingsTab = ref("general"),
   settingsError = ref(""),
   settingsBusy = ref(false),
   settingsLoading = ref(false);
-const overlayTasks = [
-  "segmentation",
-  "keywords",
-  "pos",
-  "ner",
-  "paragraphs",
-  "errors",
-];
-const enabledLayers = ref(["ner","pos","sentiment","intent","paragraphs"]);
+const overlayTasks = ['ner','pos','sentiment','intent','errors'];
+const inlineTasks=overlayTasks
+const adding = ref(false);
+watch([displayRevisionId, current, sourceEditing, isHistorical], () => { adding.value=false; });
+function toggleAdding(){
+  adding.value=!adding.value
+  if(adding.value && !overlayTasks.includes(activeLayer.value)){adding.value=false;openManualLayer(activeLayer.value||"ner");}
+}
+function addInline(range,label){
+  const task=activeLayer.value
+  if(!adding.value || !task || historyLocked.value || processing.value || !canAnnotate.value || isHistorical.value)return
+  const occurrence=positions(displayText.value,range.text).indexOf(range.start)
+  if(occurrence<0||range.task!==task)return
+  if(insightLayers.value[task]?.result?.items?.some(i=>i.label && i.spans.some(s=>s.start<range.end && range.start<s.end))){
+    notice.value="选区内已有标注，请先显示对应的类别。"
+    return
+  }
+  const startedEditing=!editing.value
+  if(startedEditing)beginEditing(task)
+  if(!editing.value)return
+  const same=i=>i.spans.some(s=>s.start===range.start && s.end===range.end)
+  const existing=draftItems(task).findIndex(same)
+  if(existing>=0){
+    if(!changeLabel(task,existing,label)){if(startedEditing)editing.value=false;return}
+  }
+  else if(task==='pos'){
+    const index=draftItems('segmentation').findIndex(same)
+    if(index<0){if(startedEditing)editing.value=false;actionError.value='词性需选中一个完整的分词。';return}
+    remember(task)
+    draftLayers.value.pos ??= draftLayers.value.segmentation.map((_,tokenIndex)=>({tokenIndex,label:''}))
+    draftLayers.value.pos[index].label=label
+  }else{
+    remember(task)
+    const item={itemText:range.text,occurrence,label}
+    if(task==='errors')Object.assign(item,{suggestion:range.suggestion,explanation:range.explanation})
+    const rows=draftLayers.value[task]??=[]
+    rows.push(item)
+    if(task==='sentiment'||task==='intent')rows.sort((a,b)=>positions(displayText.value,a.itemText)[a.occurrence]-positions(displayText.value,b.itemText)[b.occurrence])
+  }
+  hiddenTags.value=[]
+  clearSelection()
+}
+const enabledLayers = ref(["ner"]);
+function inspectLayer(task) {
+  activeLayer.value = task;
+  enabledLayers.value = task ? [task] : [];
+  hiddenTags.value = [];
+}
 const defaultPreferences = {
   fontFamily: "system-ui, sans-serif",
   fontSize: 19,
@@ -1392,7 +1567,7 @@ function readPreferences() {
   try {
     return {
       ...defaultPreferences,
-      ...JSON.parse(localStorage.getItem("semanote.preferences") || "{}"),
+      ...JSON.parse(localStorage.getItem("smark.preferences") || "{}"),
     };
   } catch {
     return { ...defaultPreferences };
@@ -1401,12 +1576,8 @@ function readPreferences() {
 const preferences = reactive(readPreferences());
 watch(jobs, (next, previous) => {
   if (!preferences.taskNotifications || !previous?.length) return;
-  const finished = next.filter(
-    (job) =>
-      previous.some(
-        (old) => old.id === job.id && ["queued", "running"].includes(old.state),
-      ) && !["queued", "running"].includes(job.state),
-  );
+  const activeIds = new Set(previous.filter(activeJob).map(job => job.id));
+  const finished = next.filter(job => activeIds.has(job.id) && !activeJob(job));
   if (finished.length)
     notice.value = finished.length + " 个标注任务已结束，请查看队列中的结果";
 });
@@ -1418,7 +1589,7 @@ watch(
   preferences,
   (value) => {
     try {
-      localStorage.setItem("semanote.preferences", JSON.stringify(value));
+      localStorage.setItem("smark.preferences", JSON.stringify(value));
     } catch {}
     document.documentElement.dataset.motion = value.reduceMotion
       ? "reduced"
@@ -1426,10 +1597,11 @@ watch(
   },
   { deep: true, immediate: true },
 );
-const combinedItems = computed(() =>
-  enabledLayers.value.filter(task => task !== "paragraphs").flatMap((task) =>
+// Render-only review marks. Never add these rows to a saved/candidate layer,
+ // analytics, exports or the assistant data source.
+const combinedItems = computed(() => enabledLayers.value.filter(task => task !== "paragraphs").flatMap((task) =>
     (insightLayers.value[task]?.result?.items || [])
-      .filter((item) => item?.spans?.length && !hiddenTags.value.includes(task+":"+item.label))
+      .filter((item) => item?.spans?.length && (task!=="pos"||item.label) && !hiddenTags.value.includes(task+":"+item.label))
       .map((item) => ({ ...item, task })),
   ),
 );
@@ -1445,6 +1617,8 @@ const completedLayers = computed(
     ).length,
 );
 const failureHints = {
+  conflictingSemanticFields: "模型返回了互不一致或无法核对的语义分类",
+  conflictingQuoteRoles: "引用分句与所报主体、客体的方向相反",
   ambiguousRole: "角色在原文中有多处，需明确位置",
   invalidOccurrence: "同一词面出现多次，位置无法确定",
   invalidItem: "返回的条目格式不符",
@@ -1466,18 +1640,24 @@ const failureHints = {
 const failedLayers = computed(() => Object.entries(candidate.value?.response?.layers || {})
   .filter(([, layer]) => layer.status === "failed")
   .map(([task, layer]) => {
+    const modelPosReason = task === "pos" ? modelPosFailureReason(current.value, candidate.value, isHistorical.value) : null;
+    if (modelPosReason !== null) return { task, reason: modelPosReason };
+    if (isLocalNoEvidence(layer)) return { task, reason: localNoEvidenceReason(task, layer) };
     const counts = Object.entries(layer.error?.issues || {}).map(([code, count]) =>
       (failureHints[code] || "未通过校验") + " " + count + " 条");
     return { task, reason: counts.join("，") || failureHints[layer.error?.code] || layer.error?.message || "校验失败" };
   }));
 const effectiveTasks = computed(() => effectiveAnnotationTasks(candidate.value));
-const retryPlan = computed(() => annotationRetryPlan(retryTarget.value, modelPreferences.value.providers));
+const retryPlan = computed(() => annotationRetryPlan(retryTarget.value, modelPreferences.value.providers, retryChoice, retryEvidence.value));
 const settledLayers = computed(
   () =>
     effectiveTasks.value.filter((task) =>
       ["success", "failed"].includes(visibleLayers.value[task]?.status),
     ).length,
 );
+const entityComparison = computed(() => canAnnotate.value && !processing.value
+  ? hybridLocalEntityComparison(current.value, candidate.value) : null);
+const fallbackNote = computed(() => hybridFallbackSummary(candidate.value));
 const executionNote = computed(() => {
   const job = candidate.value;
   if (!processing.value) return executionSummary(job?.response?.execution);
@@ -1501,7 +1681,7 @@ const insightLayers = computed(() =>
 // semantic 是弱边界，只在段落内部做片段高亮（.mark-semantic），不能再并入换行，
 // 否则有语义层时句子会被硬切成半行。
 const visualBreaks = computed(() =>
-  paragraphBreaks(insightLayers.value, enabledLayers.value),
+  segmented.value ? paragraphBreaks(insightLayers.value, ["paragraphs"]) : [],
 );
 function revealAnnotation(task, itemId, start = null) {
   const documentId = current.value?.id;
@@ -1510,7 +1690,7 @@ function revealAnnotation(task, itemId, start = null) {
     overlayTasks.includes(task) &&
     !enabledLayers.value.includes(task)
   )
-    enabledLayers.value.push(task);
+    enabledLayers.value = [task];
   nextTick(() => {
     if (
       current.value?.id !== documentId ||
@@ -1527,7 +1707,7 @@ function revealAnnotation(task, itemId, start = null) {
               ? ".evidence-explorer"
               : ["paragraphs", "semantic"].includes(task)
                 ? ".annotation-canvas"
-                : ".annotation-inspector",
+                : ".annotation-canvas",
       )
       ?.scrollIntoView({
         block: "center",
@@ -1539,6 +1719,9 @@ function revealAnnotation(task, itemId, start = null) {
       });
   });
 }
+const manualEditorItems=computed(()=>activeLayer.value ? (editing.value?draftItems(activeLayer.value):visibleLayers.value[activeLayer.value]?.result?.items||[]) : []);
+const manualEditorRaw=computed(()=>activeLayer.value ? (editing.value?draftLayers.value[activeLayer.value]||[]:rawFromLayers(visibleLayers.value,displayText.value)[activeLayer.value]||[]) : []);
+const manualEditorTokens=computed(()=>editing.value?draftLayers.value.segmentation||[]:rawFromLayers(visibleLayers.value,displayText.value).segmentation||[]);
 const sourceEvidence = computed(() => {
   if (overlayTasks.includes(activeLayer.value) && activeLayer.value !== "paragraphs") return null;
   return insightLayers.value[activeLayer.value]?.result?.items?.find((item) =>
@@ -1546,6 +1729,7 @@ const sourceEvidence = computed(() => {
   )?.spans?.[0];
 });
 function focusInsight({ task, itemId, locateSource = false, focusStart = null }) {
+  searchRange.value = null;
   if (["relations", "events"].includes(task) && !locateSource) {
     graphFocus.value = { task, itemId };
     activeLayer.value = task;
@@ -1559,70 +1743,51 @@ function focusInsight({ task, itemId, locateSource = false, focusStart = null })
   focusedIds.value = itemId ? [itemId] : [];
   revealAnnotation(task, itemId, focusStart ?? sourceEvidence.value?.start ?? null);
 }
-function focusInspector(item) {
-  if (focusedIds.value.includes(item.itemId) && item.focusStart === undefined) {
-    focusedIds.value = [];
-    return;
-  }
-  focusedIds.value = [item.itemId];
-  revealAnnotation(activeLayer.value, item.itemId, item.focusStart ?? null);
-}
-function addExtra(item) {
-  remember(activeLayer.value);
-  if (!draftLayers.value[activeLayer.value])
-    draftLayers.value[activeLayer.value] = [];
-  if (extraEditIndex.value === null)
-    draftLayers.value[activeLayer.value].push(item);
-  else
-    draftLayers.value[activeLayer.value].splice(extraEditIndex.value, 1, item);
-  extraEditIndex.value = null;
-  clearSelection();
-}
-function canReplaceExtraForm() {
-  if (!pendingExtraForms.has(activeLayer.value)) return true;
-  actionError.value =
-    "请先更新、添加或取消当前条目编辑，再切换编辑对象或移除标注。";
-  return false;
-}
-function editExtra(index) {
-  if (canReplaceExtraForm()) extraEditIndex.value = index;
-}
-function removeExtra(index) {
-  if (!canReplaceExtraForm()) return;
-  remember(activeLayer.value);
-  draftLayers.value[activeLayer.value].splice(index, 1);
-  extraEditIndex.value = null;
-  focusedIds.value = [];
-}
-function toggleLayer(task) {
-  enabledLayers.value = enabledLayers.value.includes(task)
-    ? enabledLayers.value.filter((value) => value !== task)
-    : [...enabledLayers.value, task];
-}
 function focusAnnotations(ids) {
-  if (editing.value && (selection.value || pendingExtraForms.size || unappliedWords.value)) return;
   const match =
     combinedItems.value.find(
       (item) => item.task === activeLayer.value && ids.includes(item.itemId),
     ) || (!editing.value && combinedItems.value.find((item) => ids.includes(item.itemId)));
   if (match) {
-    rowQuery.value = "";
     activeLayer.value = match.task;
     focusedIds.value = focusedIds.value[0] === match.itemId ? [] : [match.itemId];
   } else focusedIds.value = [];
 }
-function pendingExtra({ task, dirty }) {
-  if (dirty) pendingExtraForms.add(task);
-  else pendingExtraForms.delete(task);
+const sourcePast = ref([]), sourceFuture = ref([]);
+const vGrow = {
+  mounted: growSource,
+  updated: growSource,
+};
+function growSource(el) {
+  if (CSS.supports("field-sizing","content")) return;
+  el.style.height = "auto";
+  el.style.height = (el.scrollHeight + 2) + "px";
 }
-function selectAnnotationRange(range) {
-  anchor.value = null;
-  searchRange.value = null;
-  focusedIds.value = [];
-  if (!["segmentation", "pos"].includes(activeLayer.value))
-    selection.value = range;
+function sourceState() { return {title: editor.title, text: editor.text}; }
+let composingSource = false;
+function beginComposition(event) {
+  rememberSource(event);
+  composingSource = true;
+}
+function rememberSource(event) {
+  if (composingSource || (event.isComposing && event.type!=="compositionstart") || editorBusy.value) return;
+  const last = sourcePast.value.at(-1);
+  if (last && last.title===editor.title && last.text===editor.text) return;
+  sourcePast.value.push(sourceState());
+  if (sourcePast.value.length > 60) sourcePast.value.shift();
+  sourceFuture.value = [];
+}
+function sourceKeys(event) {
+  if (composingSource || event.isComposing) return;
+  if (!(event.ctrlKey || event.metaKey) || !["z","y"].includes(event.key.toLowerCase())) return;
+  event.preventDefault();
+  event.stopPropagation();
+  travelHistory(event.shiftKey || event.key.toLowerCase()==="y");
 }
 function startSourceEditing() {
+  composingSource = false;
+  sourcePast.value = [];
+  sourceFuture.value = [];
   if (editing.value || saving.value || editorBusy.value || archiveBusy.value ||
       current.value?.permissions?.editSource === false || isHistorical.value || current.value?.archived) return;
   editorSession++;
@@ -1651,8 +1816,11 @@ function cancelSourceEditing() {
   editorSession++;
 }
 async function loadModelPreferences() {
+  const initialProvider = provider.value;
   try {
-    modelPreferences.value = await request("/models");
+    const available = await request("/models");
+    if (modelPreferences.value.providers.length || provider.value !== initialProvider) return;
+    modelPreferences.value = available;
     provider.value = modelPreferences.value.provider;
   } catch {}
 }
@@ -1661,11 +1829,13 @@ async function openSettings() {
   const sequence = ++settingsSequence;
   settingsError.value = "";
   settingsSearch.value = "";
+  settingsOpen.value = true;
   settingsDialog.value.showModal();
   settingsLoading.value = true;
   try {
     const value = await request("/settings/model");
     if (sequence !== settingsSequence) return;
+    if (!Array.isArray(value.providers)) throw new Error("模型设置不完整，请重新加载。");
     modelPreferences.value = value;
     writableSettings.value=true;
     persisted=JSON.stringify(value);
@@ -1731,7 +1901,6 @@ const primarySave = computed(() => saveAction({
   document: current.value,
   historical: isHistorical.value,
   sourceEditing: sourceEditing.value,
-  sourceChanged: sourceEditing.value && (editor.title.trim() !== editor.originalTitle || editor.text !== editor.originalText),
   sourceConflict: editorConflict.value,
   editing: editing.value,
   draftCount: draftLayerCount.value,
@@ -1744,7 +1913,16 @@ const candidateLink = computed(() =>
   !candidate.value && !editing.value && !sourceEditing.value &&
   !isHistorical.value && !current.value?.archived && availableJob.value,
 );
+const saveEnabled = computed(() => {
+  switch (primarySave.value.kind) {
+    case "source": return editor.title.trim() !== editor.originalTitle || editor.text !== editor.originalText;
+    case "manual": return savedDraft === null || savedDraft !== draftSignature(draftLayers.value);
+    case "candidate": return true;
+    default: return false;
+  }
+});
 function saveCurrent() {
+  if (!saveEnabled.value) return;
   const action = primarySave.value;
   if (action.kind === "notice") {
     notice.value = action.text;
@@ -1760,6 +1938,65 @@ function discardChanges() {
   if (candidate.value) return returnCurrent();
   notice.value = "没有需要放弃的修改。";
 }
+
+function guideAction(action){
+  if(saving.value)return;
+  if(["usage","appearance","model","shortcuts"].includes(action)){
+    chatting.value=false;
+    settingsTab.value=action;
+    openSettings();
+  }else if(["dashboard","library","statistics","jobs","collaboration"].includes(action)){
+    navigate(action);
+  }else if(action==="erd"||action==="developer"){
+    window.open(action==="erd"?"/developer?view=erd":"/developer","_blank","noopener,noreferrer");
+  }
+}
+function editFromChat(task){
+  if(!canAssist.value||!Object.hasOwn(taskNames,task))return;
+  if(!editing.value)beginEditing(task);
+  activeLayer.value=task;
+  chatting.value=false;
+}
+const chatting=ref(false), chatLoaded=ref(false), overText=ref(false);
+watch(chatting,visible=>{if(visible)chatLoaded.value=true;});
+const assistantAvailable=computed(()=>page.value==="workspace" && current.value && canAnnotate.value &&
+  !isHistorical.value && !sourceEditing.value && !processing.value &&
+  !current.value.archived && !conflictPending.value && conflictReviewed.value);
+const canAssist=computed(()=>assistantAvailable.value && !saving.value);
+const assistantLayers=computed(()=>editing.value?draftLayers.value:rawFromLayers(visibleLayers.value,displayText.value));
+watch([()=>current.value?.id,()=>current.value?.currentRevisionId,()=>page.value],()=>{
+  chatting.value=false;
+  chatLoaded.value=false;
+  overText.value=false;
+});
+async function applySuggestion({task,items,additional=[]},done){
+  if(!canAssist.value){done?.(false,"当前状态暂不可直接保存，请在工作区核对。");return;}
+  if(!editing.value)beginEditing(task);
+  if(!editing.value){done?.(false,"请先在工作区进入编辑状态。");return;}
+  const edits=[{task,items},...additional];
+  const candidateLayers=JSON.parse(JSON.stringify(draftLayers.value));
+  for (const edit of edits) {
+    candidateLayers[edit.task]=JSON.parse(JSON.stringify(edit.items));
+    if(edit.task==="segmentation")delete candidateLayers.pos;
+  }
+  if (savedDraft !== null && draftSignature(candidateLayers) === savedDraft) {
+    notice.value = alreadySaved;
+    done?.(true, "");
+    return;
+  }
+  remember(task,edits.map(edit=>edit.task));
+  for (const edit of edits) {
+    draftLayers.value[edit.task]=JSON.parse(JSON.stringify(edit.items));
+    if(edit.task==="segmentation")delete draftLayers.value.pos;
+  }
+  activeLayer.value=task;
+  hiddenTags.value=[];
+  // The chat action explicitly saves the entire current layer set as a snapshot.
+  allowPartial.value=true;
+  const previous=current.value.currentSnapshotId;
+  await saveAnnotation();
+  done?.(current.value?.currentSnapshotId!==previous && !actionError.value,actionError.value);
+}
 </script>
 
 <template>
@@ -1769,7 +2006,11 @@ function discardChanges() {
     :class="{ 'compact-mode': preferences.compact }"
   >
     <ToastStack :notice="notice" @received="notice = ''" />
-    <TopNavigation
+    <UpdatesDialog ref="updates" :ready="!loading && !loadError" @explore="exploreUpdate"/>
+    <AnnotationChat v-if="chatLoaded && assistantAvailable" v-show="chatting" :visible="chatting" :key="current.id" @configure="settingsTab='model'; openSettings()" :saving="saving" @reload="loadModelPreferences"
+      :providers="modelPreferences.providers" :document="current" :provider="provider"
+      :layers="assistantLayers" @action="guideAction" @edit-layer="editFromChat" @close="chatting=false" @apply="applySuggestion"/>
+    <TopNavigation :can-assist="!!canAssist" @assist="chatting=true" @over="overText=$event"
       v-model:provider="provider"
       :providers="modelPreferences.providers"
       @create="datasetDialog.open()"
@@ -1782,10 +2023,12 @@ function discardChanges() {
       @archive="archiveDocument"
       @rename="async id => { if (await openDocument(id)) openEditor(current); }"
       :active-count="activeCount"
+      :workspace-read-state="meta ? 'ready' : loadError ? 'unavailable' : 'loading'"
       :running-count="runningJobs.length"
       :has-document="page==='library' ? Boolean(preview) : Boolean(current)" :current-job="candidate" :progress="importProgress" :importing="importBusy"
       @navigate="navigate"
       @settings="openSettings"
+      @updates="updates.show()"
       :submission="submission" :recent-imports="recentImports" @exit="sessionUser?.authEnabled ? switchAccount() : openExit()"
     />
     <div class="app-layout">
@@ -1800,7 +2043,7 @@ function discardChanges() {
               @open-document="(id) => openDocument(id)"
               @open-snapshot="openSubmittedSnapshot"
               @open-queue="navigate('jobs')"
-              @manage-documents="navigate('library')"
+              @manage-documents="navigate('library', 'unassigned')"
             />
             <div v-if="loadError" role="alert" class="feedback error-feedback">
               <span>{{ loadError }}</span
@@ -1823,7 +2066,7 @@ function discardChanges() {
               </button>
             </div>
 
-            <Skeleton v-if="loading" :layout="page"/>
+            <template v-if="loading"><Skeleton v-if="page!=='collaboration' && page!=='users'" :layout="page"/></template>
             <div v-else-if="loadError && !meta" class="empty-state">
               <h2>暂时无法读取工作空间</h2>
               <p>请检查服务连接后重试。</p>
@@ -1847,9 +2090,8 @@ function discardChanges() {
               @drop="dropImportFiles"
             >
 
-              <TextLibrary @purged="onPurged" @notice="notice=$event" @select="selectPreview"
+              <TextLibrary :initial-filter="libraryEntry" @purged="onPurged" @notice="notice=$event" @select="selectPreview"
                 :jobs="jobs"
-                :pending-count="Math.max(0, activeCount - (statistics?.savedCount || 0))"
                 :archived-batch="archivedBatch" :removed-row="removedRow"
                 :documents="documents"
                 :busy="importBusy || archiveBusy"
@@ -1865,29 +2107,111 @@ function discardChanges() {
             <template v-else-if="page === 'workspace' && current">
               <section class="workspace-heading studio-heading">
                 <div>
-                  <button
-                    class="text-action caption"
-                    @click="navigate('library')"
-                  >
-                    ← 文本库
-                  </button>
+
                   <h1>{{ current.title }}</h1>
                   <div class="workspace-meta">
-                    <span class="quiet-badge">{{ currentState }}</span
-                    ><span>{{ Array.from(displayText).length }} 字符</span
-                    ><span>修订 {{ displayRevisionNumber }}</span>
+                    <VersionDiff popup :job="!editing&&!isHistorical?candidate:null" :document-id="current.id" :snapshot="reportDocument.snapshot" :draft="editing || candidate && !isHistorical ? insightLayers : null"/>
+                    <span>{{ Array.from((sourceEditing ? editor.text : displayText) || "").length }} 字符</span>
+                    <small v-if="isHistorical || editing || sourceEditing" class="draft-pill">{{isHistorical ? currentState : sourceEditing ? '编辑原文' : '人工校对'}}</small>
+
                   </div>
                 </div>
                 <div class="button-row">
+                  <HoverCard v-if="candidate && !processing && !isHistorical && !sourceEditing &&
+                    ['failed','partialFailure','interrupted'].includes(candidate.state)" :key="candidate.id" center label="查看标注失败">
+                    <template #trigger><AppIcon name="errors" :size="19"/></template>
+                    <template #default="{close}">
+                      <div class="failure-panel">
+                        <strong>标注未完成</strong>
+                        <button v-if="canAnnotate && !current.archived" class="btn btn-primary" @click="close(); if (!editing || leaveDraft()) { editing=false;showModel([current],candidate); }">重试失败层</button>
+                        <div v-for="{task,reason} in failedLayers" :key="task" class="failure-row">
+                          <b>×</b><strong>{{ taskNames[task] }}</strong><span>{{ reason }}
+                          </span>
+                        </div>
+                        <p v-if="!failedLayers.length">{{ jobFailureSummary(candidate) }}</p>
+                        <details v-if="entityReview || independentLocalReview || localBlockEntities.length || modelAssertionDrafts.length || localSentimentReview || roleOccurrenceDrafts.length">
+                          <summary>查看候选</summary>
+                          <p v-if="entityReview" class="caption mt-2 mb-0">
+                            <span v-if="entityReview.retainedFromPreviousAttempt">
+                              本次重试未得出新候选，保留重试前的 {{ entityReview.rows.length }} 条实体候选，仍需核对。
+                            </span>
+                            <span v-else-if="entityReview.source === 'local'">
+                              模型返回的实体均未通过校验。本地有 {{ entityReview.rows.length }} 条候选，需逐条核对。
+                            </span>
+                            <span v-else>命名实体未标全，已定位 {{ entityReview.rows.length }} 条。<span
+                              v-if="entityReview.rejected">另有 {{ entityReview.rejected }} 条未通过校验。</span></span>
+                            <button type="button" class="text-action" :disabled="!!independentLocalReview && !combinedReviewDraft()" @click="importEntityReview">带入草稿并补标</button>
+                          </p>
+                          <details v-if="independentLocalReview" class="layer-failures">
+                            <summary>另看本地独立候选（{{ independentLocalReview.rows.length }} 条）</summary>
+                            <p>远端返回了原文中不存在的实体，命名实体层未通过。下列是本地程序的另一组建议，不代表模型认可或标注正确。</p>
+                            <ul><li v-for="r in independentLocalReview.rows" :key="[r.start,r.end,r.label].join(':')">{{ r.itemText }} · {{ entityNames[r.label] }} · 第 {{ r.occurrence+1 }} 处</li></ul>
+                            <p v-if="!combinedReviewDraft()">已有实体结果或其他层存在差异，仅供比较，不覆盖。</p>
+                            <button v-else type="button" class="text-action" @click="importIndependentNer">带入本地候选草稿（保留已保存的其他层）</button>
+                          </details>
+                          <details v-if="localBlockEntities.length" class="layer-failures">
+                            <summary>未完成分块的本地候选（{{ localBlockEntities.length }} 条）</summary>
+                            <p class="caption">仅定位原文，未自动添加。无法确认该分块是否还有遗漏。</p>
+                            <div v-for="row in localBlockEntities" :key="[row.start,row.end,row.label].join(':')">
+                              <span>{{ row.itemText }} · {{ entityNames[row.label] || row.label }} · 第 {{ row.occurrence + 1 }} 处</span>
+                              <button type="button" class="text-action" @click="locateBlockEntity(row)">定位原文</button>
+                            </div>
+                          </details>
+                          <details v-if="localSentimentReview" class="layer-failures">
+                            <summary>情感候选（{{ localSentimentReview.suggested }} 条建议 · {{ localSentimentReview.unresolved }} 条待补标）</summary>
+                            <p class="caption">情感层仍未通过。以下仅供人工核对，待补标句不等同于中性；没有自动添加或保存任何结果。</p>
+                            <div v-for="row in localSentimentReview.rows" :key="'sentiment:'+row.start">
+                              <strong>{{ row.label===null?'待补标':(labelNames[row.label] || row.label)+'建议' }}</strong>
+                              <p class="caption">{{ row.itemText }}</p>
+                              <button type="button" class="text-action" @click="close();locateSentimentReview(row)">定位原文</button>
+                            </div>
+                          </details>
+                          <details v-if="roleOccurrenceDrafts.length" class="layer-failures">
+                            <summary>角色出现位置（{{ roleOccurrenceDrafts.length }} 条失败候选）</summary>
+                            <p class="caption">这些只是原文字面出现位置，不是已确认的关系、事件或角色组合。引证外位置尤其不能直接当作证据；没有自动选定、添加或保存。</p>
+                            <div v-for="(row,rowIndex) in roleOccurrenceDrafts" :key="row.task+':'+rowIndex">
+                              <strong>{{ taskNames[row.task] }} · {{ row.label }} · {{ failureHints[row.reason] || '位置需人工核对' }}</strong>
+                              <p class="caption">原文引证 {{ row.citation.start+1 }}–{{ row.citation.end }}：{{ row.citation.itemText }}</p>
+                              <div v-for="role in row.roles" :key="role.role+':'+role.index">
+                                <span>{{ roleOccurrenceNames[role.role] }}：{{ role.itemText }} · {{ roleOccurrenceKinds[role.kind] }}</span>
+                                <ul>
+                                  <li v-for="option in role.options" :key="option.start">
+                                    原文第 {{ option.occurrence+1 }} 处 · {{ option.start+1 }}–{{ option.end }} · {{ option.inCitation?'引证内':'引证外' }}
+                                    <button type="button" class="text-action" @click="close();locateRoleOccurrence(row,role,option)">定位原文</button>
+                                  </li>
+                                </ul>
+                                <p v-if="role.omitted" class="caption">还有 {{ role.omitted }} 处未展示（共 {{ role.optionCount }} 处）。</p>
+                              </div>
+                            </div>
+                          </details>
+                          <details v-if="modelAssertionDrafts.length" class="layer-failures">
+                            <summary>部分原文位置可核对（{{ modelAssertionDrafts.length }} 条）</summary>
+                            <p class="caption">标注层仍未通过。以下只供人工核对，未添加或保存，也不代表内容已经核实。</p>
+                            <div v-for="row in modelAssertionDrafts" :key="[row.task,row.start,row.end,row.label,row.subject.start,row.object.start].join(':')">
+                              <span>{{ taskNames[row.task] }} · {{ row.label }} · 原文第 {{ row.start+1 }}–{{ row.end }} 个字符</span>
+                              <p class="caption">{{ row.itemText }}（主体：{{ row.subject.itemText }}；客体：{{ row.object.itemText }}）</p>
+                            </div>
+                          </details>
+
+                        </details>
+                      </div>
+                    </template>
+                  </HoverCard>
                   <HoverCard :key="current.id" center label="版本历史">
                     <h2>更改历史</h2>
+                    <template v-if="candidate && !isHistorical">
+                      <strong>{{ currentState }}</strong>
+                      <p v-if="fallbackNote" class="caption">本地补全 · {{ fallbackNote }}</p>
+                      <details v-if="entityComparison?.count">
+                        <summary>本地实体对比 · {{ entityComparison.count }}</summary>
+                        <p v-for="row in entityComparison.rows" :key="[row.start,row.end,row.label].join(':')">{{row.itemText}} · {{entityNames[row.label]}} [{{row.start}}, {{row.end}})</p>
+                      </details>
+                    </template>
                     <button v-if="isHistorical" class="text-action" @click="returnCurrent">回到当前版本</button>
                     <button v-else-if="candidateLink" class="revision-entry" @click="openCandidate(candidateLink.id)">查看自动候选 <small class="draft-pill">{{activeJob(candidateLink) ? stateNames[candidateLink.state] : "待保存"}}</small></button>
                     <DocumentHistory :document-id="current.id" external-preview @revision="viewRevision" @snapshot="viewHistory" />
                   </HoverCard>
-                  <button v-if="!editing && !sourceEditing && canAnnotate && !current.archived"
-                    class="utility-button studio-manual" :disabled="saving || processing || isHistorical"
-                    @click="beginEditing()">人工标注</button>
+
                   <button
                     v-if="!current.archived && canAnnotate && !editing && !sourceEditing"
                     class="btn btn-primary"
@@ -1911,45 +2235,9 @@ function discardChanges() {
               </div>
 
 
-              <section v-if="candidate && !editing && !sourceEditing && !processing && candidate.state!=='success'" class="candidate-recovery">
-                <p v-if="entityReview" class="caption mt-2 mb-0">
-                  <span v-if="entityReview.source === 'local'">
-                    模型返回的实体均未通过校验。本地有 {{ entityReview.rows.length }} 条候选，需逐条核对。
-                  </span>
-                  <span v-else>命名实体未标全，已定位 {{ entityReview.rows.length }} 条。<span
-                    v-if="entityReview.rejected">另有 {{ entityReview.rejected }} 条未通过校验。</span></span>
-                  <button type="button" class="text-action" @click="importEntityReview">带入草稿并补标</button>
-                </p>
-                <p v-if="candidate.errorMessage" class="inline-error">
-                  {{ candidate.errorMessage }}
-                </p>
-                <div
-                  v-if="
-                    ['failed', 'partialFailure', 'interrupted'].includes(
-                      candidate.state,
-                    )
-                  "
-                  class="button-row"
-                >
-                  <details v-if="failedLayers.length" class="layer-failures">
-                    <summary>{{ failedLayers.map(({ task }) => taskNames[task]).join('、') }}未通过 · 查看原因</summary>
-                    <div v-for="{ task, reason } in failedLayers" :key="task">
-                      <span>{{ taskNames[task] }} · {{ reason }}</span>
-                      <button v-if="canAnnotate && !isHistorical && !current.archived" class="text-action"
-                        @click="beginEditing(task)">人工补标{{ taskNames[task] }}</button>
-                    </div>
-                  </details>
-                  <button v-if="!isHistorical && !current.archived && canAnnotate"
-                    class="text-action"
-                    @click="showModel([current], candidate)"
-                  >
-                    重试失败层
-                  </button>
-                </div>
-              </section>
               <div
                 class="annotation-workspace immersive-workspace"
-                :class="{ 'source-editing': sourceEditing, 'manual-mode': editing, 'studio-focus': focusReading && !editing && !sourceEditing }"
+
               >
 
                 <section
@@ -1959,19 +2247,13 @@ function discardChanges() {
                   }"
                 >
                   <div class="editor-toolbar">
-                    <div v-if="editing" class="draft-tools">
-                      <label>标注层
-                        <select v-model="activeLayer" aria-label="当前标注层"
-                          :disabled="saving" @change="focusedIds = []">
-                          <option v-for="(name, task) in taskNames" :key="task" :value="task">{{ name }}</option>
-                        </select>
-                      </label>
-                      <button class="tool-button" :disabled="historyLocked || !past.length"
-                        aria-keyshortcuts="Control+z Meta+z" @click="travelHistory(false)">撤销</button>
-                      <button class="tool-button" :disabled="historyLocked || !future.length"
-                        aria-keyshortcuts="Control+Shift+z Meta+Shift+z" @click="travelHistory(true)">重做</button>
+                    <div class="tool-group">
+                      <button class="tool-button" :disabled="historyLocked || !(sourceEditing ? sourcePast : past).length"
+                        aria-keyshortcuts="Control+z Meta+z" title="撤销" aria-label="撤销" @click="travelHistory(false)"><AppIcon name="undo"/></button>
+                      <button class="tool-button" :disabled="historyLocked || !(sourceEditing ? sourceFuture : future).length"
+                        aria-keyshortcuts="Control+Shift+z Meta+Shift+z" title="重做" aria-label="重做" @click="travelHistory(true)"><AppIcon name="redo"/></button>
                     </div>
-                    <div v-else class="tool-group">
+                    <div class="tool-group">
                       <label class="sr-only" for="readingFont">字体</label
                       ><select
                         id="readingFont"
@@ -2014,8 +2296,8 @@ function discardChanges() {
                     </div>
                     <div class="tool-group">
                       <button
-                        v-if="!sourceEditing && !editing"
-                        class="tool-button"
+                        v-if="!editing"
+                        class="tool-button" :aria-pressed="sourceEditing"
                         :disabled="
                           saving ||
                           editing ||
@@ -2024,36 +2306,35 @@ function discardChanges() {
                           current.archived ||
                           current.permissions?.editSource === false
                         "
-                        @click="startSourceEditing"
+                        title="编辑原文" aria-label="编辑原文" @click="sourceEditing ? cancelSourceEditing() : startSourceEditing()"
                       >
-                        编辑原文</button
-                      ><button v-if="!editing && !sourceEditing" type="button" class="tool-button"
-                        :aria-pressed="focusReading" @click="focusReading = !focusReading">
-                        {{ focusReading ? '退出专注' : '专注阅读' }}</button
+                        <AppIcon name="pen" :size="18"/></button
+                      ><button v-if="!sourceEditing" type="button" class="tool-button"
+                        title="语义分段" aria-label="语义分段" :aria-pressed="segmented" @click="segmented = !segmented">
+                        <AppIcon name="paragraphs" :size="18"/></button>
+                      <button v-if="!sourceEditing && canAnnotate && !current.archived" :disabled="saving || processing || isHistorical" class="tool-button" aria-label="新增标注" title="新增标注" :aria-pressed="adding" @click="toggleAdding"><AppIcon name="plus"/></button
                       >
                       <div v-if="editing || (candidate && (saving || primarySave.kind === 'candidate'))"
                         class="save-context">
-                        <span v-if="editing" class="draft-count" role="status">
-                          {{ saving ? '保存中' : historyLocked ? '有条目待处理' : '未保存' }}
-                          · {{ draftLayerCount }}/{{ Object.keys(taskNames).length }} 层
-                        </span>
+
                         <label v-if="(editing ? draftLayerCount : completedLayers) < Object.keys(taskNames).length"
                           class="caption checkbox-label">
                           <input v-model="allowPartial" type="checkbox" :disabled="saving" />
-                          {{ editing ? "仅保存已有图层" : "保存成功层" }}
+                          {{ editing ? "保存现有标注" : "保存成功层" }}
                         </label>
                         <label v-if="editing && !conflictReviewed" class="caption checkbox-label">
                           <input v-model="conflictReviewed" type="checkbox" />已核对最新原文
                         </label>
                       </div>
-                      <SaveMenu :key="current.id" :busy="saving || (sourceEditing && editorBusy)"
+                      <SaveMenu :disabled="!saveEnabled" :key="current.id" :busy="saving || (sourceEditing && editorBusy)"
                         :editing="editing || sourceEditing"
                         :export-base="exportBase" @save="saveCurrent" @discard="discardChanges"
                         @notice="notice = $event" />
                     </div>
                   </div>
 
-                  <div v-if="sourceEditing" class="source-edit-area">
+                  <div v-if="sourceEditing" class="source-edit-area document-page" @keydown="sourceKeys" @beforeinput="rememberSource"
+                    @compositionstart="beginComposition" @compositionend="composingSource=false">
                     <input
                       v-model="editor.title"
                       :disabled="editorBusy"
@@ -2063,7 +2344,7 @@ function discardChanges() {
                     /><textarea
                       v-model="editor.text"
                       :disabled="editorBusy"
-                      class="inline-source-editor"
+                      class="inline-source-editor" v-grow
                       aria-label="编辑原始文本"
                       :style="{
                         fontFamily: preferences.fontFamily,
@@ -2092,60 +2373,18 @@ function discardChanges() {
                   <div
                     v-else
                     class="document-page"
-                    :class="{ 'scanning-page': processing }"
+                    :class="{ 'scanning-page': processing, 'drop-active': overText && canAssist }"
                   >
                     <div class="document-running-label" v-if="processing">
                       <span class="loading-indicator"></span>正在分析 ·
                       已返回图层实时呈现
                     </div>
-                    <div v-if="editing" class="draft-guide">
-                      <div v-if="canPick" class="pick-switch" role="group" aria-label="选取方式">
-                        <button v-for="mode in [true,false]" :key="String(mode)" type="button"
-                          :aria-pressed="pointMode === mode" @click="pointMode = mode; clearSelection()">
-                          {{ mode ? '首尾点选' : '拖选' }}
-                        </button>
-                      </div>
-                      <span role="status">{{ !canPick
-                        ? activeLayer === 'segmentation' ? '每行一个词，按原文顺序分词。' : '应用分词后，为每个词选择词性。'
-                        : anchor !== null ? '再点末字完成选取'
-                        : pointMode ? '依次点首字和末字，也可拖选' : '拖选正文，点击高亮定位条目' }}</span>
-                      <button v-if="anchor !== null" class="text-action cancel-anchor" @click="clearSelection">取消起点</button>
-                      <button v-show="anchor === null" class="text-action guide-jump" @click="$refs.inspector.scrollIntoView({block:'start'})">
-                        编辑条目 · {{ displayItems.length }}
-                      </button>
-                    </div>
-                    <p v-else class="document-page-label">
-                      {{
-                        current.source.kind === "corpus"
-                          ? "CORPUS / 原始语料"
-                          : "DOCUMENT / 原始文本"
-                      }}
-                    </p>
-                    <details v-if="editing && ['ner','keywords'].includes(activeLayer)" class="source-lookup">
-                      <summary>查找原文并标注</summary>
-                      <form @submit.prevent="locateMatch()">
-                        <input v-model="searchText" class="form-control" aria-label="查找原文"
-                          placeholder="输入原文中的词语" :disabled="saving" />
-                        <button class="tool-button" :disabled="saving || !hits.length">定位</button>
-                        <small v-if="searchText && !hits.length" role="status">原文中未找到该词语</small>
-                        <select v-if="hits.length > 1 && activeLayer === 'ner'" class="form-select"
-                          aria-label="选择出现位置" :value="hits.indexOf(searchRange?.start)"
-                          @change="locateMatch(Number($event.target.value))">
-                          <option disabled value="-1">选择出现位置</option>
-                          <option v-for="(start,index) in hits" :key="start" :value="index">
-                            第 {{ index + 1 }} 处 · 第 {{ start + 1 }} 字起
-                          </option>
-                        </select>
-                      </form>
-                    </details>
                     <AnnotationCanvas
                       :text="displayText"
+                      :editable="canAnnotate && !historyLocked && !isHistorical && !current.archived && !processing" @relabel="relabel"
                       :items="combinedItems"
                       :breaks="visualBreaks"
-                      :selectable="canPick && !saving"
-                      :point-mode="canPick && pointMode"
-                      :picked="picked || (editing && !pointMode && selection ? selection : null)"
-                      @point="pickCharacter"
+                      :selectable="adding && overlayTasks.includes(activeLayer) && !saving" :task="activeLayer" @add="addInline"
                       :focused-item="focusedIds[0]"
                       :focus-range="searchRange || sourceEvidence"
                       :preferences="preferences"
@@ -2154,52 +2393,36 @@ function discardChanges() {
                           ? ''
                           : `${current.id}-${displayRevisionId}`
                       "
-                      @select="selectAnnotationRange"
+
                       @focus="focusAnnotations"
                     />
                   </div>
                   <div class="annotation-actions" v-if="editing || sourceEditing || (candidate && !processing && !isHistorical && completedLayers)">
                   <p v-if="actionError" class="inline-error mb-0 px-3" role="status">{{ actionError }}</p>
-                  <div v-if="canPick && selection" class="studio-dock">
-                    <fieldset :disabled="saving" class="selection-fields">
-                      <span class="draft-excerpt" :title="selection.text">{{ selection.text }}</span>
-                      <small role="status">{{ selectionInfo?.error || selectionInfo?.scope || (selection.end - selection.start) + ' 字符' }}</small>
-                      <div class="edge-tools">
-                        <button v-for="([edge,step,title],i) in edges" :key="title"
-                          :aria-label="title" :title="title" type="button"
-                          :disabled="!selectionMapForText.adjust(selection,edge,step)"
-                          @click="adjustSelection(edge,step)">{{ ['←始','始→','←末','末→'][i] }}</button>
-                      </div>
-                      <button class="text-action" @click="clearSelection">取消选区</button>
-                    </fieldset>
-                    <div v-if="activeLayer === 'ner'" class="label-palette" aria-label="添加实体">
-                      <button v-for="(name,label,i) in entityNames" :key="label"
-                        type="button" :class="'tag-' + label" :disabled="saving"
-                        :aria-keyshortcuts="String(i + 1)" @click="applyEntity(label)">
-                        <i aria-hidden="true"></i>{{ name }}<kbd>{{ i + 1 }}</kbd>
-                      </button>
-                    </div>
-                    <button v-else-if="activeLayer === 'keywords'" class="btn btn-primary"
-                      :disabled="saving || !selectionInfo.item" @click="useSelection">添加关键词</button>
-                    <button v-else class="text-action" @click="$refs.inspector.scrollIntoView({block:'start'})">填写{{ taskNames[activeLayer] }}条目 →</button>
-                  </div>
-
                   </div>
                 </section>
                 <ExtractionRail v-model:hidden="hiddenTags"
                   :show-report="!candidate && !editing && Boolean(reportDocument.snapshot)"
                   @report="viewFrequencies"
-                  v-if="!sourceEditing"
-                  :tasks="['ner','pos','sentiment','intent']"
+                  :tasks="inlineTasks"
+
                   :layers="insightLayers"
                   side="right"
-                  @activate="activeLayer = $event"
+                  @activate="inspectLayer" @edit-layer="openManualLayer"
+                  :editable="canAnnotate && !isHistorical && !current.archived && !processing && !sourceEditing"
                   :active-task="activeLayer"
                   :job-state="editing ? null : candidate?.state"
                   :selected-tasks="effectiveTasks"
                   :source="currentState"
                   @focus="focusInsight"
-                />
+                >
+                  <template #editor>
+                    <LayerReviewEditor v-if="activeManualEditor" :key="(current?.id||'')+':'+(current?.currentRevisionId||'')+':'+activeLayer" :task="activeLayer" :text="displayText"
+                      :items="manualEditorItems" :raw="manualEditorRaw" :segmentation="manualEditorTokens"
+                      :editable="canAnnotate && !isHistorical && !current.archived && !saving" :editing="editing"
+                      @edit="openManualLayer(activeLayer)" @replace="replaceLayerRows" @locate="locateManualRange"/>
+                  </template>
+                </ExtractionRail>
                 <DocumentInsights
                   :graph-focus="graphFocus"
                   v-if="!sourceEditing"
@@ -2209,198 +2432,6 @@ function discardChanges() {
                   :active-task="activeLayer"
                   @focus="focusInsight"
                 />
-                <aside v-if="editing" ref="inspector" class="annotation-inspector">
-                  <fieldset :disabled="saving" class="inspector-controls">
-                    <header>
-                      <h2>{{ taskNames[activeLayer] }} · 条目<span>{{ displayItems.length }}</span></h2>
-                    </header>
-                    <button v-if="editing && activeLayer === 'ner' && entityReview && !draftLayers.ner && !selection"
-                      type="button" class="text-action" @click="importEntityReview">
-                      带入 {{ entityReview.rows.length }} 条{{ entityReview.source === 'local' ? '本地候选（待核对）' : '已定位实体' }}
-                    </button>
-                    <button v-if="editing && activeLayer === 'ner' && !draftLayers.ner && !selection"
-                      type="button" class="text-action" @click="remember('ner'); draftLayers.ner = []">
-                      确认本文无实体
-                    </button>
-                    <KeepAlive v-if="editing"
-                      ><ExtraLayerEditor
-                        :key="activeLayer"
-                        v-if="
-                          !['segmentation', 'keywords', 'pos', 'ner'].includes(
-                            activeLayer,
-                          )
-                        "
-                        :task="activeLayer"
-                        :text="displayText"
-                        :selection="selection"
-                        :existing="
-                          extraEditIndex === null
-                            ? null
-                            : draftLayers[activeLayer]?.[extraEditIndex]
-                        "
-                        @add="addExtra"
-                        @cancel="extraEditIndex = null; clearSelection()"
-                        @pending="pendingExtra"
-                    /></KeepAlive>
-                    <template v-if="editing && activeLayer === 'segmentation'"
-                      ><label class="caption" for="segmentationEditor"
-                        >每行一个词，按原文顺序</label
-                      ><textarea
-                        id="segmentationEditor"
-                        v-model="segmentationInput"
-                        class="form-control segmentation-editor"
-                        rows="12"
-                      ></textarea>
-                      <button v-if="unappliedWords" class="text-action me-3"
-                        @click="segmentationInput = wordInput; actionError = ''">还原输入</button>
-                      <button
-                        class="btn btn-outline-primary mt-3"
-                        :disabled="!unappliedWords"
-                        @click="applySegmentation"
-                      >
-                        应用分词
-                      </button></template
-                    >
-                    <template v-else-if="editing && activeLayer === 'pos'"
-                      ><button
-                        v-if="!draftLayers.pos"
-                        class="btn btn-outline-primary"
-                        :disabled="!draftLayers.segmentation"
-                        @click="createPos"
-                      >
-                        按分词建立词性</button
-                      ><label
-                        v-for="(item, index) in draftLayers.pos || []"
-                        :key="index"
-                        class="pos-editor-row"
-                        ><span>{{
-                          draftLayers.segmentation?.[index]?.itemText
-                        }}</span
-                        ><select
-                          :value="item.label"
-                          @change="changeLabel('pos', index, $event.target.value)"
-                          class="form-select"
-                          :aria-label="`词性 ${index + 1}`"
-                        >
-                          <option disabled value="">选择词性</option>
-                          <option v-for="label in meta?.posLabels" :key="label" :value="label">
-                            {{ labelNames[label] || label }}
-                          </option>
-                        </select></label
-                      ></template
-                    >
-                    <template v-else
-                      ><div v-if="!displayItems.length" class="inspector-empty">
-                        <AppIcon name="layers" /><strong>还没有标注</strong>
-                        <span>{{ ['ner','keywords'].includes(activeLayer)
-                          ? "在正文选取文字，添加实体或关键词。" : "选择原文证据，填写上方条目。" }}</span>
-                      </div>
-                      <div v-if="editing && (displayItems.length > 3 || rowQuery)" class="row-search">
-                        <input v-model="rowQuery" type="search" class="form-control form-control-sm"
-                          aria-label="筛选标注条目" placeholder="按词语或标签筛选" />
-                        <small v-if="rowQuery" role="status">{{ detailRows.length }} 条匹配</small>
-                      </div>
-                      <div v-if="editing" class="annotation-items">
-                        <article
-                          v-for="{ item, index } in detailRows"
-                          :key="item.itemId"
-                          class="annotation-item"
-                          :class="{ focused: focusedIds.includes(item.itemId) }"
-                        >
-                          <button
-                            class="annotation-item-main"
-                            @click="focusInspector(item)"
-                          >
-                            <span class="item-index">{{ index + 1 }}</span
-                            ><span
-                              ><strong>{{ item.itemText }}</strong
-                              ><small v-if="item.label && activeLayer !== 'ner'">{{
-                                entityNames[item.label] ||
-                                labelNames[item.label] ||
-                                item.label
-                              }}</small
-                              ><small
-                                >{{
-                                  activeLayer === "ner"
-                                    ? item.spans.length
-                                      ? "第 " + (item.spans[0].start + 1) + " 字起"
-                                      : "原文未找到"
-                                    : itemFrequency(item) + " 次出现"
-                                }}</small
-                              ></span>
-                            ><span
-                              v-if="activeLayer !== 'ner'" class="annotation-tag"
-                              :class="`tag-${item.label || activeLayer}`"
-                              >{{
-                                item.label ||
-                                (activeLayer === "keywords"
-                                  ? `#${index + 1}`
-                                  : "词")
-                              }}</span
-                            >
-                          </button>
-                          <select v-if="activeLayer === 'ner'" :value="draftLayers.ner[index].label"
-                            class="form-select inline-entity" title="直接修改实体类别" :class="'tag-' + item.label"
-                            aria-label="修改实体标签"
-                            @change="changeLabel('ner', index, $event.target.value); $event.target.value = draftLayers.ner[index].label">
-                            <option v-for="(name,label) in entityNames" :key="label" :value="label">{{ name }}</option>
-                          </select>
-                          <div
-                            v-if="focusedIds.includes(item.itemId)"
-                            class="annotation-item-detail"
-                          >
-                            <p
-                              v-if="item.suggestion !== undefined"
-                              class="correction-detail"
-                            >
-                              建议：{{ item.suggestion || "删除"
-                              }}<small>{{ item.explanation }}</small>
-                            </p>
-                            <span v-for="span in item.spans" :key="span.start"
-                              >{{ span.start }}–{{ span.end }}</span
-                            ><button
-                              v-if="
-                                editing &&
-                                ![
-                                  'segmentation',
-                                  'keywords',
-                                  'ner',
-                                  'pos',
-                                ].includes(activeLayer)
-                              "
-                              class="text-action"
-                              @click="editExtra(index)"
-                            >
-                              编辑条目</button
-                            ><button
-                              v-if="
-                                editing &&
-                                !['segmentation', 'pos'].includes(activeLayer)
-                              "
-                              class="text-action"
-                              @click="removeExtra(index)"
-                            >
-                              移除标注
-                            </button>
-                          </div>
-                        </article>
-                      </div></template
-                    >
-                    <footer class="inspector-footer">
-                      <div
-                        v-for="(name, label) in entityNames"
-                        v-show="activeLayer === 'ner'"
-                        :key="label"
-                      >
-                        <i :class="`entity-dot entity-${label}`"></i>{{ name }}
-                      </div>
-                      <span v-if="activeLayer !== 'ner'"
-                        >{{ taskNames[activeLayer] }} ·
-                        人工草稿</span
-                      >
-                    </footer>
-                  </fieldset>
-                </aside>
               </div>
             </template>
             <template v-else-if="page === 'jobs'"
@@ -2427,15 +2458,16 @@ function discardChanges() {
                 </button>
               </div>
               <template v-else
-                ><nav
+                ><div class="queue-controls">
+                <nav
                   class="job-tabs nav nav-pills"
                   :class="{ completed: jobTab === 'completed' }"
                   aria-label="任务分类"
                 >
                   <button
                     v-for="[id, label] in [
-                      ['pending', '进行中'],
-                      ['completed', '已结束'],
+                      ['pending', '待操作'],
+                      ['completed', '已完成'], ['all','全部'],
                     ]"
                     :key="id"
                     class="nav-link"
@@ -2447,12 +2479,18 @@ function discardChanges() {
                     <small>{{
                       batches.filter(
                         (job) =>
-                          (!activeJob(job)) === (id === "completed"),
+                          inJobTab(job, id),
                       ).length
                     }}</small>
                   </button>
                 </nav>
-                <section class="surface task-list compact-table-wrap">
+                <nav v-if="jobPages > 1" class="queue-pages" aria-label="任务分页">
+                  <button class="btn" :disabled="jobPage === 1" @click="jobPage--">上一页</button>
+                  <span>{{ jobPage }} / {{ jobPages }}</span>
+                  <button class="btn" :disabled="jobPage === jobPages" @click="jobPage++">下一页</button>
+                </nav>
+                </div>
+                <section class="surface task-list compact-table-wrap" :key="jobPage">
                   <p v-if="!visibleJobs.length" class="muted p-4 mb-0">
                     此分类暂无任务。
                   </p>
@@ -2466,15 +2504,9 @@ function discardChanges() {
                       </tr>
                     </thead>
                     <tbody>
-                      <tr v-for="job in visibleJobs" :key="job.id">
+                      <tr v-for="job in pageJobs" :key="job.id">
                         <td>
-                          <details v-if="job.items.length>1" class="task-batch">
-                            <summary><AppIcon name="jobs"/> {{job.title}} · {{job.done}}/{{job.items.length}}</summary>
-                            <div v-for="item in job.items" :key="item.id">
-                              <i class="sheet-icon"/><button class="table-title" @click="openCandidate(item.id)">{{item.title}}</button>
-                              <LayerStatus :job="item"/>
-                            </div>
-                          </details>
+                          <TaskBatch v-if="job.items.length > 1" :job="job" @open="openCandidate"/>
                           <button v-else class="table-title" @click="openCandidate(job.id)"><i class="sheet-icon"/>{{job.title}}</button>
                         </td>
                         <td>{{ timestamp(job.createdAt) }}</td><td>{{ job.provider }}</td>
@@ -2599,15 +2631,19 @@ function discardChanges() {
             <div class="selected-list" :class="{unfold:expandedTargets}"><div>
               <div class="job-line" v-for="item in modelTargets" :key="item.id"><i class="sheet-icon"/>{{item.title}}</div>
             </div></div>
-            <small v-if="retryPlan">{{retryPlan.summary}}</small>
+            <small v-if="retryPlan?.verified">{{retryPlan.summary}}</small>
+            <small v-else-if="retryPlanBusy" role="status">正在核对可保留图层与补跑范围…</small>
+            <p v-else-if="retryPlanError" class="inline-error" role="alert">{{ retryPlanError }}
+              <button type="button" class="text-action" @click="loadRetryPlan">重新核对</button>
+            </p>
           </div>
-          <fieldset v-if="!retryTarget" :disabled="modelBusy" class="annotation-dialog-field">
-            <legend>标注方式</legend>
-            <select :value="annotationMode" class="form-select" aria-label="标注方式" @change="changeAnnotationMode($event.target.value)">
+          <fieldset :disabled="modelBusy" class="annotation-dialog-field">
+            <legend>{{ retryTarget ? "本次补跑方式" : "标注方式" }}</legend>
+            <select :value="dialogMode" class="form-select" :aria-label="retryTarget ? '本次补跑方式' : '标注方式'" @change="changeAnnotationMode($event.target.value)">
               <option v-for="(label, key) in annotationModeLabels" :key="key" :value="key">{{ label }}</option>
             </select>
           </fieldset>
-          <p v-else class="caption">沿用原标注方式：{{ annotationModeLabels[retryTarget.request?.mode || "hybrid"] }}</p>
+          <p v-if="retryTarget" class="caption">上次使用「{{ annotationModeLabels[retryTarget.request?.mode || "hybrid"] }}」。本次选择不影响下次新建标注。</p>
           <fieldset v-if="!retryTarget" :disabled="modelBusy" class="annotation-dialog-field">
             <legend class="visually-hidden">标注图层</legend>
             <div class="task-presets"><strong>标注图层 · {{selectedTasks.length}}</strong>
@@ -2627,29 +2663,30 @@ function discardChanges() {
                   class="form-check-input"
                   :value="task"
                   :disabled="!enabledLayerKeys.includes(task)"
-                /><AppIcon :name="task" />{{ name }}</label
+                /><AppIcon :name="task" /><span>{{ name }}</span></label
               >
             </div>
+            <p v-if="annotationMode === 'local'" class="caption">词性会同时返回分词。自动标注结果可在保存前核对和修改。</p>
           </fieldset>
-          <fieldset v-if="!retryTarget && !localOnly" :disabled="modelBusy" class="annotation-dialog-field">
+          <fieldset v-if="(!retryTarget || retryPlan?.verified) && !localOnly" :disabled="modelBusy" class="annotation-dialog-field">
             <legend>模型供应商</legend>
             <p v-if="!modelPreferences.providers.length" class="muted">
               请先在设置中配置模型供应商。
             </p>
-            <ModelPicker v-model="provider" :providers="modelPreferences.providers" @configure="modelDialog.close();settingsTab='model';openSettings()"/>
+            <ModelPicker v-model="dialogProvider" :providers="modelPreferences.providers" @configure="modelDialog.close();settingsTab='model';openSettings()"/>
           </fieldset>
-          <p v-if="localOnly" class="caption">仅在服务端本地处理，原文不会发送到第三方模型。</p>
-          <div v-else class="consent-panel">
+          <p v-if="(!retryTarget || retryPlan?.verified) && localOnly" class="caption">仅在服务端本地处理，原文不会发送到第三方模型。</p>
+          <div v-else-if="!retryTarget || retryPlan?.verified" class="consent-panel">
             <strong v-if="retryPlan?.destination">{{ retryPlan.destination }}</strong
             ><label class="checkbox-label caption"
               ><input
-                v-model="remoteConsent" :disabled="modelBusy"
+                v-model="dialogOptions.remoteConsent" :disabled="modelBusy"
                 type="checkbox"
                 class="form-check-input"
               />同意向所选模型发送文本</label
             >
-            <label v-if="!retryTarget && selectedTasks.some(task => task !== 'paragraphs')" class="checkbox-label caption">
-              <input v-model="autoRepair" :disabled="modelBusy" type="checkbox" class="form-check-input" />
+            <label class="checkbox-label caption">
+              <input v-model="dialogOptions.autoRepair" :disabled="modelBusy || !dialogOptions.remoteConsent" type="checkbox" class="form-check-input" />
               校验失败时补跑一次，可能额外计费
             </label>
           </div>
@@ -2668,7 +2705,7 @@ function discardChanges() {
           ><button
             class="btn btn-primary"
             :disabled="
-              modelBusy || (!localOnly && !retryTarget && !modelPreferences.providers.length)
+              modelBusy || (retryTarget && !retryPlan?.verified) || (!localOnly && !modelPreferences.providers.length)
             "
           >
             {{
@@ -2679,7 +2716,8 @@ function discardChanges() {
       </form>
     </dialog>
     <dialog
-      ref="settingsDialog"
+      ref="settingsDialog" @click="outsideDialog($event, closeSettings)"
+      @close="settingsOpen = false"
       class="workspace-dialog settings-dialog"
       @cancel.prevent="closeSettings"
     >
@@ -2701,7 +2739,7 @@ function discardChanges() {
         </header>
         <div class="dialog-body settings-body">
           <nav class="settings-tabs" aria-label="设置导航">
-            <div class="settings-links"><a href="/" target="_blank">Smark · v{{version}}</a><span role="status" v-if="settingsBusy">保存中</span><a href="https://github.com/Ceeyu-iooi/Semanote-Agent" aria-label="GitHub 项目主页" target="_blank" rel="noopener"><svg width="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.5 15.6c.4.1.55-.17.55-.39v-1.5c-2.23.48-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.32-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .68-.22 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.08-1.87 3.75-3.66 3.95.29.25.55.74.55 1.5v2.2c0 .22.15.49.55.39A8 8 0 0 0 8 0"/></svg></a></div><label class="settings-search"
+            <div class="settings-links"><a href="/" target="_blank">Smark · v{{version}}</a><span role="status" v-if="settingsBusy">保存中</span><a href="https://github.com/Ceeyu-iooi/Smark" aria-label="GitHub 项目主页" target="_blank" rel="noopener"><svg width="18" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.5 15.6c.4.1.55-.17.55-.39v-1.5c-2.23.48-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.32-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .68-.22 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.08-1.87 3.75-3.66 3.95.29.25.55.74.55 1.5v2.2c0 .22.15.49.55.39A8 8 0 0 0 8 0"/></svg></a></div><label class="settings-search"
               ><span class="visually-hidden">搜索设置</span
               ><input
                 v-model="settingsSearch"
@@ -2722,35 +2760,29 @@ function discardChanges() {
               无匹配设置
             </p>
           </nav>
-          <div class="settings-content" :key="settingsTab">
+          <div v-if="settingsOpen" class="settings-content" :key="settingsTab">
 
-            <div v-if="settingsTab === 'general'" class="settings-fields">
-              <div class="settings-row">
-                <div><strong>当前模型</strong><p>用于下一次自动标注。默认模型可在模型 API 中更改。</p></div>
-                <ModelPicker v-model="provider" :providers="modelPreferences.providers" @configure="settingsTab = 'model'"/>
-              </div>
-              <div class="settings-row">
-                <div>
-                  <strong>当前账户</strong>
-                  <p>
-                    {{
-                      sessionUser?.displayName ||
-                      sessionUser?.username ||
-                      "本机用户"
-                    }}
-                  </p>
+            <div v-if="settingsTab === 'general'" class="settings-fields account-general">
+              <section aria-labelledby="account-section-title">
+                <h4 id="account-section-title">账户</h4>
+                <AvatarPicker/>
+                <div class="settings-row account-detail">
+                  <strong>{{sessionUser?.authEnabled?'当前会话':'本机单人模式'}}</strong>
+                  <button v-if="sessionUser?.authEnabled" :disabled="accountBusy" type="button"
+                    class="button secondary" @click="switchAccount">退出登录</button>
                 </div>
-
-              </div>
-              <AvatarPicker/>
-              <div class="settings-row">
-                <div>
+              </section>
+              <section aria-labelledby="workspace-section-title">
+                <h4 id="workspace-section-title">工作区</h4>
+                <div class="settings-row account-detail">
+                  <strong>当前模型</strong>
+                  <ModelPicker v-model="provider" :providers="modelPreferences.providers" @configure="settingsTab = 'model'"/>
+                </div>
+                <div class="settings-row account-detail">
                   <strong>开发者中心</strong>
-                  <p>设计规范、系统架构与真实 Git 时间轴</p>
+                  <a class="button secondary" href="/developer" aria-label="打开开发者中心">打开</a>
                 </div>
-                <a class="button secondary" href="/developer">打开开发者中心</a>
-              </div>
-
+              </section>
             </div>
             <div
               v-else-if="settingsTab === 'shortcuts'"
@@ -2789,6 +2821,7 @@ function discardChanges() {
               class="settings-fields"
             >
               <div class="settings-row"><span>模式</span><ThemeToggle previews /></div>
+              <MaterialChooser />
               <label
                 >文字大小
                 <select

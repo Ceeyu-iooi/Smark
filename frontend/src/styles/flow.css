@@ -34,7 +34,7 @@ body dialog:not(.settings-dialog) :is(header,footer){border-color:transparent;pa
 body dialog:not(.settings-dialog) footer{display:flex;gap:12px;justify-content:flex-end;align-items:center}
 body dialog h2{font-size:20px}
 body :is(dialog,.entry-card) :is(.form-control,.form-select){background-color:color-mix(in srgb,var(--raised) 96%,var(--text));border:1px solid transparent;box-shadow:inset 0 0 0 1px #7183a012;border-radius:12px;padding:10px 14px}
-body :is(input,textarea,select):not([type=checkbox]):focus-visible,body dialog .form-control:focus{outline:none!important;border-color:#849aff99;box-shadow:0 0 0 3px #7595ff20!important}
+body :is(input,textarea,select):not([type=checkbox],.annotation-chat textarea):focus-visible,body dialog .form-control:focus{outline:none!important;border-color:#849aff99;box-shadow:0 0 0 3px #7595ff20!important}
 body .flow-operation{width:min(440px,94vw);padding:24px;overflow-wrap:anywhere}
 .flow-operation label{margin-top:16px}
 body dialog.flow-operation footer{padding:12px 0 0}
@@ -51,9 +51,9 @@ body dialog.flow-operation footer{padding:12px 0 0}
 .concise .library-row-title{display:none}
 .library-list.concise .library-row{align-items:center;padding:6px}
 .concise .library-row-meta{white-space:nowrap;font-size:11px}
-.library-list .library-state[data-state]{border-radius:7px;background:#fff2d9;color:#855609;padding:2px 6px}
-.library-list .library-state[data-state=已保存]{background:#e4f8ee;color:#137051}
-.library-list .library-state[data-state=标注中]{background:#e7efff;color:#275abb}
+.library-panel .library-state[data-state]{border-radius:7px;background:#fff2d9;color:#855609;padding:2px 6px}
+.library-panel .library-state[data-state=已保存]{background:#e4f8ee;color:#137051}
+.library-panel .library-state[data-state=标注中]{background:#e7efff;color:#275abb}
 body .batch-tools button{padding:6px 10px}
 @media(max-width:1150px){.concise .library-row-meta>span:first-child{max-width:64px;overflow:hidden}}
 .toast-stack>div{transition:opacity .2s,scale .2s}
@@ -63,7 +63,7 @@ body .batch-tools button{padding:6px 10px}
 .toast-stack>div.warn svg:first-child{color:#d35c23}
 /* Floating navigation and status surfaces */
 body .developer-shell .developer-topbar{display:flex;pointer-events:none;justify-content:center;align-items:center;gap:12px;background:none;border:0;box-shadow:none;padding:10px 14px;min-height:72px}
-.developer-topbar .product-brand{display:none!important}
+.developer-topbar .product-brand{display:flex;pointer-events:auto;flex:none;text-decoration:none}
 body .developer-topbar :is(.developer-navigation,.theme-switch,.developer-return){pointer-events:auto;position:relative;flex:none;background:var(--raised);border-radius:40px;padding:5px;box-shadow:0 4px 18px #13213b10,0 1px 4px #13213b0d;border:1px solid var(--line);white-space:nowrap}
 body .developer-topbar .developer-navigation{top:auto;flex:0 1 auto;width:max-content;max-width:100%;min-width:0;overflow:auto;scrollbar-width:none}
 body .developer-topbar .developer-return{margin:0;padding:11px 16px;color:var(--text)}

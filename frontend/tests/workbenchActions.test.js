@@ -55,7 +55,7 @@ test("原文和人工编辑优先于候选，不能重复写入或跳过冲突�
   feedback({ ...manual, document: { ...document, permissions: { annotate: false } } }, /权限/);
   const source = { candidate, sourceEditing: true, sourceChanged: true };
   assert.deepEqual(action(source), { kind: "source" });
-  feedback({ ...source, sourceChanged: false }, /无需重复提交/);
+  assert.deepEqual(action({ ...source, sourceChanged: false }), { kind: "source" });
   feedback({ ...source, sourceConflict: true }, /核对/);
   feedback({ ...source, document: { ...document, permissions: { editSource: false } } }, /权限/);
   for (const view of [manual, source, { candidate }]) feedback({ ...view, busy: true }, /正在保存/);

@@ -40,7 +40,7 @@ python -B tools/verify_initialization.py --audit-data --expect-git
 
 ## 发布与恢复
 
-目标公开仓库为 [Ceeyu-iooi/Semanote-Agent](https://github.com/Ceeyu-iooi/Semanote-Agent)。main、develop 和带说明标签 v0.1.0-docs.1 应指向同一个初始化提交。GitHub 分支保护未配置，本轮通过工作规范和 PR 模板约束后续 GitFlow，不宣称已经启用强制审批。
+目标公开仓库为 [Ceeyu-iooi/Smark](https://github.com/Ceeyu-iooi/Smark)。main、develop 和带说明标签 v0.1.0-docs.1 应指向同一个初始化提交。GitHub 分支保护未配置，本轮通过工作规范和 PR 模板约束后续 GitFlow，不宣称已经启用强制审批。
 
 为避免提交自身摘要的循环，本报告不嵌入自身提交 SHA。最终提交、远程 refs 和推送后的工作区检查结果记录在本机 profile/initialization-receipt.json；没有回执时不能仅凭本报告宣称远程发布已核验。可用 `git ls-remote origin` 独立核对。初始化标签作为本次唯一必要恢复基线，不保留重复仓库或原件副本。
 

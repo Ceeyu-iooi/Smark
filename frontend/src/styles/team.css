@@ -6,7 +6,7 @@
 .sidebar .nav-link.active :is(svg,.nav-meta) {color:inherit}
 .sidebar-actions .nav-link:not(.active):hover {background:var(--bg-hover)}
 .sidebar .project-switcher-name {font:600 22px/1.2 "Segoe UI Variable Display","Trebuchet MS",sans-serif; letter-spacing:-.7px}
-.workspace-app .sidebar .project-switcher img {width:32px;height:32px}
+.workspace-app .sidebar .project-switcher img {width:42px;height:42px}
 .workspace-app .sidebar .icon-button,.workspace-app .sidebar-toggle,.sidebar .menu-anchor>button {box-shadow:none; border:0; background:transparent; border-radius:8px; height:32px; min-height:32px; width:32px; padding:6px}
 .workspace-app .sidebar .icon-button:hover,.workspace-app .sidebar-toggle:hover,.sidebar .menu-anchor>button:hover {background:var(--bg-hover)}
 .workspace-app .workspace-navigation {justify-content:center; gap:12px}
@@ -19,9 +19,15 @@
 .avatar-picker button {padding:3px;border:1px solid transparent; border-radius:50%; background:transparent}
 .avatar-picker button:hover {background:var(--accent-soft)}
 .avatar-picker button[aria-pressed=true] {border-color:var(--accent); box-shadow:0 0 0 2px var(--accent-soft)}
+@media(max-width:760px){.rail-handle{display:none}}
 @media(min-width:761px) {
   .workspace-app {transition:grid-template-columns .24s ease}
-  .workspace-app > .sidebar {width:240px; transition:transform .24s ease,visibility .24s; background:var(--sidebar)}
+  .workspace-app.rail-drag {transition:none;user-select:none;cursor:col-resize}
+  .workspace-app > .sidebar:not(.is-collapsed) {position:relative}
+  .rail-handle {position:absolute;right:-5px;inset-block:0;z-index:3;width:10px;cursor:col-resize;touch-action:none}
+  .rail-handle::after{content:"";display:block;margin:5vh auto;width:3px;height:90%;background:var(--accent);opacity:0;border-radius:6px;transition:opacity .18s}
+  .rail-handle:is(:hover,:focus-visible)::after,.rail-drag .rail-handle::after{opacity:.55}
+  .workspace-app > .sidebar {width:var(--rail-width,240px); transition:transform .24s ease,visibility .24s; background:var(--sidebar)}
   .workspace-app > .sidebar.is-collapsed {transform:translateX(-102%);pointer-events:none}
   .workspace-app > .sidebar.is-peeking {position:fixed; inset:8px auto 8px 8px; height:auto; transform:none; visibility:visible; pointer-events:auto; border:1px solid var(--line); border-radius:16px; box-shadow:0 12px 42px #13172926;z-index:60}
   .workspace-app.sidebar-collapsed .workspace-navigation .sidebar-toggle {position:absolute;left:12px}
@@ -56,7 +62,7 @@
 .team-counts,.model-logs .log-summary,.usage-shares {display:grid; grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:20px 0}
 .workspace-app .model-logs .log-summary,.settings-dialog .model-logs .log-summary {grid-template-columns:repeat(5,minmax(0,1fr))}
 .team-counts article,.member-table,.usage-shares section,.model-logs .usage-dashboard,.model-logs .log-summary article,.collaboration-forms form,.collaboration-view .table-responsive {
-  padding:20px; border-radius:16px; border:1px solid var(--line); background:var(--raised);box-shadow:var(--paper-shadow);min-width:0;transition:transform .18s,box-shadow .18s,border-color .18s
+  padding:20px; border-radius:16px; border:1px solid var(--line); background:var(--raised);box-shadow:var(--paper-shadow);min-width:0;overflow-wrap:anywhere;transition:transform .18s,box-shadow .18s,border-color .18s
 }
 .model-logs .log-summary article:first-child,.member-table {border-color:var(--paper-edge)}
 .model-logs .log-summary article:nth-child(n) {grid-column:auto;display:flex;align-items:flex-start;flex-direction:column;gap:8px;overflow-wrap:anywhere}
@@ -101,6 +107,10 @@
  .usage-shares {grid-template-columns:minmax(0,1fr)}
 }
 @container (max-width:620px) {
+ .team-counts,.workspace-app .model-logs .log-summary,.settings-dialog .model-logs .log-summary {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .team-counts article,.model-logs .log-summary article {padding:12px}
+}
+@media (max-width:620px) {
  .team-counts,.workspace-app .model-logs .log-summary,.settings-dialog .model-logs .log-summary {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
  .team-counts article,.model-logs .log-summary article {padding:12px}
 }
