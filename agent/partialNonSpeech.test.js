@@ -74,12 +74,18 @@ test("independently verified local candidate wins over conflicting remote candid
   assert.equal(assembleNonSpeechDraft("ner",text,{remote:[...l,...r]}).source,"manual");
 });
 
-test("real local bridge produces editable failed-layer manual entry without transport",()=>{
+test("real local bridge publishes scanned empty layers but keeps missing tools retryable",()=>{
   const request={requestId:"wire",revisionId:"bound",text:"𠀀𠀁。",mode:"local",tasks:["ner","semantic","events"]};
   const p=spawnSync(process.execPath,["agent/bridge.mjs"],{input:JSON.stringify({action:"annotate",request,remoteConsent:false}),
     env:{...process.env,SMARK_UIE_HINTS:"0",SMARK_DUAL_NLP:"0"},encoding:"utf8"});
   assert.equal(p.status,0,p.stdout+p.stderr);
   const r=JSON.parse(p.stdout);validateResponse(request,r);assert.equal(r.execution.networkCalls,0);
-  assert.deepEqual(Object.keys(r.editableDraft.tasks).sort(),["events","ner","semantic"]);
-  for(const d of Object.values(r.editableDraft.tasks))assert.equal(d.source,"manual");
+  assert.equal(r.editableDraft,undefined);
+  assert.equal(r.layers.ner.status,"failed");
+  assert.equal(r.layers.ner.error.code,"localNlpUnavailable");
+  for(const task of ["events","semantic"]){
+    assert.equal(r.layers[task].status,"success");
+    assert.deepEqual(r.layers[task].result.items,[]);
+    assert.equal(r.layers[task].attempts.at(-1).source,"abstained");
+  }
 });

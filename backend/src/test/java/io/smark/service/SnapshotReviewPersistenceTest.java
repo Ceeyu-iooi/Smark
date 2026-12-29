@@ -137,9 +137,23 @@ class SnapshotReviewPersistenceTest extends SnapshotReviewFixture {
             .put("mode","local").put("text",oldText);
         oldRequest.putArray("tasks").add("intent").add("sentiment");
         ObjectNode oldReceipt=(ObjectNode)bridge.invoke(Map.of("action","annotate","request",oldRequest),false);
-        assertTrue(oldReceipt.path("partialSpeechReview").path("tasks").isObject());
+        assertEquals("success", oldReceipt.path("status").asText());
+        assertFalse(oldReceipt.has("editableDraft"));
+        // Recreate the pre-upgrade wire shape from the same grounded rows.
+        var oldTasks=oldReceipt.putObject("partialSpeechReview").put("revisionId","legacy-r2")
+            .put("textHash",WorkspaceService.fingerprint(oldText)).putObject("tasks");
+        for (String task:List.of("sentiment","intent")) {
+            var layer=(ObjectNode)oldReceipt.path("layers").path(task);
+            var part=oldTasks.putObject(task).put("source","local");
+            part.set("items",layer.path("result").path("items"));
+            part.putArray("missing").addObject().put("start",9).put("end",12);
+            layer.putNull("result").put("status","failed").putObject("error").put("code","localNoEvidence");
+            var attempts=(ArrayNode)layer.path("attempts");
+            attempts.remove(attempts.size()-1);
+        }
+        oldReceipt.put("status","failed");
         assertEquals(0,oldReceipt.path("execution").path("networkCalls").asInt());
-        oldReceipt.remove("editableDraft");
+
         db.update("INSERT INTO annotationJob(id,documentId,revisionId,provider,state,requestJson,responseJson,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?)",
             oldId,"legacy","legacy-r2","local",oldReceipt.path("status").asText(),oldRequest.toString(),oldReceipt.toString(),now,now);
         var oldBody=mapper.createObjectNode().put("rowVersion",((Number)workspace.document("legacy").get("rowVersion")).longValue())
@@ -157,6 +171,16 @@ class SnapshotReviewPersistenceTest extends SnapshotReviewFixture {
         var historicConfirmed=submit("legacy",oldBody,200);
         assertEquals(0,SnapshotReviewState.pending(historicConfirmed.path("snapshot").path("reviewState"),"intent"));
         assertEquals(1,SnapshotReviewState.pending(historicConfirmed.path("snapshot").path("reviewState"),"sentiment"));
+        // A new explicit edit must not silently inherit invisible pending
+        // checks. Prior history and the original job remain untouched.
+        oldBody.remove("reviewState");
+        oldBody.put("directSave",true).put("rowVersion",historicConfirmed.path("rowVersion").asLong());
+        submit("legacy",oldBody,400);
+        oldBody.putObject("layers").putArray("sentiment").addObject()
+            .put("itemText","这个产品太难用了！").put("occurrence",0).put("label","NEGATIVE");
+        var current=submit("legacy",oldBody,200);
+        assertFalse(current.path("snapshot").has("reviewState"));
+        assertEquals(1,current.path("snapshot").path("layers").path("sentiment").path("result").path("items").size());
         assertEquals(oldReceipt,mapper.readTree(db.queryForObject("SELECT responseJson FROM annotationJob WHERE id=?",String.class,oldId)));
 
     }

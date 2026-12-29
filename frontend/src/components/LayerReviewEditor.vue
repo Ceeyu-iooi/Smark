@@ -1,13 +1,11 @@
 <script setup>
 import { computed, nextTick, ref, watch } from "vue";
-import { issueNames, layerLabels, roleNames, sourceSelection } from "../editableReview.js";
+import { layerLabels, roleNames, sourceSelection } from "../editableReview.js";
 import { taskNames, entityNames, labelNames } from "../api.js";
 import { parseWords } from "../manualDraft.js";
-const props=defineProps({task:String,text:String,items:Array,raw:Array,issues:Array,editable:Boolean,editing:Boolean,segmentation:Array,pickedIssue:Object});
-const emit=defineEmits(["edit","replace","locate","confirm"]);
+const props=defineProps({task:String,text:String,items:Array,raw:Array,editable:Boolean,editing:Boolean,segmentation:Array});
+const emit=defineEmits(["edit","replace","locate"]);
 const chars=computed(()=>Array.from(props.text));
-const issues=computed(()=>props.issues||[]);
-const pending=computed(()=>issues.value.filter(i=>!i.reviewed).length);
 const name=code=>entityNames[code]||labelNames[code]||code;
 const labelOptions=computed(()=>layerLabels[props.task]);
 const limit=ref(12),form=ref(null),formError=ref(""),partition=ref(""),partitionOpen=ref(false);
@@ -24,20 +22,17 @@ watch(form, async value=>{
   node.scrollIntoView({block:node.offsetHeight>window.innerHeight/2 ? "start" : "center",behavior:"instant"});
 });
 function ensureEditing(){if(!props.editing)emit("edit");}
-function newForm(issue){
+function newForm(){
   if(!ordinary()) {
     ensureEditing();
     if(props.task!=="pos")openPartition();
     return;
   }
-  const existingIndex=issue&&props.items?.findIndex(item=>item.spans?.some(s=>s.start===issue.start&&s.end===issue.end));
-  if(Number.isInteger(existingIndex)&&existingIndex>=0){existing(existingIndex);return;}
   ensureEditing();
   formError.value="";
-  form.value={index:-1,start:issue?.start??null,end:issue?.end??null,label:"",suggestion:"",explanation:"",roles:[]};
+  form.value={index:-1,start:null,end:null,label:"",suggestion:"",explanation:"",roles:[]};
   if(props.task==="relations")form.value.roles=["subject","object"].map(key=>({key,start:null,end:null}));
 }
-watch(()=>props.pickedIssue,issue=>{if(issue&&props.editable)newForm(issue);},{immediate:true});
 function existing(index){
   ensureEditing();
   const row=props.items[index],span=row.spans?.[0];if(!span)return;
@@ -116,11 +111,8 @@ const caption=item=>name(item.label)||"";
 </script>
 <template>
   <section class="layer-review-editor">
-    <strong v-if="issues.length">{{ pending ? "生成完成 · 待复核" : "已人工核对" }}</strong>
-    <strong v-else>{{ taskNames[task] }} · 人工标注</strong>
-    <p v-if="pending" class="caption">{{ issues.length-pending }} 处已核对 · {{ pending }} 处待复核。可先保存现有结果。</p>
-    <p v-else-if="issues.length" class="caption">共 {{ issues.length }} 处，均已核对。</p>
-    <p v-else class="caption">选择原文位置或直接填写证据，编辑后由保存操作确认。</p>
+    <strong>{{ taskNames[task] }} · 人工标注</strong>
+    <p class="caption">选择原文位置或直接填写证据，编辑后由保存操作确认。</p>
     <form v-if="editable && form" ref="rangeForm" class="manual-review-form" @submit.prevent="submit">
       <p v-if="formError" role="alert" class="caption">{{ formError }}</p>
       <p class="caption">原文位置（0 起始、含起点不含终点；emoji 为一个字符）</p>
@@ -147,19 +139,6 @@ const caption=item=>name(item.label)||"";
       </template>
       <button class="text-action" type="submit">应用修改</button><button type="button" class="text-action" @click="form=null">取消</button>
     </form>
-    <section v-if="issues.length" class="review-issues">
-      <article v-for="(issue,index) in issues.slice(0,limit)" :key="issue.start+':'+issue.end+':'+issue.reason" class="review-issue">
-        <button type="button" class="evidence-entry" @click="emit('locate',issue)">
-          <small>{{ issue.reviewed?'已核对':issueNames[issue.reason] }} · {{ issue.start+1 }}–{{ issue.end }}</small>
-          <span>{{ rangeLabel(issue.start,issue.end) }}</span>
-        </button>
-        <div v-if="editable" class="review-actions">
-          <button type="button" class="text-action" @click="newForm(issue)">标注此处</button>
-          <button type="button" class="text-action" @click="emit('confirm',{issue,reviewed:!issue.reviewed})">{{ issue.reviewed?'恢复待核对':'确认无误' }}</button>
-        </div>
-      </article>
-      <button v-if="issues.length>limit" type="button" class="text-action" @click="limit+=12">显示更多疑点</button>
-    </section>
     <template v-if="editable">
       <button v-if="['segmentation','paragraphs'].includes(task)" type="button" class="text-action" @click="openPartition">修改{{ taskNames[task] }}</button>
       <template v-else-if="task==='pos'">
@@ -190,7 +169,7 @@ const caption=item=>name(item.label)||"";
   </section>
 </template>
 <style scoped>
-.review-issues,.review-items{max-height:min(38vh,320px);overflow:auto;margin-block:8px;}
+.review-items{max-height:min(38vh,320px);overflow:auto;margin-block:8px;}
 .review-issue{border-top:1px solid var(--line);padding:6px 0;}
 .evidence-entry{display:grid;width:100%;text-align:left;border:0;background:none;color:var(--text);padding:3px;}
 .evidence-entry span{overflow-wrap:anywhere;white-space:pre-wrap;max-height:4.4em;overflow:auto;}
