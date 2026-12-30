@@ -51,7 +51,8 @@ import { localItems, localTasks } from "./localAnnotation.js";
 import { alignCorrections, recordEntities, recordKeywords, recordSemantics, structuredRecord } from "./recordAlignment.js";
 import { hasLocalSixLayer, localSixItems, localSpeechPartial } from "./localSixLayers.js";
 import {draftTransportFailures,speechEditableDraft, unresolvedDraft} from "./editableDraft.js";
-import {partialSpeechTasks, modelPartialSpeech, assemblePartialSpeech, sentenceRanges} from "./partialSpeechReview.js";
+import {partialSpeechTasks, modelPartialSpeech, assemblePartialSpeech, sentenceRanges,
+  indexedSentenceReview, modelSentenceReview, modelSentenceGaps} from "./partialSpeechReview.js";
 import { nonFactualContext } from "./localStructure.js";
 import {assembleNonSpeechDraft,modelPartialSemantic,nonSpeechTasks} from "./partialNonSpeech.js";
 import {localPartialAssertions} from "./localAssertionItems.js";
@@ -535,8 +536,8 @@ function assertionReviewFromCitation(task,raw,item,text) {
 
 /** Optional exact-source positions for a rejected literal role. Nothing
  * returned here is an assertion or used to choose a role. */
-function roleOccurrenceDraft(task,raw,text,sentences,hints,reason) {
-  if(smarkEnv("ROLE_POSITION_REVIEW")==="0" || !raw || !roleReviewReasons.has(reason))return;
+function roleOccurrenceDraft(task,raw,text,sentences,hints,reason,encodedEvent=false) {
+  if(smarkEnv("ROLE_POSITION_REVIEW")==="0" || !raw || (!encodedEvent && !roleReviewReasons.has(reason)))return;
   try {
     const label=assertionLabel(raw.label), chars=Array.from(text);
     if(chars.length>2000 || typeof raw.itemText!=="string" || Array.from(raw.itemText).length>650)return;
@@ -585,12 +586,32 @@ function roleOccurrenceDraft(task,raw,text,sentences,hints,reason) {
   }catch{/* optional diagnostics never alter the original failure */}
 }
 
+// Some joint completions serialize just the roles object a second time.
+// Never repair the event or parse partial JSON. Keep the strict failure and
+// defer repeated literals until the final segmentation is available.
+function encodedEventLocations(row,raw,text,sentences) {
+  if(!Array.isArray(row) || row.length!==3 || !Number.isSafeInteger(row[0]) ||
+      !raw || row[0]!==raw.sentenceIndex || row[1]!==raw.label || row[2]!==raw.roles ||
+      typeof raw.roles!=="string" || raw.roles.length>1024 || !raw.roles.startsWith("{"))return;
+  try{
+    const roles=JSON.parse(raw.roles);
+    if(!roles || Object.keys(roles).length!==2 || JSON.stringify(roles)!==raw.roles ||
+        !["subject","object"].every(k=>Array.isArray(roles[k])&&roles[k].length===1&&
+          typeof roles[k][0]==="string"))return;
+    const draft=roleOccurrenceDraft("events",{...raw,roles},text,sentences,[],"invalidRoles",true);
+    if(!draft || draft.label!==raw.label || draft.roles.length!==2)return;
+    if(materializeRoleOccurrenceRow(draft,text,true))return {draft,repeated:false};
+    if(draft.roles.some(r=>positions(draft.citation.itemText,r.itemText).length>1))
+      return {draft,repeated:true};
+  }catch{/* Unknown or malformed role formats are not reviewable. */}
+}
+
 /** Publish only diagnostic counts to execution. For pure-model failures a
  * separate, bounded exact-evidence receipt is eligible for manual review. */
-function assertionDiagnostics(task, payload, text, sentences, hints, judicial, clauses, modelOnly) {
+function assertionDiagnostics(task, payload, text, sentences, hints, judicial, clauses, modelOnly, includeModelReview) {
   const supplied=payload?.[task];
   if(!Array.isArray(supplied) || !supplied.length) return;
-  const good=new Set(), issues={}, review=[], roleOptions=[];
+  const good=new Set(), issues={}, review=[], roleOptions=[], encodedOptions=[], repeatedOptions=[];
   const chars=modelOnly?Array.from(text):null;
   let rejected=0;
   for(const row of supplied.slice(0,assertionDiagnosticLimit)){
@@ -608,6 +629,13 @@ function assertionDiagnostics(task, payload, text, sentences, hints, judicial, c
       const code=typeof error.code==="string" && /^[a-z][a-zA-Z0-9]{0,60}$/u.test(error.code)
         ? error.code : "invalidAnnotation";
       issues[code]=(Object.hasOwn(issues,code)?issues[code]:0)+1;
+      if(includeModelReview && task==="events" && code==="invalidRoles" && !Object.hasOwn(payload,"evidence") &&
+         encodedOptions.length<roleReviewLimit && smarkEnv("ROLE_POSITION_REVIEW")!=="0"){
+        const option=encodedEventLocations(row,raw,text,sentences);
+        if(option?.repeated){
+          if(repeatedOptions.length<roleReviewLimit)repeatedOptions.push(option.draft);
+        }else if(option)encodedOptions.push(option.draft);
+      }
       if(roleOptions.length<roleReviewLimit){
         const draft=roleOccurrenceDraft(task,raw,text,sentences,hints,code);
         if(draft)roleOptions.push(draft);
@@ -616,7 +644,7 @@ function assertionDiagnostics(task, payload, text, sentences, hints, judicial, c
     }
   }
   if(!rejected && supplied.length<=assertionDiagnosticLimit) return;
-  return {verified:good.size,rejected,uninspected:Math.max(0,supplied.length-assertionDiagnosticLimit),issues,review,roleOptions};
+  return {verified:good.size,rejected,uninspected:Math.max(0,supplied.length-assertionDiagnosticLimit),issues,review,roleOptions,encodedOptions,repeatedOptions};
 }
 /** 单段码点上限：仍是一整句时按句内逗号/分号软切，避免屏幕上出现超长段落。 */
 export const paragraphSoftLimit = 800;
@@ -858,12 +886,16 @@ export async function annotate(
     useCache = true,
     autoRepair = false,
     retryAutoRepair = false,
+    modelReview = false,
     concurrency = Number(smarkEnv("CHUNK_CONCURRENCY") || 2),
   } = {},
 ) {
   const start=performance.now(), startedAt=new Date().toISOString();
   requireValue(["local", "hybrid", "model"].includes(mode), "invalidAnnotationMode");
   const { requestedTasks, effectiveTasks } = validateRequest(request);
+  // Extra notes require a caller that preserves the original mode on retries.
+  // Never infer that mode from the response or relax validation of old results.
+  const includeModelReview = modelReview===true && mode==="model" && request.mode==="model";
   // The bridge supplies the route from the stored request that produced this
   // receipt (which may precede an interruption). Never infer it from the
   // receipt, or change the current route, tasks or consent to match history.
@@ -1270,7 +1302,11 @@ export async function annotate(
     const semanticView = remoteTasks.includes("semantic") ? semanticSource(chunk.text) : null;
     let promote = false, review = null;
     const assertionChecks = {};
-    const partialSpeechRows = {}, partialNonSpeechRows = {};
+    // A normalized cache row has lost its original citation. Keep only
+    // current, directly supplied citations until block validation finishes.
+    const modelCitations = includeModelReview && totalChunks > 1
+      ? {} : null;
+    const partialSpeechRows = {}, partialNonSpeechRows = {}, gapEvidence = {};
     const candidates = new Map();
     let cacheReadFailure=false;
     async function readEntry(path) {
@@ -1496,7 +1532,8 @@ export async function annotate(
           if (modelTasks.includes("segmentation") || modelTasks.includes("pos")) {
             try {
               const adapted = mode === "model" && attempted.includes("pos")
-                ? readModelPos(reply.payload, chunk.text, retainedTokens) : null;
+                ? readModelPos(reply.payload, chunk.text, retainedTokens,
+                    request.mode==="model" && !previousResponse && !repair && attempted.includes("segmentation")) : null;
               if (adapted) {
                 reply.payload.tokens = adapted.tokens;
                 if (adapted.error) failures.pos = adapted.error;
@@ -1556,7 +1593,7 @@ export async function annotate(
               continue;
             }
             try {
-              let raw, locallyRepaired = false;
+              let raw, originalClaims, locallyRepaired = false;
               if (task === "ner") {
                 if(nerAttempt && reply.payload.ner!==undefined &&
                     (!Array.isArray(reply.payload.ner) || reply.payload.ner.length))nerAttempt.barrier=true;
@@ -1649,6 +1686,7 @@ export async function annotate(
               }
               let discarded = 0;
               if (assertionTasks.has(task)) {
+                if (modelCitations) originalClaims = raw;
                 raw = raw.flatMap(item => {
                   try {
                     const grounded = groundRelation(item, chunk.text, sentences, hints, matchCanonical,
@@ -1701,6 +1739,8 @@ export async function annotate(
                 if (intact !== items) { items = intact; validated = toRaw(task, items, chunk.text); }
               }
               valid[task] = items;
+              if (originalClaims && items.length && !discarded && !excluded && !hypothetical && !documentary)
+                modelCitations[task] = originalClaims.slice(0, assertionDiagnosticLimit);
               // A targeted second prompt is not equivalent to the ordinary first-call cache key.
               const referenceRepairOutput = repair && repairNerReferences && task==="ner";
               if (!referenceRepairOutput && !locallyRepaired && !discarded && (!useCache || cacheable(task, items))) {
@@ -1732,6 +1772,19 @@ export async function annotate(
               }
             } catch (error) {
               failures[task] = error.code || "invalidAnnotation";
+              if(includeModelReview && partialSpeechTasks.has(task)){
+                try{
+                  if(failures[task]==="invalidEvidenceReference"){
+                    const conflicts=[];
+                    partialSpeechRows[task]=indexedSentenceReview(task,reply.payload,chunk.text,conflicts);
+                    if(conflicts.length)gapEvidence[task]={conflicts};
+                  }else if(failures[task]==="missingLayer" && reply.payload &&
+                      typeof reply.payload==="object" && !Array.isArray(reply.payload) &&
+                      ![task,task+"Labels",task+"_labels"].some(k=>Object.hasOwn(reply.payload,k))){
+                    gapEvidence[task]={absent:true};
+                  }
+                }catch{/* A diagnostic must not change the original failure. */}
+              }
               if(mode==="hybrid" && request.mode==="hybrid" && partialSpeechTasks.has(task)){
                 // Preserve independently anchored rows from partial or malformed
                 // sentence labels, but never relax the automatic coverage gate.
@@ -1762,7 +1815,7 @@ export async function annotate(
                 }catch{/* Review must not affect job integrity. */}
               }
               if(assertionTasks.has(task)) {
-                const notes=assertionDiagnostics(task,reply.payload,chunk.text,sentences,hints,mode === "hybrid" && judgment,clauses,mode === "model");
+                const notes=assertionDiagnostics(task,reply.payload,chunk.text,sentences,hints,mode === "hybrid" && judgment,clauses,mode === "model",includeModelReview);
                 if(notes) assertionChecks[task]=notes;
               }
               const keepPrimaryPos = task === "pos" && !modelTasks.includes("segmentation") && retainedTokens?.length &&
@@ -1849,6 +1902,8 @@ export async function annotate(
       for (const task of failed) {
         if (mode === "hybrid" && ["conflictingQuoteRoles","conflictingSemanticFields"].includes(failures[task]))
           initialConflicts.set(task,failures[task]);
+        // An older failed reply cannot speak for the replacement attempt.
+        if(includeModelReview){delete partialSpeechRows[task];delete gapEvidence[task];}
         delete failures[task]; delete assertionChecks[task];
       }
       attempted = failed;
@@ -1896,13 +1951,13 @@ export async function annotate(
       completedChunks: counters.chunks,
       totalChunks,
     });
-    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks, partialSpeechRows, partialNonSpeechRows, ...((trackNerEvidence || trackNerReference) && {nerAttemptHistory}) };
+    return { valid, failures, receivedPayload, starts: chunk.starts, length: Array.from(chunk.text).length, review, assertionChecks, modelCitations, partialSpeechRows, partialNonSpeechRows, ...(includeModelReview && {gapEvidence}), ...((trackNerEvidence || trackNerReference) && {nerAttemptHistory}) };
   }
   const conflicts = new Set();
   const scanFailures = new Set(), missingEntityRanges = [];
   const disputedRanges = { events: [], relations: [] };
   const localParts = [], entityIssues = {}, assertionIssues = {}, entityFailureCodes = new Set();
-  const readonlyAssertions = {}, readonlyRoleOptions = {};
+  const readonlyAssertions = {}, readonlyRoleOptions = {}, encodedOptions = [], repeatedOptions = [];
   let rejectedEntities = 0, anchoredLabelRejects = 0, entityReview;
   const rejectedLabelSpans = new Set();
   for (const result of completed) {
@@ -1940,6 +1995,18 @@ export async function annotate(
             for(const start of result.starts)for(const row of notes.roleOptions){
               if(rows.length>=roleReviewLimit)break;
               rows.push(shiftRoleOccurrenceDraft(row,start));
+            }
+          }
+          if(includeModelReview && task==="events"){
+            for(const [source,target] of [[notes.encodedOptions,encodedOptions],[notes.repeatedOptions,repeatedOptions]]){
+              if(!source?.length)continue;
+              for(const start of result.starts){
+                if(target.length>=roleReviewLimit)break;
+                for(const row of source){
+                  if(target.length>=roleReviewLimit)break;
+                  target.push(shiftRoleOccurrenceDraft(row,start));
+                }
+              }
             }
           }
           const reasonCounts=assertionIssues[task]??={};
@@ -2526,6 +2593,48 @@ export async function annotate(
     } catch { /* Draft unavailable; the failed remote receipt always survives. */ }
   }
   const blockReview = failedBlockEntityReview();
+  // A rejected row can fail a whole layer even when other chunks were
+  // independently validated. Offer those exact citations for inspection
+  // without publishing a result, consuming repair budget or changing cache.
+  if (includeModelReview && totalChunks > 1) {
+    for (const task of assertionTasks) {
+      const counts = counters.assertionDiagnostics?.[task];
+      if (!counts?.rejected || layers[task].status !== "failed") continue;
+      const rows = readonlyAssertions[task] ??= [];
+      const source = Array.from(request.text);
+      for (const block of completed) {
+        const citations = block.modelCitations?.[task];
+        if (!citations || block.failures[task] || !block.valid[task]?.length) continue;
+        if (rows.length >= assertionReviewLimit) break;
+        const text = source.slice(block.starts[0], block.starts[0]+block.length).join("");
+        const chars = Array.from(text);
+        const accepted = new Map();
+        for (const item of block.valid[task]) {
+          const key = JSON.stringify([item.itemText, item.label, item.spans[0]?.start]);
+          // Multiple interpretations at the same position are not independent proof.
+          accepted.set(key, accepted.has(key) ? null : item);
+        }
+        for (const raw of citations) {
+          if (rows.length >= assertionReviewLimit) break;
+          try {
+            const hits = positions(text, raw.itemText);
+            const nth = raw.occurrence === undefined && hits.length === 1 ? 0 : indexValue(raw.occurrence);
+            const item = accepted.get(JSON.stringify([raw.itemText, assertionLabel(raw.label), hits[nth]]));
+            if (!item || !Number.isSafeInteger(nth)) continue;
+            const row = assertionReviewFromCitation(task, raw, item, text);
+            if (!exactAssertionReview(row, chars)) continue;
+            for (const start of block.starts) {
+              if (rows.length >= assertionReviewLimit) break;
+              const shifted = offsetAssertionReviewRow(row, start);
+              if (!exactAssertionReview(shifted, source) || rows.some(r => !compareAssertionReview(r, shifted))) continue;
+              rows.push(shifted);
+              counts.verified++;
+            }
+          } catch { /* Nonessential review must not change the failed layer. */ }
+        }
+      }
+    }
+  }
   const reviewChars = Object.keys(readonlyAssertions).length ? Array.from(request.text) : [];
   const reviewTasks = Object.fromEntries(Object.entries(readonlyAssertions).flatMap(([task,rows])=>{
     if(layers[task].status!=="failed") return [];
@@ -2533,9 +2642,18 @@ export async function annotate(
       .filter((row,index,all)=>!index || compareAssertionReview(all[index-1],row)!==0);
     return grounded.length?[[task,grounded]]:[];
   }));
+  // Preserve every existing ambiguous-role option, including later blocks.
+  if(encodedOptions.length || repeatedOptions.length){
+    const events=readonlyRoleOptions.events??=[];
+    events.push(...encodedOptions.slice(0,Math.max(0,roleReviewLimit-events.length)));
+    // The lower-priority class cannot displace a single legacy option.
+    if(layers.segmentation?.status==="success")
+      events.push(...repeatedOptions.slice(0,Math.max(0,roleReviewLimit-events.length)));
+  }
   const roleReviewTasks=Object.fromEntries(Object.entries(readonlyRoleOptions).flatMap(([task,rows])=>{
     if(layers[task].status!=="failed")return [];
-    const grounded=rows.map(row=>materializeRoleOccurrenceRow(row,request.text)).filter(Boolean)
+    const encodedEvent=includeModelReview && task==="events";
+    const grounded=rows.map(row=>materializeRoleOccurrenceRow(row,request.text,encodedEvent,layers.segmentation)).filter(Boolean)
       .sort(compareRoleOccurrenceReview).filter((row,i,all)=>!i||compareRoleOccurrenceReview(all[i-1],row)!==0);
     return grounded.length?[[task,grounded]]:[];
   }));
@@ -2573,6 +2691,17 @@ export async function annotate(
   }
   // Draft-only receipt for failed speech layers, partitioned by exact original
   // sentence. No extra model calls or mutation of failed/successful layers.
+  let sentenceReview;
+  if(includeModelReview){
+    try{
+      sentenceReview=modelSentenceReview(request,layers,completed);
+      if(sentenceReview){
+        const notes=modelSentenceGaps(request.text,sentenceReview,completed);
+        if(notes)counters.modelSentenceGaps=notes;
+      }
+    }
+    catch{/* The verified layer results remain authoritative. */}
+  }
   const partialSpeech = {}, editableDraftTasks={};
   if (["local","hybrid"].includes(mode) && request.mode===mode) {
     for(const task of ["intent","sentiment"]){
@@ -2650,6 +2779,7 @@ export async function annotate(
           : "failed",
     layers,
     ...(Object.keys(editableDraftTasks).length && {editableDraft:{revisionId:request.revisionId,textHash:hash(request.text),tasks:editableDraftTasks}}),
+    ...(sentenceReview && {modelSentenceReview:sentenceReview}),
     ...(Object.keys(partialSpeech).length && {partialSpeechReview:{revisionId:request.revisionId,textHash:hash(request.text),tasks:partialSpeech}}),
     ...(entityReview && { entityReview }),
     ...(independentLocalNer && {independentLocalNer}),

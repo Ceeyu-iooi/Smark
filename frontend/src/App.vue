@@ -1,5 +1,6 @@
 <script setup>
 import VersionDiff from "./components/VersionDiff.vue";
+import { modelSentenceReviews } from "./partialSpeech.js";
 import { outsideDialog } from './backdrop.js';
 import {version} from "../package.json";
 import {
@@ -974,6 +975,10 @@ const localBlockEntities = computed(() => draftFailedBlockEntities(current.value
   historical: isHistorical.value,
   canAnnotate: canAnnotate.value,
 }));
+const sentenceSuggestions = computed(() => modelSentenceReviews(current.value, candidate.value, {
+  historical: isHistorical.value,
+  canAnnotate: canAnnotate.value,
+}));
 const modelAssertionDrafts = computed(() => draftModelAssertions(current.value, candidate.value, {
   historical: isHistorical.value,
   canAnnotate: canAnnotate.value,
@@ -983,6 +988,25 @@ const roleOccurrenceDrafts=computed(()=>draftRoleOccurrenceOptions(current.value
 }));
 const roleOccurrenceNames={subject:"主体",object:"客体",time:"时间",location:"地点",cause:"原因",result:"结果"};
 const roleOccurrenceKinds={uniqueInCitation:"引证内唯一字面",multipleInCitation:"引证内多处，未选定",outsideCitation:"仅在引证外出现",modelSelected:"模型显式给定（未确认）",invalidExplicit:"模型位置编号无效",roleSentence:"模型所指句内候选"};
+// Show the actual neighboring clause, without assigning a role to a hit.
+const roleContexts=computed(()=>{
+  const contexts=new Map();
+  if (candidate.value?.request?.mode!=="model") return contexts;
+  for (const row of roleOccurrenceDrafts.value) {
+    const chars=Array.from(row.citation.itemText);
+    for (const role of row.roles) {
+      if(role.kind!=="multipleInCitation")continue;
+      for (const option of role.options) {
+        const start=option.start-row.citation.start,end=option.end-row.citation.start;
+        if(!option.inCitation || chars.slice(start,end).join("")!==role.itemText)continue;
+        const before=chars.slice(0,start).join("").split(/[，,；;。！？!?\r\n]/u).at(-1);
+        const after=chars.slice(end).join("").split(/[，,；;。！？!?\r\n]/u)[0];
+        if(Array.from(before+after).length<=60) contexts.set(option,{before,after});
+      }
+    }
+  }
+  return contexts;
+});
 async function locateRoleOccurrence(row, role, option) {
   const version = displayRevisionId.value;
   const job = candidate.value?.id;
@@ -1637,15 +1661,28 @@ const failureHints = {
   providerAuthentication: "供应商认证未通过，请先核对配置",
   tokenMismatch: "分词与原文不一致",
 };
+function layerHint(code) {
+  if (candidate.value?.request?.mode==="model" && candidate.value?.response?.execution?.mode==="model") {
+    if (code==="invalidRoles") return "事件角色字段格式不符";
+    if (code==="invalidEvidenceTuple") return "证据行的字段数量不符";
+    if (code==="invalidEvidenceReference") return "证据引用或出现序号与原文不一致";
+    if (code==="conflictingSentenceAction") return "角色位置与所引动作冲突";
+  }
+  return failureHints[code];
+}
 const failedLayers = computed(() => Object.entries(candidate.value?.response?.layers || {})
   .filter(([, layer]) => layer.status === "failed")
   .map(([task, layer]) => {
     const modelPosReason = task === "pos" ? modelPosFailureReason(current.value, candidate.value, isHistorical.value) : null;
     if (modelPosReason !== null) return { task, reason: modelPosReason };
     if (isLocalNoEvidence(layer)) return { task, reason: localNoEvidenceReason(task, layer) };
+    if (task==="intent" || task==="sentiment") {
+      const explanation=sentenceSuggestions.value.find(part=>part.task===task)?.explanation;
+      if (explanation) return {task, reason:explanation};
+    }
     const counts = Object.entries(layer.error?.issues || {}).map(([code, count]) =>
-      (failureHints[code] || "未通过校验") + " " + count + " 条");
-    return { task, reason: counts.join("，") || failureHints[layer.error?.code] || layer.error?.message || "校验失败" };
+      (layerHint(code) || "未通过校验") + " " + count + " 条");
+    return { task, reason: counts.join("，") || layerHint(layer.error?.code) || layer.error?.message || "校验失败" };
   }));
 const effectiveTasks = computed(() => effectiveAnnotationTasks(candidate.value));
 const retryPlan = computed(() => annotationRetryPlan(retryTarget.value, modelPreferences.value.providers, retryChoice, retryEvidence.value));
@@ -2129,7 +2166,7 @@ async function applySuggestion({task,items,additional=[]},done){
                           </span>
                         </div>
                         <p v-if="!failedLayers.length">{{ jobFailureSummary(candidate) }}</p>
-                        <details v-if="entityReview || independentLocalReview || localBlockEntities.length || modelAssertionDrafts.length || localSentimentReview || roleOccurrenceDrafts.length">
+                        <details v-if="entityReview || independentLocalReview || localBlockEntities.length || modelAssertionDrafts.length || localSentimentReview || roleOccurrenceDrafts.length || sentenceSuggestions.length">
                           <summary>查看候选</summary>
                           <p v-if="entityReview" class="caption mt-2 mb-0">
                             <span v-if="entityReview.retainedFromPreviousAttempt">
@@ -2170,18 +2207,28 @@ async function applySuggestion({task,items,additional=[]},done){
                             <summary>角色出现位置（{{ roleOccurrenceDrafts.length }} 条失败候选）</summary>
                             <p class="caption">这些只是原文字面出现位置，不是已确认的关系、事件或角色组合。引证外位置尤其不能直接当作证据；没有自动选定、添加或保存。</p>
                             <div v-for="(row,rowIndex) in roleOccurrenceDrafts" :key="row.task+':'+rowIndex">
-                              <strong>{{ taskNames[row.task] }} · {{ row.label }} · {{ failureHints[row.reason] || '位置需人工核对' }}</strong>
+                              <strong>{{ taskNames[row.task] }} · {{ row.label }} · {{ layerHint(row.reason) || '位置需人工核对' }}</strong>
                               <p class="caption">原文引证 {{ row.citation.start+1 }}–{{ row.citation.end }}：{{ row.citation.itemText }}</p>
                               <div v-for="role in row.roles" :key="role.role+':'+role.index">
                                 <span>{{ roleOccurrenceNames[role.role] }}：{{ role.itemText }} · {{ roleOccurrenceKinds[role.kind] }}</span>
                                 <ul>
                                   <li v-for="option in role.options" :key="option.start">
+                                    <div v-if="roleContexts.has(option)" class="role-context caption text-break">{{ roleContexts.get(option).before }}<mark>{{ role.itemText }}</mark>{{ roleContexts.get(option).after }}</div>
                                     原文第 {{ option.occurrence+1 }} 处 · {{ option.start+1 }}–{{ option.end }} · {{ option.inCitation?'引证内':'引证外' }}
                                     <button type="button" class="text-action" @click="close();locateRoleOccurrence(row,role,option)">定位原文</button>
                                   </li>
                                 </ul>
                                 <p v-if="role.omitted" class="caption">还有 {{ role.omitted }} 处未展示（共 {{ role.optionCount }} 处）。</p>
                               </div>
+                            </div>
+                          </details>
+                          <details v-for="part in sentenceSuggestions" :key="part.task" class="layer-failures sentence-suggestions">
+                            <summary>{{ taskNames[part.task] }}逐句核对（{{ part.covered }}/{{ part.total }} 句有候选）</summary>
+                            <p class="caption">本层仍未通过。以下模型建议仅供核对，未保存。另有 {{ part.missing }} 句缺少可定位的建议。</p>
+                            <div v-for="(row,i) in part.rows" :key="row.start">
+                              <strong>第 {{ i+1 }} 句 · {{ row.label ? labelNames[row.label] || row.label : '待核实' }}</strong>
+                              <p v-if="row.gap" class="caption sentence-gap">{{ row.gap }}</p>
+                              <p class="caption text-break">{{ row.itemText }}</p>
                             </div>
                           </details>
                           <details v-if="modelAssertionDrafts.length" class="layer-failures">

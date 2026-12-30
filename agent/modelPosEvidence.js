@@ -100,12 +100,24 @@ function agreesOnPunctuation(streams,index) {
 // This is a fallback for *pure-model POS* serialization variants. The normal
 // tuple/compact reply keeps its existing parser, cache and grounding rules.
 // No provider request, dictionary or re-tokenization is performed here.
-export function readModelPos(payload,text,fixed) {
+export function readModelPos(payload,text,fixed,allowTaggedEcho=false) {
   const primary=tokenRows(payload.tokens);
   const records=Array.isArray(payload.pos) && !payload.pos.every(x=>typeof x==="string") ? tokenRows(payload.pos) : null;
   const separate=Array.isArray(payload.segmentation) && payload.segmentation.every(x=>typeof x==="string") ? payload.segmentation : null;
   const compactKeys=["posLabels","pos_labels","pos"].filter(k=>owns(payload,k));
   const nativeTags=primary?.tags.some(t=>t!==undefined) ? primary.tags : null;
+  // A joint response can duplicate the entire [word, UD] stream under
+  // segmentation. Only an exact, complete copy qualifies. Never infer a tag,
+  // relax the retained-word check, or ignore another POS representation.
+  if (allowTaggedEcho && !fixed?.length && !compactKeys.length && primary?.words.length &&
+      Array.isArray(payload.segmentation) && payload.segmentation.length===primary.words.length &&
+      payload.tokens.every((row,i)=>{
+        const copy=payload.segmentation[i];
+        return Array.isArray(row) && row.length===2 && Array.isArray(copy) && copy.length===2 &&
+          row[0]===copy[0] && row[1]===copy[1] && known.has(row[1]) && tagFor(row[0],row[1])===row[1];
+      }) && exactWords(primary.words,text)) {
+    return {tokens:primary.words.map((word,i)=>[word,primary.tags[i]])};
+  }
   // The new single-compact NFC case requires a complete inline stream.
   // Existing literal partial echoes still use their unchanged comparison.
   const coldNativePair = !fixed?.length && compactKeys.length===1 &&

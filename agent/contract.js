@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {exactLocalSentimentReview} from "./localSentimentReview.js";
 import {exactEditableDraft} from "./editableDraft.js";
-import {exactPartialSpeechReview} from "./partialSpeechReview.js";
+import {exactPartialSpeechReview,exactModelSentenceReview} from "./partialSpeechReview.js";
 import { exactRoleOccurrenceReview, compareRoleOccurrenceReview, roleReviewSource, roleReviewLimit } from "./roleOccurrenceReview.js";
 import { exactAssertionReview, compareAssertionReview, assertionReviewLimit,
   assertionReviewSource } from "./modelAssertionReview.js";
@@ -612,6 +612,7 @@ export function validateResponse(request, response) {
       "invalidLocalNerReferenceRecovery");
   }
   // Draft-only rows are outside layers so automatic snapshots cannot publish them.
+  if(response.modelSentenceReview!==undefined)requireValue(exactModelSentenceReview(request,response),"invalidReview");
   if(response.partialSpeechReview!==undefined)requireValue(exactPartialSpeechReview(request,response),"invalidReview");
   if(response.editableDraft!==undefined)requireValue(exactEditableDraft(request,response),"invalidEditableDraft");
   if(response.localSentimentReview!==undefined)requireValue(exactLocalSentimentReview(request,response),"invalidReview");
@@ -690,7 +691,8 @@ export function validateResponse(request, response) {
         Number.isSafeInteger(counts?.rejected)&&counts.rejected>0&&
         rows.every((row,i)=>row&&typeof row==="object"&&!Array.isArray(row)&&
           Number.isSafeInteger(layer.error?.issues?.[row.reason])&&
-          layer.error.issues[row.reason]>0&&exactRoleOccurrenceReview(row,request.text)&&
+          layer.error.issues[row.reason]>0&&exactRoleOccurrenceReview(row,request.text,request.mode==="model"&&task==="events",
+            effectiveTasks.includes("segmentation") ? response.layers.segmentation : null)&&
           (!i||compareRoleOccurrenceReview(rows[i-1],row)<0)),"invalidRoleReview");
     }
   }

@@ -302,7 +302,8 @@ export function draftRoleOccurrenceOptions(doc, job, {historical, canAnnotate}) 
         !Array.isArray(rows) || !rows.length || rows.length > roleReviewLimit) return [];
     for (const row of rows) {
       const count = layer.error?.issues?.[row?.reason];
-      if (!Number.isSafeInteger(count) || count < 1 || !exactRoleOccurrenceReview(row, request.text)) return [];
+      if (!Number.isSafeInteger(count) || count < 1 || !exactRoleOccurrenceReview(row, request.text, request.mode==="model" && task==="events",
+            Array.isArray(request.tasks) && request.tasks.some(k=>k==="segmentation"||k==="pos") ? response.layers.segmentation : null)) return [];
       options.push({...row, task});
     }
   }

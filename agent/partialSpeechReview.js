@@ -1,6 +1,7 @@
 /** Verified sentence candidates, never a successful automatic layer. */
 import { labels, convertItems, hash, positions } from "./contract.js";
 import { sourceSentenceRanges } from "./grounding.js";
+import {checkSentenceGaps} from "./modelSentenceGaps.js";
 import { indexValue } from "./modelOutput.js";
 
 export const partialSpeechTasks = new Set(["intent","sentiment"]);
@@ -110,9 +111,89 @@ export function assemblePartialSpeech(task,text,remote,local,conflicts) {
   return {items:convertItems(task,raw,text),missing,source:sources.size>1?"hybrid":[...sources][0]};
 }
 
+// A failing pure-model chunk may contribute only independent tuples from
+// one complete, ordered ID stream. A second representation, a shared evidence
+// table or malformed indexing makes the whole stream unsuitable for review.
+export function indexedSentenceReview(task,payload,text,conflicts) {
+  const rows=payload?.[task];
+  if(!partialSpeechTasks.has(task)||!Array.isArray(rows)||
+      ["evidence",task+"Labels",task+"_labels"].some(k=>Object.hasOwn(payload,k)))return [];
+  const units=sentenceRanges(text);
+  if(rows.length!==units.length || !rows.every((row,i)=>Array.isArray(row)&&row.length===3&&
+      row[0]===i&&Number.isSafeInteger(row[2])&&row[2]>=0&&labels[task].includes(row[1])))return [];
+  if(conflicts && units.length<=128) for(const [i,,returned] of rows) {
+    const {start,end,occurrence:expected,itemText}=units[i];
+    if(expected!==returned && returned<positions(text,itemText).length)
+      conflicts.push({start,end,expected,returned});
+  }
+  const raw=rows.flatMap(([i,label,occurrence])=>units[i].occurrence===occurrence
+    ? [{itemText:units[i].itemText,label,occurrence}] : []);
+  return raw.length ? convertItems(task,raw,text) : [];
+}
+
+// Keep this separate from editableDraft and the historical partialSpeechReview.
+// No local inference, retry policy or cache writes occur here.
+export function modelSentenceReview(request,layers,completed) {
+  const tasks={};
+  for(const task of partialSpeechTasks){
+    if(layers[task]?.status!=="failed"||!request.tasks.includes(task))continue;
+    const rows=[];
+    for(const block of completed){
+      const items=block.failures[task]?block.partialSpeechRows?.[task]:block.valid?.[task];
+      for(const start of block.starts)for(const item of items??[]){
+        const spans=item.spans.map(s=>({...s,start:s.start+start,end:s.end+start}));
+        rows.push({...item,spans});
+      }
+    }
+    if(!rows.length)continue;
+    const review=assemblePartialSpeech(task,request.text,rows,[]);
+    if(review?.missing.length)tasks[task]=review;
+  }
+  if(Object.keys(tasks).length)return {revisionId:request.revisionId,textHash:hash(request.text),tasks};
+}
+
+// Only explain a complete partition of independently established gaps.
+// An unavailable provider, a truncated tuple stream, a split sentence or
+// a superseded response is never described as a missing model field.
+export function modelSentenceGaps(text,review,completed) {
+  const out={};
+  for(const [task,part] of Object.entries(review.tasks)){
+    if(part.missing.length>128)continue;
+    const gaps=[];
+    for(const block of completed){
+      const note=block.gapEvidence?.[task];
+      if(!note || !block.failures[task])continue;
+      for(const base of block.starts){
+        const end=base+block.length;
+        if(note.absent && block.failures[task]==="missingLayer"){
+          for(const span of part.missing)if(span.start>=base && span.end<=end)
+            gaps.push({...span,code:"missingField"});
+        }else if(note.conflicts && block.failures[task]==="invalidEvidenceReference"){
+          for(const row of note.conflicts)
+            gaps.push({...row,start:base+row.start,end:base+row.end,code:"ordinalConflict",blockStart:base,blockEnd:end});
+        }
+      }
+    }
+    gaps.sort((a,b)=>a.start-b.start);
+    if(checkSentenceGaps(text,part.missing,gaps,positions))out[task]=gaps;
+  }
+  return Object.keys(out).length?out:undefined;
+}
 export function exactPartialSpeechReview(request,response) {
-  const review=response?.partialSpeechReview;
-  if(!["local","hybrid"].includes(request?.mode)||response.execution?.mode!==request.mode||
+  return ["local","hybrid"].includes(request?.mode) &&
+    exactSentencePartition(request,response,response?.partialSpeechReview);
+}
+export function exactModelSentenceReview(request,response) {
+  const gaps=response.execution?.modelSentenceGaps;
+  return request?.mode==="model" && !response.editableDraft && !response.partialSpeechReview &&
+    (gaps===undefined || (gaps && typeof gaps==="object" && !Array.isArray(gaps) && Object.keys(gaps).length>0 &&
+      Object.entries(gaps).every(([k,v])=>partialSpeechTasks.has(k) &&
+        checkSentenceGaps(request.text,response.modelSentenceReview?.tasks?.[k]?.missing,v,positions)))) &&
+    exactSentencePartition(request,response,response?.modelSentenceReview) &&
+    Object.values(response.modelSentenceReview.tasks).every(x=>x.source==="model"&&x.missing.length>0);
+}
+function exactSentencePartition(request,response,review) {
+  if(response.execution?.mode!==request.mode||
       !exactKeys(review,["revisionId","textHash","tasks"])||review.revisionId!==request.revisionId||
       review.textHash!==hash(request.text)||!review.tasks||Array.isArray(review.tasks))return false;
   const units=sentenceRanges(request.text),ranges=new Map(units.map(u=>[keyOf(u),u]));

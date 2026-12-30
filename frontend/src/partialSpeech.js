@@ -1,3 +1,4 @@
+import {checkSentenceGaps} from "../../agent/modelSentenceGaps.js";
 import { sourcePositions } from "./annotationPresentation.js";
 import { rawFromLayers } from "./manualDraft.js";
 
@@ -29,14 +30,25 @@ function sourceRows(text) {
 
 /** Separate from response.layers: these proposals never become auto-success,
  * export data or saved rows just because the receipt was read. */
-export function partialSpeechReviews(doc, job, {historical, canAnnotate}) {
-  const q = job?.request, resp = job?.response, note = resp?.partialSpeechReview;
+export function partialSpeechReviews(doc,job,access) {
+  return sentenceReviews(doc,job,access,false);
+}
+
+// Explicitly separate from manual drafts, saved snapshots and export data.
+export function modelSentenceReviews(doc,job,access) {
+  return Object.values(sentenceReviews(doc,job,access,true));
+}
+function sentenceReviews(doc, job, {historical, canAnnotate}, readOnlyModel) {
+  const q = job?.request, resp = job?.response;
+  const note = readOnlyModel ? resp?.modelSentenceReview : resp?.partialSpeechReview;
+  if(readOnlyModel && (q?.mode!=="model" || resp?.editableDraft || resp?.partialSpeechReview ||
+      resp?.status!==job?.state || resp?.offsetUnit!=="unicodeCodePoint")) return {};
   const rev = doc?.currentRevisionId, text = doc?.revision?.textBody, hash = doc?.revision?.textHash;
   if (!doc || doc.archived || historical || !canAnnotate || !rev || !doc.id || typeof text !== "string" ||
       !["failed", "partialFailure"].includes(job?.state) || job.documentId !== doc.id ||
       job.revisionId !== rev || resp?.revisionId !== rev || q?.text !== text || q.revisionId !== rev ||
       typeof q.requestId !== "string" || !q.requestId || q.requestId !== resp.requestId ||
-      !["local", "hybrid"].includes(q.mode) || q.mode !== resp.execution?.mode ||
+      (!readOnlyModel && !["local", "hybrid"].includes(q.mode)) || q.mode !== resp.execution?.mode ||
       (q.mode === "local" && resp.execution.networkCalls !== 0) ||
       !note || note.revisionId !== rev || typeof hash !== "string" || !hash || hash !== note.textHash ||
       hash !== resp.textHash || resp.textLength !== Array.from(text).length ||
@@ -47,6 +59,7 @@ export function partialSpeechReviews(doc, job, {historical, canAnnotate}) {
     if (!part || !q.tasks.includes(task) || layer?.status !== "failed" || layer.result !== null ||
         !(q.mode === "local" ? ["local"] : ["local", "model", "hybrid"]).includes(part.source) ||
         !Array.isArray(part.items) || !part.items.length || !Array.isArray(part.missing) ||
+        (readOnlyModel && (part.source!=="model"||!part.missing.length)) ||
         expected.size !== part.items.length + part.missing.length) continue;
     const claims = new Map(), ids = new Set();
     const mark = (span, item) => {
@@ -62,7 +75,19 @@ export function partialSpeechReviews(doc, job, {historical, canAnnotate}) {
     if (!part.items.every(item => item && Array.isArray(item.spans) && item.spans.length === 1 && mark(item.spans[0], item)) ||
         !part.missing.every(span => mark(span, null))) continue;
     const rows = [...expected.keys()].map(start => claims.get(start));
-    reviews[task] = {task, rows, source: part.source, covered: part.items.length, missing: part.missing.length, total: rows.length};
+    const review = {task, rows, source: part.source, covered: part.items.length, missing: part.missing.length, total: rows.length};
+    const gaps = readOnlyModel && resp.execution.modelSentenceGaps?.[task];
+    if (gaps && checkSentenceGaps(text,part.missing,gaps,sourcePositions)) {
+      const absent = gaps.filter(g=>g.code==="missingField").length, conflict = gaps.length-absent;
+      const counts = [absent && (absent+" 句所在分块未返回"+(task==="intent"?"意图":"情感")+"字段"),conflict && (conflict+" 句的出现序号与原文冲突")];
+      review.explanation = counts.filter(Boolean).join("，")+"。另有 "+part.items.length+" 句可逐句核对";
+      for (const gap of gaps) {
+        const row = claims.get(gap.start);
+        row.gap = gap.code==="missingField" ? "这一块的回包缺少本层字段" :
+          "本块中原句在第 "+(gap.expected+1)+" 处，回包指向第 "+(gap.returned+1)+" 处";
+      }
+    }
+    reviews[task] = review;
   }
   return reviews;
 }
